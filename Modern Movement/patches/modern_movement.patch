@@ -9,16 +9,6 @@
  
  /**
   * The part of the screen the event battle's opening wipe has reached.
---- a/port/src/app/gameloop.cpp
-+++ b/port/src/app/gameloop.cpp
-@@ -1026,6 +1026,7 @@
-             if (TownWalking()) { // grass parts around the player (render/grass.hpp)
-                 sceVu0FVECTOR at{};
-                 Chara->GetPosition(at);
-+                at[1] = EdAirGround(at[1]); // Modern Movement: the air stays put while he jumps
-                 dc::render::GrassSetPlayer(at);
-             }
-             if (mode == GAME_MODE_DUNGEON) {
 --- a/port/src/game/ebattle.cpp
 +++ b/port/src/game/ebattle.cpp
 @@ -6,8 +6,11 @@
@@ -479,10 +469,7 @@
       * triangle sharing it, as triangle * 4 + its edge, else -1.
 --- a/port/src/render/draw3d_visual.cpp
 +++ b/port/src/render/draw3d_visual.cpp
-@@ -138,8 +138,8 @@
-     }
-     visual.mesh = gfx::CreateMesh(visual.vertices, visual.indices);
-     GrassCapture(visual);
+@@ -141,5 +141,5 @@
 -    visual.indices.clear();
 -    visual.indices.shrink_to_fit();
 +    visual.solid_indices = std::move(visual.indices);

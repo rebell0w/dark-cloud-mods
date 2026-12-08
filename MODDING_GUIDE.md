@@ -91,7 +91,7 @@ Reviewing a texture pack: the Textures tab shows the game's own, HD Textures' an
 for every texture, grouped by place. Space turns one off (it moves to your mod's `_off\` folder, nothing is
 deleted) so the one below shows again.
 
-**Relief (depth on places).** The game shades the textures of places (towns, dungeons, the title castle) as if
+**Relief (depth on places)** comes with the **Modern Grass & Relief** code mod (on by default). It shades the textures of places (towns, dungeons, the title castle) as if
 they had depth: brighter is higher, so mortar lines, cracks and roof tiles catch the light from the scene's
 strongest light, and hollows sit a little in shadow. Textures in a figure's folder (anything with `chara`,
 `monstor`, `item`, `weapon`, `wep`, `effect` or `anime` in its path) are left flat: characters, monsters,
@@ -102,7 +102,7 @@ lists each texture drawn once, with `relief` or `figure, none`.
 
 ### Grass, flowers and the air of a town – `data\grass.json`
 
-The PC port grows plants on the towns' ground and puts little things in the air: Norune has a meadow with
+With the **Modern Grass & Relief** code mod on (the default), the PC port grows plants on the towns' ground and puts little things in the air: Norune has a meadow with
 wildflowers, pollen and butterflies; Matataki grass, ferns, bluebells and fireflies; Queens (a stone port) only
 butterflies; Muska Lacka dry tufts and blowing sand; Yellow Drops clusters of earthy mushrooms and rising spores. Grass reaches
 the horizon (fewer, wider blades far away), sways in the wind and parts around Toan. Which ground grows what is
@@ -385,6 +385,12 @@ How patches are applied: before each build the Mod Manager puts the source back 
 every enabled mod's `source\` files and `patches\` in load order (a mod's patches in file-name order). A hunk
 is looked for near its line number if the code moved; if its lines are gone, the build stops and names the
 mod, patch, file and line. **Check Mod** tries every patch against the original source without building.
+
+**Compatibility patches – `patches\with\<other mod>\`.** A change that only makes sense when another mod is on
+too goes in a folder named after that mod, e.g. Seasons' `patches\with\Modern Grass & Relief\winter_grass.patch`
+(no plants in winter). Those patches go on after every mod's own patches, and only while that mod is on, so the
+two mods work alone, together and in any load order. Keep your other hunks' context clear of the other mod's lines
+(3 lines of context is the default; fewer is fine).
 
 Prefer `patches\` over `source\`: a whole file in `source\` replaces the file, so another mod's patch to that
 file stops applying.

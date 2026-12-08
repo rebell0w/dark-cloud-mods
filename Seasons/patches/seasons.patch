@@ -18,12 +18,3 @@
              }
          }
          gfx::DrawState strip_state = state;
-@@ -282,7 +286,7 @@
-             gfx::DrawMesh(visual.mesh, strip.first_index, index_count, constants, binding, strip_state,
-                           &transform);
-         }
--        if (visual.grass && lit && info.shadow_pass == 0) {
-+        if (visual.grass && lit && info.shadow_pass == 0 && SeasonNow() != 3) { // Seasons mod: no plants in winter
-             GrassDraw(visual, run_first, strip_index - run_first, constants, binding, strip_state, transform);
-         }
-     }

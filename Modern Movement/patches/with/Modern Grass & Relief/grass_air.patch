@@ -1,0 +1,10 @@
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -1026,6 +1026,7 @@
+             if (TownWalking()) { // grass parts around the player (render/grass.hpp)
+                 sceVu0FVECTOR at{};
+                 Chara->GetPosition(at);
++                at[1] = EdAirGround(at[1]); // Modern Movement: the air stays put while he jumps
+                 dc::render::GrassSetPlayer(at);
+             }
+             if (mode == GAME_MODE_DUNGEON) {

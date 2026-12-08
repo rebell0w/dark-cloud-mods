@@ -46,12 +46,10 @@
      CFrameAttr attr;
 --- a/port/src/render/draw3d_visual.cpp
 +++ b/port/src/render/draw3d_visual.cpp
-@@ -10,4 +10,5 @@
+@@ -10,2 +10,3 @@
  #include "platform/load_work_profile.hpp"
  #include "render/draw3d.hpp"
 +#include "backrooms.hpp"
- #include "render/grass.hpp"
- #include "renderinfo.hpp"
 @@ -268,4 +269,5 @@
                      binding.wrap_v = gfx::Wrap::Repeat;
                  }
