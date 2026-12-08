@@ -1,0 +1,63 @@
+{
+  "entries": [
+    {
+      "name": "c04cat02",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04fam_0.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "c04cat01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04fam_1.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "c04cat04",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04fam_2.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "c04cat03",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04fam_3.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "c04cat05",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04fam_4.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

@@ -1,0 +1,15 @@
+{
+ "commenu/weapon/c01w20.chr/c01w20.mds": {
+  "bundle": "commenu/weapon/c01w20.gltf",
+  "crc32": 92108671,
+  "index": 0,
+  "kind": "model",
+  "size": 10912
+ },
+ "dun/item/main_wep/c01w20.mds": {
+  "bundle": "dun/item/main_wep/c01w20.gltf",
+  "crc32": 92108671,
+  "kind": "model",
+  "size": 10912
+ }
+}

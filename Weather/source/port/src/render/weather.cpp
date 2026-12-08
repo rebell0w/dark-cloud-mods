@@ -1,26 +1,42 @@
 // Weather mod: dynamic weather and a livelier sky over the towns.
 //
-// Sky (WeatherSky, after the game's painted sky): two drifting cloud layers on a dome around the camera,
-// lit by the time of day, thickening into a dark overcast in bad weather, lightning bolts in storms.
-// Weather (WeatherDraw, after the town and its effects, before the HUD): rain as 3D streaks around the
-// camera that go behind buildings, splashes at Toan's feet, a fine far layer on the screen, overcast
-// darkening, lightning flashes with the game's own thunder; sandstorms as 3D gusts and dust clouds.
-// Norune, Matataki and Queens get light rain or thunderstorms, Muska Lacka sandstorms, Yellow Drops
-// (the moon) nothing. Interiors and dungeons don't call it. The weather comes from the save's play
-// time, ten minutes a spell, so nothing is saved.
+// The weather (Current): fronts of cloud, rain and storm that build, peak and clear, from smooth noise over the
+// save's play time, so nothing is saved and nothing jumps. Clouds gather before the rain and linger after it,
+// drizzle grows into rain and, at a front's peak, a storm. With the Seasons mod on (patches/with/Seasons) it
+// follows the season: showery spring, thundery summer, wet autumn, snow and blizzards in winter, and Muska
+// Lacka's sandstorms at their worst in summer. The ground soaks in about a minute of rain and dries over a few.
+// Sky (WeatherSky, after the game's painted sky): two drifting cloud layers on a dome around the camera, lit by
+// the time of day, thickening into a grey or dark storm deck, lightning bolts in storms.
+// Weather (WeatherDraw, after the town and its effects, before the HUD): rain as 3D streaks around the camera that
+// go behind buildings, splashes and puddles on the Georama ground, snow, sand gusts and dust, the overcast, the
+// lightning flash and its thunder, and the sound of rain and wind (made here, looped on the port's mixer).
+// Wet ground (WeatherWet, per town draw in render/draw3d_visual.cpp): soaked ground and walls darken.
+// Norune, Matataki and Queens get rain and snow, Muska Lacka sandstorms, Yellow Drops (the moon) nothing.
+// Interiors and dungeons don't call it.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
+#include "audio/mixer.hpp"
+#include "audio/pcm.hpp"
+#include "audio/stream.hpp"
 #include "character.hpp"
+#include "editarea.hpp"
 #include "editground.hpp"
 #include "editloop.hpp"
 #include "gfx/gfx.hpp"
+#include "mapparts.hpp"
 #include "mglib.hpp"
 #include "render/draw3d.hpp"
 #include "render/gs_state.hpp"
@@ -28,16 +44,21 @@
 #include "snd.hpp"
 #include "sound_effect.h"
 
+namespace dc::render {
+int SeasonNow(); // Seasons mod, render/seasons.cpp: called only with that mod on (see SeasonShown)
+}
+
 namespace dc::game {
 
 namespace {
 
-enum Kind { kClear, kRain, kStorm, kSand };
-
-constexpr int   kSpell = 60 * 60 * 10; // play-time frames one spell of weather lasts
-constexpr int   kRamp = 60 * 45;       // it comes and goes over this many frames
-constexpr float kWidth = 640.0f, kHeight = 480.0f;
-constexpr float kSkyRadius = 800.0f;   // the cloud dome around the camera (world units; Toan is ~15 tall)
+constexpr double kFront = 60.0 * 60 * 7; // play-time frames between the front noise's points: fronts of minutes
+constexpr double kShower = 60.0 * 150;   // showers and lulls within a front
+constexpr double kFlutter = 60.0 * 20;   // the rain getting heavier and lighter for half a minute at a time
+constexpr double kWindTurn = 60.0 * 60 * 15;
+constexpr float  kPi = 3.14159265f;
+constexpr float  kWidth = 640.0f, kHeight = 480.0f;
+constexpr float  kSkyRadius = 800.0f; // the cloud dome around the camera (world units; Toan is ~15 tall)
 
 std::uint32_t Hash(std::uint32_t x) {
     x ^= x >> 16;
@@ -57,6 +78,10 @@ float Wrap(float a, float m) {
     return a - m * std::floor(a / m);
 }
 
+double WrapD(double a, double m) {
+    return a - m * std::floor(a / m);
+}
+
 float Smooth(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -68,84 +93,309 @@ std::uint8_t Byte(float v) {
 
 // ---- What the weather is ----------------------------------------------------------------------
 
-struct Weather {
-    Kind  kind = kClear;
-    float amount = 0.0f; // 0..1, coming and going
-    int   frame = 0;     // play time
-    float wind[2] = {1.0f, 0.0f}; // this spell's wind, xz
+// Smooth noise in 0..1 along x: hashed values at whole x, joined by a quintic, so neither it nor its slope jumps.
+float Lattice(std::int64_t k, std::uint32_t seed) {
+    const auto lo = static_cast<std::uint32_t>(k), hi = static_cast<std::uint32_t>(static_cast<std::uint64_t>(k) >> 32);
+    return static_cast<float>(Hash(lo * 0x9e3779b1u ^ Hash(hi + seed)) >> 8) / 16777215.0f;
+}
+
+float Noise1(double x, std::uint32_t seed) {
+    const double cell = std::floor(x);
+    const auto   k = static_cast<std::int64_t>(cell);
+    const auto   f = static_cast<float>(x - cell);
+    const float  u = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+    const float  a = Lattice(k, seed);
+    return a + (Lattice(k + 1, seed) - a) * u;
+}
+
+// How far along a front the town is: high values are rain, the highest storm.
+float Front(double frame, std::uint32_t seed) {
+    return 0.7f * Noise1(frame / kFront, seed) + 0.3f * Noise1(frame / kShower, seed ^ 0x51ed27u);
+}
+
+// The front value that the front stays under for share p of the time, from its own spread (so "rains 36% of the
+// time" holds exactly).
+float Quantile(float p) {
+    static const std::vector<float> sorted = [] {
+        std::vector<float> v(16384);
+        for (std::size_t i = 0; i < v.size(); i++) {
+            v[i] = Front(static_cast<double>(i) * 1373.31, 0x2a6u);
+        }
+        std::sort(v.begin(), v.end());
+        return v;
+    }();
+    const float       at = std::clamp(p, 0.0f, 1.0f) * static_cast<float>(sorted.size() - 1);
+    const std::size_t i = std::min(static_cast<std::size_t>(at), sorted.size() - 2);
+    return sorted[i] + (sorted[i + 1] - sorted[i]) * (at - static_cast<float>(i));
+}
+
+enum { kSpring, kSummer, kAutumn, kWinter };
+
+// The season the Seasons mod shows (kSpring..kWinter), or -1 when it is off. patches/with/Seasons, applied only
+// while that mod is on, makes this return its SeasonNow().
+int SeasonShown() {
+    return -1;
+}
+
+struct Odds {
+    float wet;   // share of the time it rains (snows in winter)
+    float storm; // share of the time it storms (a blizzard in winter): the peaks of the rain
+    float sand;  // Muska Lacka: share of the time a sandstorm blows
 };
 
-// What a town has in a spell: 25% light rain and 10% thunderstorm in the green towns, 30% sandstorm
-// in the desert, never anything on the moon.
-Kind KindOf(int town, std::uint32_t spell) {
-    const std::uint32_t roll = Hash(spell * 0x2545f491u + static_cast<std::uint32_t>(town) * 0x9e3779b9u + 0x5eedu) % 100;
-    switch (town) {
-    case TOWN_NORUNE:
-    case TOWN_MATATAKI:
-    case TOWN_QUEENS:
-        return roll < 25 ? kRain : roll < 35 ? kStorm : kClear;
-    case TOWN_MUSKA_LACKA:
-        return roll < 30 ? kSand : kClear;
+Odds OddsFor(int season) {
+    switch (season) {
+    case kSpring:
+        return {0.36f, 0.07f, 0.26f}; // showers
+    case kSummer:
+        return {0.24f, 0.12f, 0.38f}; // mostly fine, but thunderstorms; the desert at its worst
+    case kAutumn:
+        return {0.40f, 0.08f, 0.28f}; // the wettest
+    case kWinter:
+        return {0.32f, 0.08f, 0.16f}; // snow and blizzards
     default:
-        return kClear;
+        return {0.33f, 0.10f, 0.30f}; // no Seasons mod
     }
 }
 
+// The weather of a town at one moment of play time, before the season's snow and the ground's wet.
+struct Fields {
+    float wet = 0.0f, storm = 0.0f, sand = 0.0f, cloud = 0.0f, gust = 0.0f, heading = 0.0f;
+};
+
+Fields At(int town, double frame, const Odds &odds) {
+    const std::uint32_t seed = static_cast<std::uint32_t>(town) * 0x9e3779b9u + 0x5eedu;
+    const float         front = Front(frame, seed);
+    Fields              f;
+    f.gust = Noise1(frame / 900.0, seed ^ 0x6a09e667u);
+    f.heading = Noise1(frame / kWindTurn, seed ^ 0xbb67ae85u) * 4.0f * kPi;
+    if (town == TOWN_MUSKA_LACKA) {
+        f.sand = Smooth(Quantile(1.0f - odds.sand), Quantile(1.0f - odds.sand * 0.4f), front);
+        return f;
+    }
+    // Clouds gather a while before the rain and are full by the time it falls.
+    f.cloud = Smooth(Quantile(1.0f - std::min(odds.wet + 0.2f, 0.95f)), Quantile(1.0f - odds.wet * 0.85f), front);
+    f.wet = Smooth(Quantile(1.0f - odds.wet), Quantile(1.0f - odds.wet * 0.35f), front);
+    f.wet *= 0.8f + 0.2f * Noise1(frame / kFlutter, seed ^ 0x3c6ef372u);
+    f.storm = Smooth(Quantile(1.0f - odds.storm), Quantile(1.0f - odds.storm * 0.4f), front);
+    return f;
+}
+
+struct Weather {
+    int   town = -1;
+    float wet = 0.0f;    // rain or snow falling, 0..1
+    float storm = 0.0f;  // how stormy: heavier, slanted, lightning (a blizzard when it snows)
+    float snow = 0.0f;   // the share of it falling as snow (winter with the Seasons mod; sleet for a minute between)
+    float sand = 0.0f;   // Muska Lacka's sandstorm
+    float cloud = 0.0f;  // overcast
+    float soaked = 0.0f; // how wet the ground is
+    float gust = 0.0f;   // wind strength, 0..1
+    float wind[2] = {1.0f, 0.0f};
+    int   frame = 0;     // play time
+};
+
+// Rain over the last twelve minutes, older rain counting less (and snow not at all): about a minute of downpour
+// soaks the ground, and it takes a few minutes to dry.
+float Soaked(int town, double frame, const Odds &odds, float snow) {
+    constexpr int    kSamples = 72;
+    constexpr double kStep = 600.0;                 // ten seconds
+    constexpr double kDry = 60.0 * 60 * 3;          // rain three minutes ago counts a third
+    constexpr double kFill = 60.0 * 60;             // a minute of full rain soaks it
+    double           sum = 0.0;
+    for (int k = 0; k < kSamples && frame - k * kStep >= 0.0; k++) {
+        sum += At(town, frame - k * kStep, odds).wet * std::exp(-k * kStep / kDry) * kStep / kFill;
+    }
+    return Smooth(0.08f, 1.0f, static_cast<float>(sum)) * (1.0f - snow);
+}
+
+// KZ_WEATHER=clear|cloudy|drizzle|rain|storm|snow|blizzard|sand holds one, to look at it (sand only in Muska
+// Lacka, the rest everywhere else). False when it isn't set.
+bool Forced(Weather &w) {
+    const char *forced = std::getenv("KZ_WEATHER");
+    if (forced == nullptr || *forced == '\0') {
+        return false;
+    }
+    const std::string_view f(forced);
+    w.wet = w.storm = w.snow = w.sand = w.cloud = w.soaked = 0.0f;
+    if (w.town == TOWN_MUSKA_LACKA) {
+        w.sand = f == "sand" ? 1.0f : 0.0f;
+    } else if (f == "cloudy") {
+        w.cloud = 1.0f;
+    } else if (f == "drizzle") {
+        w.wet = 0.25f, w.cloud = 0.85f, w.soaked = 0.5f;
+    } else if (f == "rain") {
+        w.wet = 0.65f, w.cloud = 1.0f, w.soaked = 1.0f;
+    } else if (f == "storm") {
+        w.wet = w.storm = w.cloud = w.soaked = 1.0f;
+    } else if (f == "snow") {
+        w.wet = 0.6f, w.snow = w.cloud = 1.0f;
+    } else if (f == "blizzard") {
+        w.wet = w.storm = w.snow = w.cloud = 1.0f;
+    }
+    return true;
+}
+
+void SelfCheck();
+
+// The weather now (cached for the frame: the town's draws ask for it many times). The season's odds and its snow
+// ease in over a minute or so when the day turns, so a front doesn't appear from nothing.
 Weather Current(int town) {
-    Weather w;
+    static int     cached_town = -1, cached_frame = -1;
+    static Weather cached;
+    static Odds    odds{};
+    static float   snow = 0.0f;
+    static int     eased_town = -1, eased_frame = -1;
     if (SaveData == nullptr) {
-        return w;
+        return {};
     }
-    w.frame = SaveData->GetPlayTime();
-    const std::uint32_t spell = static_cast<std::uint32_t>(w.frame / kSpell);
-    w.kind = KindOf(town, spell);
-    const int into = w.frame % kSpell;
-    w.amount = std::clamp(static_cast<float>(std::min(into, kSpell - into)) / kRamp, 0.0f, 1.0f);
-    std::uint32_t s = spell * 0x68e31da4u + 0x3u;
-    const float   heading = Unit(s) * 6.2831853f;
-    w.wind[0] = std::cos(heading);
-    w.wind[1] = std::sin(heading);
-    // KZ_WEATHER=clear|rain|storm|sand holds one, to look at it (the moon stays clear).
-    if (const char *forced = std::getenv("KZ_WEATHER"); forced != nullptr && *forced != '\0') {
-        const std::string_view f(forced);
-        w.kind = f == "rain" ? kRain : f == "storm" ? kStorm : f == "sand" ? kSand : kClear;
-        if ((w.kind == kSand) != (town == TOWN_MUSKA_LACKA)) {
-            w.kind = kClear;
-        }
-        w.amount = 1.0f;
+    static const bool check = std::getenv("KZ_WEATHER_CHECK") != nullptr;
+    if (check) {
+        static const bool done = (SelfCheck(), true);
+        (void)done;
     }
-    if (w.kind == kClear) {
-        w.amount = 0.0f;
+    const int frame = SaveData->GetPlayTime();
+    if (town == cached_town && frame == cached_frame) {
+        return cached;
     }
+    const int   season = SeasonShown();
+    const Odds  want = OddsFor(season);
+    const float want_snow = season == kWinter && town != TOWN_MUSKA_LACKA ? 1.0f : 0.0f;
+    const int   step = frame - eased_frame;
+    if (eased_frame < 0 || town != eased_town || step < 0 || step > 120) { // a town just entered or a save loaded
+        odds = want;
+        snow = want_snow;
+    } else if (step > 0) {
+        const float k = std::min(1.0f, static_cast<float>(step) / 1800.0f);
+        odds.wet += (want.wet - odds.wet) * k;
+        odds.storm += (want.storm - odds.storm) * k;
+        odds.sand += (want.sand - odds.sand) * k;
+        snow += std::clamp(want_snow - snow, -static_cast<float>(step) / 5400.0f, static_cast<float>(step) / 5400.0f);
+    }
+    eased_town = town;
+    eased_frame = frame;
+
+    const Fields f = At(town, frame, odds);
+    Weather      w;
+    w.town = town;
+    w.frame = frame;
+    w.wet = f.wet;
+    w.storm = f.storm;
+    w.snow = snow;
+    w.sand = f.sand;
+    w.cloud = f.cloud;
+    w.gust = f.gust;
+    w.wind[0] = std::cos(f.heading);
+    w.wind[1] = std::sin(f.heading);
+    if (!Forced(w)) {
+        w.soaked = town == TOWN_MUSKA_LACKA ? 0.0f : Soaked(town, frame, odds, snow);
+    }
+    cached = w;
+    cached_town = town;
+    cached_frame = frame;
     return w;
 }
 
-// Lightning in a storm: in about one 5-second window in three, a double flicker then a fade, with
-// the game's own thunder (the rumbles its storm event plays, a clap for the close ones). `bolt` gets
-// where in the sky it struck (radians around).
-float Lightning(int frame, float *bolt = nullptr) {
-    constexpr int kWindow = 300;
-    static int    sounded = -1;
-    const int     window = frame / kWindow;
-    const std::uint32_t h = Hash(static_cast<std::uint32_t>(window) * 0x27d4eb2du + 0x7u);
-    if (h % 3 != 0) {
+// KZ_WEATHER_CHECK=1: a hundred hours of each season's weather against the odds it must keep, and the most it
+// changes in a frame (it must never jump). Printed once, on the first frame in a town.
+void SelfCheck() {
+    bool all = true;
+    for (int season = -1; season < 4; season++) {
+        const Odds odds = OddsFor(season);
+        for (int town : {static_cast<int>(TOWN_NORUNE), static_cast<int>(TOWN_MUSKA_LACKA)}) {
+            constexpr double kStep = 30.0, kEnd = 100.0 * 216000.0;
+            const bool       desert = town == TOWN_MUSKA_LACKA;
+            double           samples = 0, wet = 0, storm = 0, spells = 0;
+            bool             was = false;
+            float            jump = 0.0f;
+            Fields           prev = At(town, 0.0, odds);
+            for (double t = kStep; t < kEnd; t += kStep) {
+                const Fields f = At(town, t, odds);
+                const bool   on = (desert ? f.sand : f.wet) > 0.0f;
+                samples++;
+                wet += on;
+                storm += f.storm > 0.0f;
+                spells += on && !was;
+                was = on;
+                jump = std::max({jump, std::abs(f.wet - prev.wet), std::abs(f.sand - prev.sand), std::abs(f.cloud - prev.cloud),
+                                 std::abs(f.storm - prev.storm)});
+                prev = f;
+            }
+            const float want = desert ? odds.sand : odds.wet;
+            const float got = static_cast<float>(wet / samples), got_storm = static_cast<float>(storm / samples);
+            const float per_frame = jump / static_cast<float>(kStep);
+            const bool  ok = std::abs(got - want) < 0.03f && (desert || std::abs(got_storm - odds.storm) < 0.02f) && per_frame < 0.004f;
+            all = all && ok;
+            std::fprintf(stderr, "weather check: season %2d %-6s %s %4.1f%% (odds %2.0f%%), storm %4.1f%% (odds %2.0f%%), %4.1f spells in 10 h, most change a frame %.5f: %s\n",
+                         season, desert ? "desert" : "green", desert ? "sand" : "wet ", got * 100.0f, want * 100.0f, got_storm * 100.0f,
+                         desert ? 0.0f : odds.storm * 100.0f, spells / 10.0, per_frame, ok ? "ok" : "FAIL");
+        }
+    }
+    std::fprintf(stderr, "weather check: %s\n", all ? "all ok" : "FAILED");
+}
+
+// ---- What moves ----------------------------------------------------------------------------------
+
+// Frames drawn in a town, and how far the wind has carried the rain, snow, sand and clouds: integrated a frame at
+// a time, because the wind turns (multiplying a changing wind by the time would send everything flying).
+struct Motion {
+    std::int64_t tick = 0;
+    double       rain[2] = {}, snow[2] = {}, sand[2] = {}, cloud[2] = {};
+};
+Motion g_motion;
+
+float RainSlant(const Weather &w) {
+    return 0.06f + 0.1f * w.gust + 0.24f * w.storm;
+}
+
+void Advance(const Weather &w) {
+    Motion     &m = g_motion;
+    const float rain = RainSlant(w);
+    const float snow = 0.03f + 0.12f * w.gust + 1.0f * w.storm; // world units a frame the wind carries a flake
+    const float sand = 0.6f + 0.8f * w.gust;
+    const float cloud = 0.7f + 0.6f * w.gust + 0.9f * w.storm;
+    m.tick++;
+    for (int c = 0; c < 2; c++) {
+        m.rain[c] += w.wind[c] * rain;
+        m.snow[c] += w.wind[c] * snow;
+        m.sand[c] += w.wind[c] * sand;
+        m.cloud[c] += w.wind[c] * cloud;
+    }
+}
+
+// Lightning in a storm: a five-second window may hold a strike (likelier the stormier), a double flicker then a
+// fade. Its thunder follows by how far off it struck: the game's own clap and rumble at once when close, a rumble
+// up to three seconds later when far. `bolt` gets where in the sky it struck (radians around).
+float Lightning(std::int64_t tick, float storm, float *bolt = nullptr) {
+    constexpr int       kWindow = 300;
+    static std::int64_t sounded = -1;
+    if (storm <= 0.25f) {
         return 0.0f;
     }
-    const int local = frame % kWindow - static_cast<int>((h >> 8) % 240);
+    const std::int64_t window = tick / kWindow;
+    std::uint32_t      s = Hash(static_cast<std::uint32_t>(window) * 0x27d4eb2du + 0x7u);
+    if (Unit(s) >= 0.55f * Smooth(0.25f, 0.9f, storm)) {
+        return 0.0f;
+    }
+    const int   start = static_cast<int>(Unit(s) * 120.0f);
+    const float far = Unit(s); // 0 overhead .. 1 at the horizon
+    const float azimuth = Unit(s) * 2.0f * kPi;
+    const int   rumble = static_cast<int>(Unit(s) * 6.0f);
+    const int   local = static_cast<int>(tick % kWindow) - start;
+    if (sounded != window && local >= static_cast<int>(far * 180.0f)) {
+        sounded = window;
+        SndSePlay(rumble + SE_THUNDER_RUMBLE, -1, 0);
+        if (far < 0.2f) {
+            SndSePlay(SE_THUNDER_CLAP, -1, 0);
+        }
+    }
     if (local < 0 || local >= 40) {
         return 0.0f;
     }
     if (bolt != nullptr) {
-        *bolt = static_cast<float>(h >> 20) / 4096.0f * 6.2831853f;
+        *bolt = azimuth;
     }
-    if (sounded != window && local < 10) {
-        sounded = window;
-        SndSePlay(static_cast<int>((h >> 16) % 6) + SE_THUNDER_RUMBLE, -1, 0);
-        if ((h >> 24) % 4 == 0) {
-            SndSePlay(SE_THUNDER_CLAP, -1, 0);
-        }
-    }
-    return local < 4 ? 1.0f : local < 7 ? 0.15f : local < 11 ? 0.8f : 0.6f * (1.0f - static_cast<float>(local - 11) / 29.0f);
+    const float flash = local < 4 ? 1.0f : local < 7 ? 0.15f : local < 11 ? 0.8f : 0.6f * (1.0f - static_cast<float>(local - 11) / 29.0f);
+    return flash * (1.0f - 0.45f * far);
 }
 
 // The light of the hour (EdGetClock, 0-24): white by day, warm at dawn and dusk, dim blue at night.
@@ -160,7 +410,7 @@ void SkyLight(float out[3]) {
     }
 }
 
-// ---- Cloud and dust textures, made once ------------------------------------------------------
+// ---- Cloud, dust, snowflake and puddle textures, made once ----------------------------------
 
 constexpr int kNoise = 256;
 
@@ -232,6 +482,8 @@ struct Textures {
     bool               made = false;
     gfx::TextureHandle clouds[kLooks] = {};
     gfx::TextureHandle dust = gfx::kNullTexture;
+    gfx::TextureHandle flake = gfx::kNullTexture;
+    gfx::TextureHandle puddle = gfx::kNullTexture; // four shapes, one to a quarter
 };
 
 const Textures &Make() {
@@ -267,19 +519,54 @@ const Textures &Make() {
         t.clouds[look] = MakeTexture(std::move(px), kNoise);
     }
     // A soft, lumpy puff of dust.
-    constexpr int kPuff = 64;
-    std::vector<std::uint8_t> px(kPuff * kPuff * 4);
-    for (int y = 0; y < kPuff; y++) {
-        for (int x = 0; x < kPuff; x++) {
-            const float dx = (x + 0.5f) / kPuff * 2.0f - 1.0f, dy = (y + 0.5f) / kPuff * 2.0f - 1.0f;
-            const float r = std::sqrt(dx * dx + dy * dy);
-            const float n = field[(y * 4) * kNoise + x * 4];
-            const std::size_t i = (static_cast<std::size_t>(y) * kPuff + x) * 4;
-            px[i] = px[i + 1] = px[i + 2] = 255;
-            px[i + 3] = Byte(255.0f * (1.0f - Smooth(0.25f, 1.0f, r)) * (0.55f + 0.45f * n));
+    {
+        constexpr int             kPuff = 64;
+        std::vector<std::uint8_t> px(kPuff * kPuff * 4);
+        for (int y = 0; y < kPuff; y++) {
+            for (int x = 0; x < kPuff; x++) {
+                const float dx = (x + 0.5f) / kPuff * 2.0f - 1.0f, dy = (y + 0.5f) / kPuff * 2.0f - 1.0f;
+                const float r = std::sqrt(dx * dx + dy * dy);
+                const float n = field[(y * 4) * kNoise + x * 4];
+                const std::size_t i = (static_cast<std::size_t>(y) * kPuff + x) * 4;
+                px[i] = px[i + 1] = px[i + 2] = 255;
+                px[i + 3] = Byte(255.0f * (1.0f - Smooth(0.25f, 1.0f, r)) * (0.55f + 0.45f * n));
+            }
         }
+        t.dust = MakeTexture(std::move(px), kPuff);
     }
-    t.dust = MakeTexture(std::move(px), kPuff);
+    // A snowflake as it looks in the air: a soft round dot, brightest in the middle.
+    {
+        constexpr int             kFlake = 32;
+        std::vector<std::uint8_t> px(kFlake * kFlake * 4);
+        for (int y = 0; y < kFlake; y++) {
+            for (int x = 0; x < kFlake; x++) {
+                const float dx = (x + 0.5f) / kFlake * 2.0f - 1.0f, dy = (y + 0.5f) / kFlake * 2.0f - 1.0f;
+                const float r = std::sqrt(dx * dx + dy * dy);
+                const std::size_t i = (static_cast<std::size_t>(y) * kFlake + x) * 4;
+                px[i] = px[i + 1] = px[i + 2] = 255;
+                px[i + 3] = Byte(255.0f * (1.0f - Smooth(0.15f, 1.0f, r)));
+            }
+        }
+        t.flake = MakeTexture(std::move(px), kFlake);
+    }
+    // Puddles: four ragged-edged shapes, a little thinner towards their rims.
+    {
+        constexpr int             kSize = 128, kHalf = kSize / 2;
+        std::vector<std::uint8_t> px(kSize * kSize * 4);
+        for (int y = 0; y < kSize; y++) {
+            for (int x = 0; x < kSize; x++) {
+                const int   q = (y / kHalf) * 2 + x / kHalf;
+                const float dx = (x % kHalf + 0.5f) / kHalf * 2.0f - 1.0f, dy = (y % kHalf + 0.5f) / kHalf * 2.0f - 1.0f;
+                const float r = std::sqrt(dx * dx + dy * dy);
+                const float n = field[((y * 2 + q * 61) % kNoise) * kNoise + (x * 2 + q * 97) % kNoise];
+                const float edge = 0.62f + 0.32f * (n - 0.5f);
+                const std::size_t i = (static_cast<std::size_t>(y) * kSize + x) * 4;
+                px[i] = px[i + 1] = px[i + 2] = 255;
+                px[i + 3] = Byte(255.0f * (1.0f - Smooth(edge - 0.16f, edge, r)) * (0.8f + 0.2f * Smooth(0.0f, edge, edge - r)));
+            }
+        }
+        t.puddle = MakeTexture(std::move(px), kSize);
+    }
     return t;
 }
 
@@ -331,6 +618,20 @@ void Ribbon(Mesh &m, const float a[3], const float b[3], float width, const floa
     QuadIndices(m);
 }
 
+// A flat ring on the ground, r0 inside to r1 outside, fading towards its inner edge.
+void Ring(Mesh &m, float cx, float y, float cz, float r0, float r1, const float rgb[3], float alpha) {
+    for (int k = 0; k < 10; k++) {
+        const float a0 = 2.0f * kPi * k / 10.0f, a1 = 2.0f * kPi * (k + 1) / 10.0f;
+        const float p0[3] = {cx + r0 * std::cos(a0), y, cz + r0 * std::sin(a0)}, p1[3] = {cx + r1 * std::cos(a0), y, cz + r1 * std::sin(a0)};
+        const float p2[3] = {cx + r1 * std::cos(a1), y, cz + r1 * std::sin(a1)}, p3[3] = {cx + r0 * std::cos(a1), y, cz + r0 * std::sin(a1)};
+        Vert(m, p0, 0, 0, rgb, alpha * 0.3f);
+        Vert(m, p1, 0, 0, rgb, alpha);
+        Vert(m, p2, 0, 0, rgb, alpha);
+        Vert(m, p3, 0, 0, rgb, alpha * 0.3f);
+        QuadIndices(m);
+    }
+}
+
 // Drawn in world space through the camera the town was drawn with: blended, never writing depth,
 // tested against the town's depth when `depth` (rain behind a house is hidden).
 void DrawWorld(const Mesh &m, gfx::TextureHandle texture, bool depth, bool fog) {
@@ -369,6 +670,62 @@ struct View {
     float feet[2];    // and where he stands, xz
 };
 
+// The Georama ground of the town at (x, z): its height there and what is built on the cell (MapPartsSubtype, -1
+// for nothing). False off the grid. Read straight from the grid, with its bounds checked (the game's own lookup
+// reads one cell past the far edges).
+struct Cell {
+    float y = 0.0f;
+    int   built = -1;
+    float lift = 0.0f; // the built part's CMapParts::lift
+};
+
+// How far the game raises the surface of the part built on a cell at p (CMapParts::DrawLOD, mapparts.cpp): a road
+// stands a little above the grid, more the further it is from the eye. Puddles and splashes sit on top of that.
+float Raised(const Cell &cell, const float p[3]) {
+    if (cell.lift > 1.0f) {
+        return 0.1f;
+    }
+    if (cell.lift <= 0.0f) {
+        return 0.0f;
+    }
+    const auto &m = mgRenderInfo.view_scaled;
+    return cell.lift / 1000.0f * std::max(0.0f, m[0][2] * p[0] + m[1][2] * p[1] + m[2][2] * p[2] + m[3][2]);
+}
+
+bool GridCell(float x, float z, Cell &out) {
+    const CEditGround *ground = pEditGround;
+    if (ground == nullptr) {
+        return false;
+    }
+    for (const CEditArea *area : ground->areas) {
+        if (area == nullptr) {
+            break;
+        }
+        if (area->unit_size <= 0.0f) {
+            continue;
+        }
+        const float fx = (x - area->offset_x + 0.1f) / area->unit_size, fz = (z - area->offset_z + 0.1f) / area->unit_size;
+        if (fx < 0.0f || fz < 0.0f) {
+            continue;
+        }
+        const int ix = static_cast<int>(fx), iz = static_cast<int>(fz);
+        if (ix >= std::min(area->width, 16) || iz >= std::min(area->height, 16)) {
+            continue;
+        }
+        const CEditAreaCell &cell = area->grid[ix][iz];
+        out.y = area->offset_y + static_cast<float>(cell.altitude) * area->unit_alt;
+        out.built = cell.parts_extra;
+        out.lift = cell.parts_extra != -1 && cell.parts_id >= 0 && cell.parts_id < 128 ? ground->parts[cell.parts_id].lift : 0.0f;
+        return true;
+    }
+    return false;
+}
+
+bool Watery(int built) {
+    return built == MAP_PARTS_SUBTYPE_RIVER || built == MAP_PARTS_SUBTYPE_LAKE || built == MAP_PARTS_SUBTYPE_ON_RIVER ||
+           built == MAP_PARTS_SUBTYPE_BRIDGE;
+}
+
 View ViewNow() {
     View v{};
     const RenderInfo &info = mgRenderInfo;
@@ -405,8 +762,32 @@ View ViewNow() {
         v.ground = v.cam[1] - 25.0f;
     }
     if (std::getenv("KZ_WEATHER_LOG") != nullptr && SaveData != nullptr && SaveData->GetPlayTime() % 120 == 0) {
-        std::fprintf(stderr, "weather: cam %.1f %.1f %.1f  feet y %.1f xz %.1f %.1f  fwd %.2f %.2f  up %.2f %.2f %.2f  clock %.2f\n", v.cam[0], v.cam[1], v.cam[2], v.ground,
-                     v.feet[0], v.feet[1], v.forward[0], v.forward[2], v.up[0], v.up[1], v.up[2], EdGetClock());
+        Cell        cell;
+        const bool  grid = GridCell(v.feet[0], v.feet[1], cell);
+        std::fprintf(stderr, "weather: cam %.1f %.1f %.1f  feet y %.1f xz %.1f %.1f  grid %s y %.1f built %d  fwd %.2f %.2f  clock %.2f\n",
+                     v.cam[0], v.cam[1], v.cam[2], v.ground, v.feet[0], v.feet[1], grid ? "on" : "off", cell.y, cell.built,
+                     v.forward[0], v.forward[2], EdGetClock());
+        static const CEditGround *dumped = nullptr;
+        if (pEditGround != nullptr && pEditGround != dumped) {
+            dumped = pEditGround;
+            for (int a = 0; a < 4 && pEditGround->areas[a] != nullptr; a++) {
+                const CEditArea &area = *pEditGround->areas[a];
+                std::fprintf(stderr, "weather: grid area %d x %.1f..%.1f z %.1f..%.1f y %.1f (%dx%d cells of %.1f)\n", a, area.offset_x,
+                             area.offset_x + area.unit_size * area.width, area.offset_z, area.offset_z + area.unit_size * area.height,
+                             area.offset_y, area.width, area.height, area.unit_size);
+                // What is built where, a row per z: . nothing, = road, # a part, ~ water, B bridge; the digit is the height.
+                for (int z = 0; z < std::min(area.height, 16); z++) {
+                    std::string row;
+                    for (int x = 0; x < std::min(area.width, 16); x++) {
+                        const CEditAreaCell &cell = area.grid[x][z];
+                        const int            b = cell.parts_extra;
+                        row += b == -1 ? '.' : b == MAP_PARTS_SUBTYPE_ROAD ? '=' : b == MAP_PARTS_SUBTYPE_BRIDGE ? 'B' : Watery(b) ? '~' : '#';
+                        row += static_cast<char>('0' + std::clamp(cell.altitude, 0, 9));
+                    }
+                    std::fprintf(stderr, "weather:   z %2d %s\n", z, row.c_str());
+                }
+            }
+        }
     }
     return v;
 }
@@ -441,9 +822,9 @@ void Dome(Mesh &m, const float cam[3], float scale, const float offset[2], Colou
     }
 }
 
-void DrawBolt(const float cam[3], float azimuth, float flash, int frame) {
+void DrawBolt(const float cam[3], float azimuth, float flash, std::int64_t tick) {
     Mesh          glow, core;
-    std::uint32_t s = static_cast<std::uint32_t>(frame / 300) * 0x9e3779b1u;
+    std::uint32_t s = static_cast<std::uint32_t>(tick / 300) * 0x9e3779b1u;
     float         prev[3] = {};
     const float   white[3] = {235.0f, 240.0f, 255.0f}, blue[3] = {170.0f, 190.0f, 255.0f};
     float         az = azimuth;
@@ -462,17 +843,112 @@ void DrawBolt(const float cam[3], float azimuth, float flash, int frame) {
     DrawWorld(core, gfx::kNullTexture, false, false);
 }
 
-// ---- Rain, splashes, sand -------------------------------------------------------------------------
+// ---- Puddles, rain, splashes, snow, sand ------------------------------------------------------------
 
-void DrawRain(const View &view, const Weather &w, const float light[3]) {
-    const bool  storm = w.kind == kStorm;
+// Puddles on open ground around Toan while it is wet: fixed spots on a grid of 10-unit cells (they stay put as he
+// walks), only where the Georama ground is flat under the whole puddle with nothing built there but road. They
+// show the overcast sky, brighter where the view grazes them, grow and fade with the wet, and ring with drops while
+// it rains.
+void DrawPuddles(const View &view, const Weather &w, float rain, const float light[3], const Textures &tex) {
+    const float wet = Smooth(0.2f, 0.85f, w.soaked);
+    if (wet <= 0.0f) {
+        return;
+    }
+    constexpr float kCell = 10.0f, kReach = 75.0f;
+    const double    tick = static_cast<double>(g_motion.tick);
+    const float     sky[3] = {150.0f * light[0] * 128.0f / 255.0f, 157.0f * light[1] * 128.0f / 255.0f, 170.0f * light[2] * 128.0f / 255.0f};
+    const float     ring_rgb[3] = {205.0f * light[0], 212.0f * light[1], 225.0f * light[2]};
+    Mesh            margin, m, rings;
+    const int       x0 = static_cast<int>(std::floor((view.feet[0] - kReach) / kCell)), x1 = static_cast<int>(std::floor((view.feet[0] + kReach) / kCell));
+    const int       z0 = static_cast<int>(std::floor((view.feet[1] - kReach) / kCell)), z1 = static_cast<int>(std::floor((view.feet[1] + kReach) / kCell));
+    for (int cz = z0; cz <= z1; cz++) {
+        for (int cx = x0; cx <= x1; cx++) {
+            std::uint32_t s = Hash(static_cast<std::uint32_t>(cx) * 0x8da6b343u ^ static_cast<std::uint32_t>(cz) * 0xd8163841u ^
+                                   static_cast<std::uint32_t>(w.town) * 0xcb1ab31fu);
+            if (Unit(s) > 0.3f) { // three cells in ten
+                continue;
+            }
+            const float x = (static_cast<float>(cx) + 0.2f + 0.6f * Unit(s)) * kCell, z = (static_cast<float>(cz) + 0.2f + 0.6f * Unit(s)) * kCell;
+            const float size = (2.2f + 3.3f * Unit(s)) * (0.55f + 0.45f * wet);
+            const float stretch = 0.7f + 0.6f * Unit(s);
+            const float turn = Unit(s) * kPi;
+            const int   look = static_cast<int>(Unit(s) * 4.0f) & 3;
+            const float dist = std::hypot(x - view.feet[0], z - view.feet[1]);
+            if (dist > kReach) {
+                continue;
+            }
+            Cell centre;
+            if (!GridCell(x, z, centre) || (centre.built != -1 && centre.built != MAP_PARTS_SUBTYPE_ROAD)) {
+                continue;
+            }
+            const float ux = std::cos(turn) * size * stretch, uz = std::sin(turn) * size * stretch; // the long axis
+            const float vx = -std::sin(turn) * size, vz = std::cos(turn) * size;
+            const float corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            bool        flat = true;
+            Cell        edge[4];
+            for (int k = 0; k < 4 && flat; k++) {
+                flat = GridCell(x + 1.35f * (corner[k][0] * ux + corner[k][1] * vx), z + 1.35f * (corner[k][0] * uz + corner[k][1] * vz), edge[k]) &&
+                       std::abs(edge[k].y - centre.y) < 0.01f && (edge[k].built == -1 || edge[k].built == MAP_PARTS_SUBTYPE_ROAD);
+            }
+            if (!flat) {
+                continue;
+            }
+            const float at[3] = {x, centre.y, z};
+            const float y = centre.y + Raised(centre, at) + 0.06f;
+            const float dx = x - view.cam[0], dy = y - view.cam[1], dz = z - view.cam[2];
+            const float graze = 1.0f - std::abs(dy) / std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1e-3f);
+            const float fresnel = graze * graze * graze;
+            const float fade = 1.0f - Smooth(kReach - 15.0f, kReach, dist);
+            const float shine = 0.68f + 0.35f * fresnel;
+            const float rgb[3] = {sky[0] * shine, sky[1] * shine, sky[2] * shine};
+            const float alpha = 128.0f * (0.22f + 0.36f * fresnel) * wet * fade;
+            const float u0 = static_cast<float>(look & 1) * 0.5f, v0 = static_cast<float>(look >> 1) * 0.5f;
+            const float uv[4][2] = {{u0, v0}, {u0 + 0.5f, v0}, {u0 + 0.5f, v0 + 0.5f}, {u0, v0 + 0.5f}};
+            // A darker, soaked margin a little wider than the water, then the water.
+            const float margin_rgb[3] = {18.0f, 20.0f, 24.0f};
+            for (int k = 0; k < 4; k++) {
+                float p[3] = {x + 1.35f * (corner[k][0] * ux + corner[k][1] * vx), centre.y, z + 1.35f * (corner[k][0] * uz + corner[k][1] * vz)};
+                p[1] += Raised(edge[k], p) + 0.05f;
+                Vert(margin, p, uv[k][0], uv[k][1], margin_rgb, 128.0f * 0.3f * wet * fade);
+            }
+            QuadIndices(margin);
+            for (int k = 0; k < 4; k++) {
+                float p[3] = {x + corner[k][0] * ux + corner[k][1] * vx, centre.y, z + corner[k][0] * uz + corner[k][1] * vz};
+                p[1] += Raised(edge[k], p) + 0.06f; // each corner on its own tile's surface
+                Vert(m, p, uv[k][0], uv[k][1], rgb, alpha);
+            }
+            QuadIndices(m);
+            // Drops ringing the water.
+            for (int k = 0; rain > 0.0f && k < 3; k++) {
+                const float   period = 26.0f + 30.0f * Unit(s);
+                const double  when = tick + Unit(s) * period;
+                const auto    cycle = static_cast<std::uint32_t>(when / period);
+                const float   phase = static_cast<float>(WrapD(when, period)) / period;
+                std::uint32_t at = Hash(s ^ (cycle * 0x9e3779b9u));
+                const float   a = Unit(at) * 2.0f * kPi, r = std::sqrt(Unit(at)) * size * 0.6f;
+                const float   rx = x + std::cos(a) * r, rz = z + std::sin(a) * r;
+                const float   r1 = 0.15f + 0.9f * phase;
+                Ring(rings, rx, y + 0.02f, rz, r1 * 0.8f, r1, ring_rgb, std::pow(1.0f - phase, 1.4f) * 70.0f * std::min(1.0f, rain * 1.5f) * fade);
+            }
+        }
+    }
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr && w.frame % 120 == 0) {
+        std::fprintf(stderr, "weather: %zu puddles, wet %.2f\n", m.v.size() / 4, wet);
+    }
+    DrawWorld(margin, tex.puddle, true, true);
+    DrawWorld(m, tex.puddle, true, true);
+    DrawWorld(rings, gfx::kNullTexture, true, true);
+}
+
+void DrawRain(const View &view, const Weather &w, float amount, const float light[3]) {
+    const float  storm = w.storm;
+    const double tick = static_cast<double>(g_motion.tick);
     // The camera sits 70-100 units behind Toan (~15 tall): the drops fill a box around him, not the lens.
-    const int   count = static_cast<int>((storm ? 9000.0f : 5000.0f) * w.amount);
+    const int   count = static_cast<int>((5000.0f + 4000.0f * storm) * amount);
     const float half = 75.0f, span = 80.0f;
     const float centre[2] = {view.feet[0] + view.forward[0] * 25.0f, view.feet[1] + view.forward[2] * 25.0f};
     const float top = std::max(view.ground, view.cam[1]) + 45.0f;
-    const float slant = storm ? 0.32f : 0.1f;
-    const float t = static_cast<float>(w.frame);
+    const float slant = RainSlant(w);
     const float rgb[3] = {205.0f * light[0], 215.0f * light[1], 230.0f * light[2]};
     Mesh        m;
     m.v.reserve(static_cast<std::size_t>(count) * 4);
@@ -480,12 +956,12 @@ void DrawRain(const View &view, const Weather &w, const float light[3]) {
     for (int i = 0; i < count; i++) {
         std::uint32_t s = static_cast<std::uint32_t>(i) * 0x85ebca6bu + 0x3a11u;
         const float   x0 = Unit(s) * 2.0f * half, z0 = Unit(s) * 2.0f * half, y0 = Unit(s) * span;
-        const float   speed = (storm ? 2.1f : 1.6f) * (0.85f + 0.3f * Unit(s)); // world units a frame
-        const float   fall = y0 + speed * t;
-        const float   drift = fall * slant;
-        const float   a[3] = {centre[0] - half + Wrap(x0 + w.wind[0] * drift - (centre[0] - half), 2.0f * half), top - Wrap(fall, span),
-                              centre[1] - half + Wrap(z0 + w.wind[1] * drift - (centre[1] - half), 2.0f * half)};
-        const float   len = speed * (storm ? 1.7f : 1.4f);
+        const float   speed = (1.6f + 0.5f * storm) * (0.85f + 0.3f * Unit(s)); // world units a frame
+        const double  fall = y0 + speed * tick;
+        const double  ax = x0 + speed * g_motion.rain[0] - (centre[0] - half), az = z0 + speed * g_motion.rain[1] - (centre[1] - half);
+        const float   a[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), top - static_cast<float>(WrapD(fall, span)),
+                              centre[1] - half + static_cast<float>(WrapD(az, 2.0f * half))};
+        const float   len = speed * (1.4f + 0.3f * storm);
         const float   b[3] = {a[0] + w.wind[0] * slant * len, a[1] - len, a[2] + w.wind[1] * slant * len};
         const float   dx = a[0] - view.cam[0], dy = a[1] - view.cam[1], dz = a[2] - view.cam[2];
         const float   dist = std::sqrt(dx * dx + dy * dy + dz * dz);
@@ -493,88 +969,155 @@ void DrawRain(const View &view, const Weather &w, const float light[3]) {
         if (fade <= 0.0f) {
             continue;
         }
-        const float alpha = (34.0f + 40.0f * Unit(s)) * w.amount * fade;
+        const float alpha = (34.0f + 40.0f * Unit(s)) * std::min(1.0f, 0.4f + amount) * fade;
         Ribbon(m, a, b, 0.03f + dist * 0.0011f, view.cam, rgb, alpha * 0.1f, alpha); // about a pixel wide at any distance
     }
-    // Splashes: rings spreading on the ground around Toan, a crown of droplets as each lands.
-    const int   splashes = static_cast<int>((storm ? 600.0f : 340.0f) * w.amount);
+    // Splashes: as each drop lands, a few droplets spray out a few centimetres (Toan is ~15 units, so 1 unit is about
+    // 10 cm) and fall back within about six frames, and a faint thin ring spreads and is gone in a fifth of a second.
+    // Tinted like the rain and see-through. On the Georama grid they sit on its ground (none on water); off it, at
+    // his feet.
+    const int   splashes = static_cast<int>((700.0f + 500.0f * storm) * amount);
     const float reach = 45.0f;
     const float px = view.feet[0], pz = view.feet[1];
-    const float ring_rgb[3] = {215.0f * light[0], 222.0f * light[1], 235.0f * light[2]};
+    const float ring_rgb[3] = {rgb[0], rgb[1], rgb[2]};
+    constexpr float kGravity = 0.06f;  // world units a frame, a frame
+    constexpr float kRingLife = 12.0f; // frames
     for (int i = 0; i < splashes; i++) {
         std::uint32_t s = static_cast<std::uint32_t>(i) * 0xc2b2ae35u + 0x51u;
         const float   period = 16.0f + 22.0f * Unit(s);
-        const float   when = t + Unit(s) * period;
+        const double  when = tick + Unit(s) * period;
         const auto    cycle = static_cast<std::uint32_t>(when / period);
-        const float   phase = Wrap(when, period) / period;
+        const float   phase = static_cast<float>(WrapD(when, period)) / period;
         std::uint32_t at = Hash(s ^ (cycle * 0x9e3779b9u));
         const float   cx = px + (Unit(at) * 2.0f - 1.0f) * reach, cz = pz + (Unit(at) * 2.0f - 1.0f) * reach;
-        const float   y = view.ground + 0.05f;
-        const float   alpha = std::pow(1.0f - phase, 1.6f) * 80.0f * w.amount;
-        const float   r1 = 0.3f + 1.4f * phase, r0 = r1 * 0.75f;
-        for (int k = 0; k < 10; k++) { // the ring, flat on the ground
-            const float a0 = 6.2831853f * k / 10.0f, a1 = 6.2831853f * (k + 1) / 10.0f;
-            const float p0[3] = {cx + r0 * std::cos(a0), y, cz + r0 * std::sin(a0)}, p1[3] = {cx + r1 * std::cos(a0), y, cz + r1 * std::sin(a0)};
-            const float p2[3] = {cx + r1 * std::cos(a1), y, cz + r1 * std::sin(a1)}, p3[3] = {cx + r0 * std::cos(a1), y, cz + r0 * std::sin(a1)};
-            Vert(m, p0, 0, 0, ring_rgb, alpha * 0.3f);
-            Vert(m, p1, 0, 0, ring_rgb, alpha);
-            Vert(m, p2, 0, 0, ring_rgb, alpha);
-            Vert(m, p3, 0, 0, ring_rgb, alpha * 0.3f);
-            QuadIndices(m);
-        }
-        if (phase < 0.3f) { // the crown
-            const float up = (1.0f - phase / 0.3f);
-            for (int k = 0; k < 4; k++) {
-                const float ang = 6.2831853f * (k + Unit(at)) / 4.0f;
-                const float base[3] = {cx + 0.2f * std::cos(ang), y, cz + 0.2f * std::sin(ang)};
-                const float tip[3] = {cx + (0.3f + 0.9f * phase) * std::cos(ang), y + 1.1f * up + 0.2f, cz + (0.3f + 0.9f * phase) * std::sin(ang)};
-                Ribbon(m, base, tip, 0.12f, view.cam, ring_rgb, alpha * 0.9f, alpha * 0.2f);
+        float         y = view.ground + 0.05f;
+        if (Cell cell; GridCell(cx, cz, cell)) {
+            if (Watery(cell.built)) {
+                continue;
             }
+            if (cell.built == -1 || cell.built == MAP_PARTS_SUBTYPE_ROAD) {
+                const float at[3] = {cx, cell.y, cz};
+                y = cell.y + Raised(cell, at) + 0.05f;
+            }
+        }
+        const float age = phase * period; // frames since this drop landed
+        if (age >= kRingLife) {
+            continue;
+        }
+        const float dx = cx - view.cam[0], dy = y - view.cam[1], dz = cz - view.cam[2];
+        const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float strength = std::min(1.0f, 0.4f + amount) * (1.0f - Smooth(120.0f, 170.0f, dist)); // the camera is 70-100 back
+        const float ring_t = age / kRingLife;
+        const float r1 = 0.15f + 0.85f * std::sqrt(ring_t);
+        Ring(m, cx, y, cz, r1 - 0.06f - 0.04f * ring_t, r1, ring_rgb, (1.0f - ring_t) * (1.0f - ring_t) * 52.0f * strength);
+        // The spray: each droplet a short streak along its arc, from where it was a frame ago to where it is now.
+        const int drops = 3 + static_cast<int>(Unit(at) * 3.0f);
+        for (int k = 0; k < drops; k++) {
+            const float ang = 2.0f * kPi * (static_cast<float>(k) + Unit(at)) / static_cast<float>(drops);
+            const float out = 0.05f + 0.07f * Unit(at), up = 0.11f + 0.08f * Unit(at);
+            const float t1 = age + 0.5f, t0 = std::max(0.0f, t1 - 1.0f);
+            const float h1 = up * t1 - 0.5f * kGravity * t1 * t1, h0 = up * t0 - 0.5f * kGravity * t0 * t0;
+            if (h1 < 0.0f) {
+                continue; // landed again
+            }
+            const float c = std::cos(ang), sn = std::sin(ang);
+            const float a[3] = {cx + c * out * t0, y + h0, cz + sn * out * t0};
+            const float b[3] = {cx + c * out * t1, y + h1, cz + sn * out * t1};
+            Ribbon(m, a, b, 0.025f + dist * 0.0009f, view.cam, ring_rgb, 28.0f * strength, 62.0f * strength);
         }
     }
     DrawWorld(m, gfx::kNullTexture, true, true);
 }
 
+// Snow: soft flakes drifting down around Toan, swaying, carried by the wind (sideways in a blizzard), and a far
+// layer of bigger, fewer ones out to the haze. They go behind buildings like the rain.
+void DrawSnow(const View &view, const Weather &w, float amount, const float light[3], const Textures &tex) {
+    const double tick = static_cast<double>(g_motion.tick);
+    const float  storm = w.storm;
+    const float  rgb[3] = {245.0f * light[0] * 128.0f / 255.0f, 248.0f * light[1] * 128.0f / 255.0f, 252.0f * light[2] * 128.0f / 255.0f};
+    Mesh         m;
+    auto layer = [&](int count, float half, float span, float near0, float near1, float far0, float far1, float size_lo, float size_hi,
+                     std::uint32_t salt) {
+        const float centre[2] = {view.feet[0] + view.forward[0] * 25.0f, view.feet[1] + view.forward[2] * 25.0f};
+        const float top = std::max(view.ground, view.cam[1]) + span * 0.55f;
+        for (int i = 0; i < count; i++) {
+            std::uint32_t s = static_cast<std::uint32_t>(i) * 0x9e3779b1u + salt;
+            const float   x0 = Unit(s) * 2.0f * half, z0 = Unit(s) * 2.0f * half, y0 = Unit(s) * span;
+            const float   fall_speed = (0.1f + 0.08f * Unit(s)) * (1.0f + 0.6f * storm);
+            const float   carry = 0.7f + 0.6f * Unit(s);
+            const float   sway = (0.5f + 1.0f * Unit(s)) * (1.0f - 0.6f * storm);
+            const float   rate = 0.015f + 0.03f * Unit(s), phase = Unit(s) * 2.0f * kPi;
+            const double  fall = y0 + fall_speed * tick;
+            const double  sx = x0 + carry * g_motion.snow[0] + sway * std::sin(tick * rate + phase) - (centre[0] - half);
+            const double  sz = z0 + carry * g_motion.snow[1] + sway * std::cos(tick * rate * 0.8 + phase * 1.3) - (centre[1] - half);
+            const float   p[3] = {centre[0] - half + static_cast<float>(WrapD(sx, 2.0f * half)), top - static_cast<float>(WrapD(fall, span)),
+                                  centre[1] - half + static_cast<float>(WrapD(sz, 2.0f * half))};
+            const float   dx = p[0] - view.cam[0], dy = p[1] - view.cam[1], dz = p[2] - view.cam[2];
+            const float   dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const float   fade = Smooth(near0, near1, dist) * (1.0f - Smooth(far0, far1, dist));
+            if (fade <= 0.0f) {
+                continue;
+            }
+            const float size = std::max(size_lo + (size_hi - size_lo) * Unit(s), dist * 0.0035f); // never under a pixel or so
+            const float alpha = (80.0f + 48.0f * Unit(s)) * std::min(1.0f, 0.35f + amount) * fade;
+            const float corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            for (int k = 0; k < 4; k++) {
+                float q[3];
+                for (int c = 0; c < 3; c++) {
+                    q[c] = p[c] + (view.right[c] * corner[k][0] + view.up[c] * corner[k][1]) * size;
+                }
+                Vert(m, q, corner[k][0] * 0.5f + 0.5f, corner[k][1] * 0.5f + 0.5f, rgb, alpha);
+            }
+            QuadIndices(m);
+        }
+    };
+    layer(static_cast<int>((2400.0f + 3600.0f * storm) * amount), 70.0f, 70.0f, 8.0f, 20.0f, 110.0f, 150.0f, 0.22f, 0.45f, 0x5a0u);
+    layer(static_cast<int>((900.0f + 1500.0f * storm) * amount), 170.0f, 120.0f, 110.0f, 150.0f, 230.0f, 280.0f, 0.5f, 0.9f, 0x77f1u);
+    DrawWorld(m, tex.flake, true, true);
+}
+
 void DrawSand(const View &view, const Weather &w, const float light[3], const Textures &tex) {
-    const float t = static_cast<float>(w.frame);
+    const float amount = w.sand;
     // Gusts: streaks of sand blown low along the ground.
     {
-        const int   count = static_cast<int>(4500.0f * w.amount);
+        const int   count = static_cast<int>(4500.0f * amount);
         const float half = 80.0f;
         const float centre[2] = {view.feet[0] + view.forward[0] * 25.0f, view.feet[1] + view.forward[2] * 25.0f};
         const float rgb[3] = {232.0f * light[0], 200.0f * light[1], 145.0f * light[2]};
+        const float t = static_cast<float>(g_motion.tick % 1000000);
         Mesh        m;
         for (int i = 0; i < count; i++) {
             std::uint32_t s = static_cast<std::uint32_t>(i) * 0x27d4eb2fu + 0x5a4du;
             const float   x0 = Unit(s) * 2.0f * half, z0 = Unit(s) * 2.0f * half;
             const float   speed = 3.2f * (0.6f + 0.8f * Unit(s));
-            const float   run = speed * t;
             const float   y = view.ground + 0.3f + 25.0f * Unit(s) * Unit(s) + std::sin(t * 0.04f + Unit(s) * 6.28f) * 1.2f;
-            const float   a[3] = {centre[0] - half + Wrap(x0 + w.wind[0] * run - (centre[0] - half), 2.0f * half), y,
-                                  centre[1] - half + Wrap(z0 + w.wind[1] * run - (centre[1] - half), 2.0f * half)};
+            const double  ax = x0 + speed * g_motion.sand[0] - (centre[0] - half), az = z0 + speed * g_motion.sand[1] - (centre[1] - half);
+            const float   a[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), y, centre[1] - half + static_cast<float>(WrapD(az, 2.0f * half))};
             const float   len = 3.0f + 7.0f * Unit(s);
             const float   b[3] = {a[0] - w.wind[0] * len, a[1] - 0.15f, a[2] - w.wind[1] * len};
             const float   dx = a[0] - view.cam[0], dz = a[2] - view.cam[2];
             const float   dist = std::sqrt(dx * dx + dz * dz);
             const float   fade = Smooth(12.0f, 28.0f, dist) * (1.0f - Smooth(140.0f, 190.0f, dist));
             if (fade > 0.0f) {
-                Ribbon(m, a, b, 0.04f + dist * 0.0014f, view.cam, rgb, (30.0f + 40.0f * Unit(s)) * w.amount * fade, 0.0f);
+                Ribbon(m, a, b, 0.04f + dist * 0.0014f, view.cam, rgb, (30.0f + 40.0f * Unit(s)) * amount * fade, 0.0f);
             }
         }
         DrawWorld(m, gfx::kNullTexture, true, true);
     }
     // Dust clouds rolling through: big soft puffs facing the camera.
     {
-        const int   count = static_cast<int>(110.0f * w.amount);
+        const int   count = static_cast<int>(110.0f * amount);
         const float half = 140.0f;
         const float centre[2] = {view.feet[0] + view.forward[0] * 60.0f, view.feet[1] + view.forward[2] * 60.0f};
+        const float t = static_cast<float>(g_motion.tick % 1000000);
         Mesh        m;
         for (int i = 0; i < count; i++) {
             std::uint32_t s = static_cast<std::uint32_t>(i) * 0x165667b1u + 0x77u;
             const float   x0 = Unit(s) * 2.0f * half, z0 = Unit(s) * 2.0f * half;
-            const float   run = 1.4f * (0.7f + 0.6f * Unit(s)) * t;
-            const float   p[3] = {centre[0] - half + Wrap(x0 + w.wind[0] * run - (centre[0] - half), 2.0f * half), view.ground + 6.0f + 22.0f * Unit(s),
-                                  centre[1] - half + Wrap(z0 + w.wind[1] * run - (centre[1] - half), 2.0f * half)};
+            const float   run = 1.4f * (0.7f + 0.6f * Unit(s));
+            const double  ax = x0 + run * g_motion.sand[0] - (centre[0] - half), az = z0 + run * g_motion.sand[1] - (centre[1] - half);
+            const float   p[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), view.ground + 6.0f + 22.0f * Unit(s),
+                                  centre[1] - half + static_cast<float>(WrapD(az, 2.0f * half))};
             const float   size = 22.0f + 30.0f * Unit(s);
             const float   dx = p[0] - view.cam[0], dz = p[2] - view.cam[2];
             const float   dist = std::sqrt(dx * dx + dz * dz);
@@ -593,7 +1136,7 @@ void DrawSand(const View &view, const Weather &w, const float light[3], const Te
                 }
             }
             const float rgb[3] = {205.0f * light[0] * 128.0f / 255.0f, 165.0f * light[1] * 128.0f / 255.0f, 112.0f * light[2] * 128.0f / 255.0f};
-            const float alpha = (24.0f + 20.0f * Unit(s)) * w.amount * fade;
+            const float alpha = (24.0f + 20.0f * Unit(s)) * amount * fade;
             const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
             for (int k = 0; k < 4; k++) {
                 Vert(m, corner[k], uv[k][0], uv[k][1], rgb, alpha);
@@ -622,6 +1165,9 @@ void Quad2D(std::vector<gfx::Vertex2D> &out, const float x[4], const float y[4],
 
 // A haze over the whole screen, thicker at the top (the sky and far away) than at the bottom.
 void Fill(std::vector<gfx::Vertex2D> &out, const float rgb_in[3], float top, float bottom) {
+    if (top <= 0.0f && bottom <= 0.0f) {
+        return;
+    }
     const float        x[4] = {-200.0f, kWidth + 200.0f, kWidth + 200.0f, -200.0f}; // past the letterbox
     const float        y[4] = {0.0f, 0.0f, kHeight, kHeight};
     const std::uint8_t rgb[3] = {Byte(rgb_in[0]), Byte(rgb_in[1]), Byte(rgb_in[2])};
@@ -632,21 +1178,22 @@ void Fill(std::vector<gfx::Vertex2D> &out, const float rgb_in[3], float top, flo
 }
 
 // The far rain: fine streaks on the screen, under the 3D drops.
-void AddFarRain(std::vector<gfx::Vertex2D> &out, bool storm, float amount, float t, const float light[3]) {
-    const int          count = static_cast<int>((storm ? 220.0f : 120.0f) * amount);
-    const float        slant = storm ? 0.3f : 0.1f;
+void AddFarRain(std::vector<gfx::Vertex2D> &out, float storm, float amount, const float light[3]) {
+    const int          count = static_cast<int>((120.0f + 100.0f * storm) * amount);
+    const float        slant = 0.1f + 0.2f * storm;
+    const double       t = static_cast<double>(g_motion.tick);
     const std::uint8_t rgb[3] = {Byte(200 * light[0]), Byte(210 * light[1]), Byte(228 * light[2])};
     for (int i = 0; i < count; i++) {
         std::uint32_t s = static_cast<std::uint32_t>(i) * 0x85ebca6bu + 0xa11u;
         const float   x0 = Unit(s) * (kWidth + 200.0f), y0 = Unit(s) * kHeight;
-        const float   speed = (storm ? 13.0f : 10.0f) + Unit(s) * 5.0f;
-        const float   len = (storm ? 16.0f : 11.0f) + Unit(s) * 10.0f;
-        const float   fall = y0 + speed * t;
-        const float   y = Wrap(fall, kHeight + len) - len;
-        const float   x = Wrap(x0 + slant * fall, kWidth + 200.0f) - 100.0f;
+        const float   speed = 10.0f + 3.0f * storm + Unit(s) * 5.0f;
+        const float   len = 11.0f + 5.0f * storm + Unit(s) * 10.0f;
+        const double  fall = y0 + speed * t;
+        const float   y = static_cast<float>(WrapD(fall, kHeight + len)) - len;
+        const float   x = static_cast<float>(WrapD(x0 + slant * fall, kWidth + 200.0f)) - 100.0f;
         const float   xs[4] = {x, x + 0.8f, x + 0.8f + slant * len, x + slant * len};
         const float   ys[4] = {y, y, y + len, y + len};
-        const std::uint8_t a = Byte((14.0f + Unit(s) * 18.0f) * amount);
+        const std::uint8_t a = Byte((14.0f + Unit(s) * 18.0f) * std::min(1.0f, 0.4f + amount));
         const std::uint8_t as[4] = {static_cast<std::uint8_t>(a / 5), static_cast<std::uint8_t>(a / 5), a, a};
         Quad2D(out, xs, ys, rgb, as);
     }
@@ -679,14 +1226,363 @@ void DrawScreen(const std::vector<gfx::Vertex2D> &quads) {
     current.zbuf = mgZBuffer;
 }
 
+// ---- Sound: rain and wind, made here once, looped on the port's mixer ------------------------------------
+
+constexpr int kRate = 48000;
+
+struct Biquad {
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f, z1 = 0.0f, z2 = 0.0f;
+    float Run(float x) {
+        const float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+enum Shape { kLowPass, kHighPass, kBandPass };
+
+// The audio EQ cookbook's filters; the band pass peaks at 0 dB. Retuning keeps the state, for sweeps.
+void Tune(Biquad &f, Shape shape, float hz, float q) {
+    const float w0 = 2.0f * kPi * hz / kRate, c = std::cos(w0), alpha = std::sin(w0) / (2.0f * q);
+    float       b0 = alpha, b1 = 0.0f, b2 = -alpha;
+    if (shape == kLowPass) {
+        b0 = b2 = (1.0f - c) / 2.0f;
+        b1 = 1.0f - c;
+    } else if (shape == kHighPass) {
+        b0 = b2 = (1.0f + c) / 2.0f;
+        b1 = -(1.0f + c);
+    }
+    const float a0 = 1.0f + alpha;
+    f.b0 = b0 / a0;
+    f.b1 = b1 / a0;
+    f.b2 = b2 / a0;
+    f.a1 = -2.0f * c / a0;
+    f.a2 = (1.0f - alpha) / a0;
+}
+
+Biquad Filter(Shape shape, float hz, float q) {
+    Biquad f;
+    Tune(f, shape, hz, q);
+    return f;
+}
+
+struct Stereo {
+    std::vector<float> l, r;
+    explicit Stereo(std::size_t n) : l(n, 0.0f), r(n, 0.0f) {}
+};
+
+float Rms(const Stereo &s) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < s.l.size(); i++) {
+        sum += static_cast<double>(s.l[i]) * s.l[i] + static_cast<double>(s.r[i]) * s.r[i];
+    }
+    return static_cast<float>(std::sqrt(sum / std::max<std::size_t>(1, s.l.size() * 2)));
+}
+
+// Adds `in` to `out` at `level` times unit loudness.
+void Mix(Stereo &out, const Stereo &in, float level) {
+    const float k = level / std::max(Rms(in), 1e-9f);
+    for (std::size_t i = 0; i < out.l.size(); i++) {
+        out.l[i] += in.l[i] * k;
+        out.r[i] += in.r[i] * k;
+    }
+}
+
+// Steady noise between two bands, its own on each side.
+Stereo Hiss(std::size_t n, std::mt19937 &rng, float lo_hz, float hi_hz, bool pink) {
+    std::uniform_real_distribution<float> white(-1.0f, 1.0f);
+    Stereo                                out(n);
+    for (std::vector<float> *side : {&out.l, &out.r}) {
+        Biquad hp1 = Filter(kHighPass, lo_hz, 0.7f), hp2 = hp1, lp1 = Filter(kLowPass, hi_hz, 0.7f), lp2 = lp1;
+        float  p0 = 0.0f, p1 = 0.0f, p2 = 0.0f;
+        for (float &v : *side) {
+            float x = white(rng);
+            if (pink) { // Paul Kellet's economy pink noise
+                p0 = 0.99765f * p0 + x * 0.0990460f;
+                p1 = 0.96300f * p1 + x * 0.2965164f;
+                p2 = 0.57000f * p2 + x * 1.0526913f;
+                x = p0 + p1 + p2 + x * 0.1848f;
+            }
+            v = lp2.Run(lp1.Run(hp2.Run(hp1.Run(x))));
+        }
+    }
+    return out;
+}
+
+// Drops: short bursts of noise rung through a band, each its own pitch, size and place left to right; mostly
+// small, now and then a fat one.
+Stereo Drops(std::size_t n, std::mt19937 &rng, float per_second, float lo_hz, float hi_hz, float lo_ms, float hi_ms) {
+    std::uniform_real_distribution<float> u(0.0f, 1.0f), white(-1.0f, 1.0f);
+    Stereo                                out(n);
+    const int                             count = static_cast<int>(per_second * static_cast<float>(n) / kRate);
+    for (int k = 0; k < count; k++) {
+        const auto  start = static_cast<std::size_t>(u(rng) * static_cast<float>(n));
+        const float hz = lo_hz * std::pow(hi_hz / lo_hz, u(rng));
+        Biquad      band = Filter(kBandPass, hz, 1.5f + 3.0f * u(rng));
+        const int   length = static_cast<int>((lo_ms + (hi_ms - lo_ms) * u(rng)) * kRate / 1000.0f);
+        const float size = std::pow(u(rng), 2.2f);
+        const float pan = u(rng) * kPi / 2.0f, gl = std::cos(pan) * size, gr = std::sin(pan) * size;
+        const float decay = 4.0f / static_cast<float>(length), attack = 0.0004f * kRate;
+        for (int j = 0; j < length && start + static_cast<std::size_t>(j) < n; j++) {
+            const float env = std::min(1.0f, static_cast<float>(j) / attack) * std::exp(-static_cast<float>(j) * decay);
+            const float v = band.Run(white(rng) * env);
+            out.l[start + j] += v * gl;
+            out.r[start + j] += v * gr;
+        }
+    }
+    return out;
+}
+
+// Wind: deep noise through a band that sweeps slowly up and down, a faint whistle above it, rising and falling in
+// gusts; the two sides out of step.
+Stereo Wind(std::size_t n, std::mt19937 &rng) {
+    std::uniform_real_distribution<float> white(-1.0f, 1.0f);
+    Stereo                                out(n);
+    const float                           period = static_cast<float>(n) / kRate;
+    for (int side = 0; side < 2; side++) {
+        std::vector<float> &o = side == 0 ? out.l : out.r;
+        Biquad              body, whistle;
+        float               deep = 0.0f;
+        const float         shift = 0.9f * static_cast<float>(side);
+        for (std::size_t i = 0; i < n; i++) {
+            const float t = static_cast<float>(i) / kRate, turn = 2.0f * kPi * t / period;
+            if (i % 32 == 0) {
+                const float sweep = 0.6f * std::sin(turn + shift) + 0.4f * std::sin(2.0f * turn + 1.3f + shift);
+                const float hz = 320.0f * std::pow(2.0f, 1.2f * sweep);
+                Tune(body, kBandPass, hz, 0.9f);
+                Tune(whistle, kBandPass, hz * 2.7f, 9.0f);
+            }
+            const float gust = 0.6f + 0.4f * (0.6f * std::sin(turn + 0.5f + shift) + 0.4f * std::sin(3.0f * turn + 2.1f + shift));
+            const float x = white(rng);
+            deep = deep * 0.97f + x * 0.3f;
+            o[i] = (body.Run(deep) + 0.25f * whistle.Run(x)) * gust;
+        }
+    }
+    return out;
+}
+
+// The finished loop at `rms` loudness: its last `fade` samples blended into its first with equal power, so it
+// loops without a seam; peaks (a fat drop now and then) rounded off above 0.6, never reaching full scale.
+std::shared_ptr<const audio::PcmTrack> Loop(const Stereo &raw, std::size_t fade, float rms) {
+    const std::size_t n = raw.l.size() - fade;
+    auto              track = std::make_shared<audio::PcmTrack>();
+    track->rate = kRate;
+    track->loop = true;
+    track->samples.resize(n * 2);
+    const float scale = rms / std::max(Rms(raw), 1e-9f);
+    auto        limit = [](float v) {
+        const float a = std::abs(v);
+        return a <= 0.6f ? v : std::copysign(0.6f + 0.3f * std::tanh((a - 0.6f) / 0.3f), v);
+    };
+    for (std::size_t i = 0; i < n; i++) {
+        float l = raw.l[i], r = raw.r[i];
+        if (i < fade) {
+            const float a = static_cast<float>(i) / static_cast<float>(fade) * kPi / 2.0f;
+            l = l * std::sin(a) + raw.l[n + i] * std::cos(a);
+            r = r * std::sin(a) + raw.r[n + i] * std::cos(a);
+        }
+        track->samples[i * 2] = static_cast<std::int16_t>(limit(l * scale) * 32767.0f);
+        track->samples[i * 2 + 1] = static_cast<std::int16_t>(limit(r * scale) * 32767.0f);
+    }
+    return track;
+}
+
+enum Loops { kLightRain, kHeavyRain, kWindLoop, kLoops };
+constexpr const char *kLoopNames[kLoops] = {"rain_light", "rain_heavy", "wind"};
+
+// KZ_WEATHER_SOUND_DUMP=<folder>: the three loops written there as WAVs, to listen to.
+void Dump(const audio::PcmTrack &track, const char *name) {
+    const char *folder = std::getenv("KZ_WEATHER_SOUND_DUMP");
+    if (folder == nullptr || *folder == '\0') {
+        return;
+    }
+    const std::string path = std::string(folder) + "/" + name + ".wav";
+    std::FILE        *f = std::fopen(path.c_str(), "wb");
+    if (f == nullptr) {
+        return;
+    }
+    const auto  bytes = static_cast<std::uint32_t>(track.samples.size() * 2);
+    auto        u32 = [&](std::uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto        u16 = [&](std::uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f);
+    u32(36 + bytes);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16);
+    u16(1);
+    u16(2);
+    u32(static_cast<std::uint32_t>(track.rate));
+    u32(static_cast<std::uint32_t>(track.rate) * 4);
+    u16(4);
+    u16(16);
+    std::fwrite("data", 1, 4, f);
+    u32(bytes);
+    std::fwrite(track.samples.data(), 2, track.samples.size(), f);
+    std::fclose(f);
+}
+
+void MakeLoops(std::shared_ptr<const audio::PcmTrack> out[kLoops]) {
+    std::mt19937      rng(0x5ea1u);
+    const std::size_t fade = kRate * 6 / 10;
+    {   // Light rain: patter on leaves and ground, an occasional drip off a roof, over a thin hiss.
+        const std::size_t n = kRate * 7 + fade;
+        Stereo            mix(n);
+        Mix(mix, Hiss(n, rng, 900.0f, 8000.0f, false), 0.45f);
+        Mix(mix, Drops(n, rng, 260.0f, 1200.0f, 5500.0f, 3.0f, 14.0f), 0.85f);
+        Mix(mix, Drops(n, rng, 6.0f, 400.0f, 1200.0f, 18.0f, 35.0f), 0.3f);
+        out[kLightRain] = Loop(mix, fade, 0.06f);
+    }
+    {   // Heavy rain: a roar of drops on everything, with a low rumble under it.
+        const std::size_t n = kRate * 6 + fade;
+        Stereo            mix(n);
+        Mix(mix, Hiss(n, rng, 150.0f, 5000.0f, true), 0.85f);
+        Mix(mix, Drops(n, rng, 1100.0f, 1500.0f, 7000.0f, 2.0f, 9.0f), 0.5f);
+        Mix(mix, Hiss(n, rng, 60.0f, 350.0f, true), 0.3f);
+        out[kHeavyRain] = Loop(mix, fade, 0.11f);
+    }
+    {
+        const std::size_t n = kRate * 12 + fade;
+        out[kWindLoop] = Loop(Wind(n, rng), fade, 0.08f);
+    }
+    for (int k = 0; k < kLoops; k++) {
+        Dump(*out[k], kLoopNames[k]);
+    }
+}
+
+struct Audio {
+    std::mutex                             mutex;
+    std::shared_ptr<const audio::PcmTrack> track[kLoops];
+    audio::StreamChannel                  *channel[kLoops] = {};
+    float                                  volume[kLoops] = {};
+    bool                                   ready = false;
+    std::chrono::steady_clock::time_point  beat{};
+};
+
+// shortcut: leaked on purpose, like the Backrooms buzz: the mixer and the watcher thread use it until exit.
+Audio &Sound() {
+    static Audio *audio = new Audio;
+    return *audio;
+}
+
+// The watcher, on its own thread: makes the loops (so the town doesn't stall), then fades them out whenever the
+// town stops drawing (a door, a dungeon, the title, a load), which no call of ours would see.
+void Watch(Audio &a) {
+    std::shared_ptr<const audio::PcmTrack> made[kLoops];
+    MakeLoops(made);
+    {
+        std::lock_guard lock(a.mutex);
+        for (int k = 0; k < kLoops; k++) {
+            a.track[k] = made[k];
+        }
+        a.ready = true;
+    }
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::lock_guard lock(a.mutex);
+        if (std::chrono::steady_clock::now() - a.beat < std::chrono::milliseconds(300)) {
+            continue;
+        }
+        for (int k = 0; k < kLoops; k++) {
+            if (a.channel[k] == nullptr || a.volume[k] <= 0.0f) {
+                continue;
+            }
+            a.volume[k] *= 0.6f;
+            if (a.volume[k] <= 0.002f) {
+                a.volume[k] = 0.0f;
+                a.channel[k]->Stop();
+                if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+                    std::fprintf(stderr, "weather: sound %s faded out (the town is not drawn)\n", kLoopNames[k]);
+                }
+            } else {
+                a.channel[k]->SetVolume(a.volume[k], a.volume[k]);
+            }
+        }
+    }
+}
+
+// Each drawn frame in a town: the loops follow the weather, gliding to the new levels (no zipper noise).
+void SoundStep(const float want[kLoops]) {
+    Audio                &a = Sound();
+    static std::once_flag started;
+    std::call_once(started, [&a] { std::thread(Watch, std::ref(a)).detach(); });
+    std::lock_guard lock(a.mutex);
+    a.beat = std::chrono::steady_clock::now();
+    if (!a.ready) {
+        return;
+    }
+    for (int k = 0; k < kLoops; k++) {
+        if (a.channel[k] == nullptr) {
+            a.channel[k] = new audio::StreamChannel; // shortcut: leaked with the rest, as above
+            a.channel[k]->Open(a.track[k]);
+            a.channel[k]->SetLoop(true);
+            a.channel[k]->SetVolume(0.0f, 0.0f);
+            audio::DefaultMixer().AddStreamChannel(a.channel[k]);
+        }
+        audio::StreamChannel &c = *a.channel[k];
+        const float           v = a.volume[k] + (want[k] - a.volume[k]) * 0.06f;
+        if (v <= 0.002f && want[k] <= 0.002f) {
+            if (c.State() == audio::StreamState::Playing) {
+                c.Stop();
+            }
+            a.volume[k] = 0.0f;
+            continue;
+        }
+        if (c.State() != audio::StreamState::Playing) {
+            const std::int64_t frames = a.track[k]->Frames();
+            c.Seek(static_cast<std::int64_t>(Hash(static_cast<std::uint32_t>(g_motion.tick) + k) % static_cast<std::uint32_t>(std::max<std::int64_t>(1, frames))));
+            c.Play();
+            if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+                std::fprintf(stderr, "weather: sound %s starts\n", kLoopNames[k]);
+            }
+        }
+        c.SetVolume(v, v);
+        a.volume[k] = v;
+    }
+}
+
+void WeatherSound(const Weather &w) {
+    const float rain = w.wet * (1.0f - w.snow);
+    const float heavy = std::max(Smooth(0.45f, 1.0f, w.wet), w.storm);
+    float       want[kLoops];
+    want[kLightRain] = Smooth(0.0f, 0.12f, rain) * (0.5f + 0.5f * Smooth(0.0f, 0.5f, rain)) * (1.0f - 0.6f * heavy);
+    want[kHeavyRain] = Smooth(0.0f, 0.15f, rain) * heavy * (0.8f + 0.2f * w.storm);
+    want[kWindLoop] = std::max({w.sand * 0.85f, w.storm * w.wet * (0.3f + 0.6f * w.snow), w.snow * w.wet * 0.18f, w.cloud * w.gust * 0.1f});
+    SoundStep(want);
+}
+
 bool InTown(int town) {
     return SaveData != nullptr && town >= TOWN_NORUNE && town <= TOWN_MUSKA_LACKA;
 }
 
+// Soaked ground and walls darken (render/draw3d_visual.cpp asks for each town surface it draws): the ground, e0Nb..,
+// by up to 30%, houses, roofs and trees, e0Nt.., by 13%. Muska Lacka never gets rain.
+void WetShade(std::string_view name, gfx::MeshConstants &constants) {
+    if (name.size() < 4 || (name[0] | 0x20) != 'e' || name[1] != '0' || name[2] < '1' || name[2] > '3') {
+        return;
+    }
+    const char kind = static_cast<char>(name[3] | 0x20);
+    if (kind != 'b' && kind != 't') {
+        return;
+    }
+    const int town = name[2] - '1';
+    if (!InTown(town)) {
+        return;
+    }
+    const float soaked = Current(town).soaked;
+    if (soaked <= 0.0f) {
+        return;
+    }
+    const float keep = 1.0f - soaked * (kind == 'b' ? 0.3f : 0.13f);
+    for (int c = 0; c < 3; c++) {
+        constants.diffuse[c] *= keep;
+        constants.ambient_material[c] *= keep;
+    }
+}
+
 } // namespace
 
-// The sky over the game's painted one: drifting clouds lit by the hour, an overcast in bad weather,
-// lightning bolts in storms.
+// The sky over the game's painted one: drifting clouds lit by the hour, an overcast in bad weather (pale before
+// snow), lightning bolts in storms.
 void WeatherSky(int town) {
     if (!InTown(town)) {
         return;
@@ -696,38 +1592,39 @@ void WeatherSky(int town) {
     const View      view = ViewNow();
     float           light[3];
     SkyLight(light);
-    const float t = static_cast<float>(w.frame);
-    const bool  wet = w.kind == kRain || w.kind == kStorm;
-    // How much the weather darkens and covers the sky.
-    const float overcast = (w.kind == kStorm ? 1.0f : w.kind == kRain ? 0.85f : w.kind == kSand ? 0.75f : 0.0f) * w.amount;
-    const float dim = 1.0f - (w.kind == kStorm ? 0.55f : w.kind == kRain ? 0.32f : 0.0f) * w.amount;
+    const float overcast = std::max(w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f);
+    const float dim = 1.0f - (0.3f * w.cloud + 0.25f * w.storm) * (1.0f - 0.45f * w.snow);
+    const bool  desert = town == TOWN_MUSKA_LACKA;
     float       tint[3] = {1.0f, 1.0f, 1.0f};
-    if (w.kind == kSand) {
-        tint[0] = 1.0f - 0.08f * w.amount;
-        tint[1] = 1.0f - 0.22f * w.amount;
-        tint[2] = 1.0f - 0.45f * w.amount;
+    if (desert) {
+        tint[0] = 1.0f - 0.08f * w.sand;
+        tint[1] = 1.0f - 0.22f * w.sand;
+        tint[2] = 1.0f - 0.45f * w.sand;
     }
     Mesh m;
-    // The overcast: the painted sky goes under a grey (or a sandy haze), lighter at the horizon.
+    // The overcast: the painted sky goes under a grey (paler with snow coming, a sandy haze in the desert),
+    // lighter at the horizon.
     if (overcast > 0.0f) {
         const float zero[2] = {0.0f, 0.0f};
         Dome(m, view.cam, 1.0f, zero, [&](const float *dir, float *rgb, float &a) {
             const float horizon = 1.0f - Smooth(0.0f, 0.5f, dir[1]);
             for (int c = 0; c < 3; c++) {
-                const float grey = w.kind == kSand ? (c == 0 ? 205.0f : c == 1 ? 168.0f : 118.0f) : 118.0f + 40.0f * horizon + (c == 2 ? 8.0f : 0.0f);
+                const float rain = 118.0f + 40.0f * horizon + (c == 2 ? 8.0f : 0.0f);
+                const float snow = 168.0f + 30.0f * horizon + (c == 2 ? 10.0f : 0.0f);
+                const float grey = desert ? (c == 0 ? 205.0f : c == 1 ? 168.0f : 118.0f) : rain + (snow - rain) * w.snow;
                 rgb[c] = grey * light[c] * dim;
             }
-            a = 128.0f * overcast * (w.kind == kSand ? 0.75f + 0.25f * horizon : 0.92f);
+            a = 128.0f * overcast * (desert ? 0.75f + 0.25f * horizon : 0.92f);
         });
         DrawWorld(m, gfx::kNullTexture, false, false);
     }
-    // Two layers of cloud on the wind: high wisps, slow; the main clouds below, faster, thickening
-    // from fair-weather puffs to grey rain cloud or a dark storm deck.
+    // Two layers of cloud on the wind: high wisps, slow; the main clouds below, faster, thickening from
+    // fair-weather puffs to grey rain cloud and on to a dark storm deck.
     auto layer = [&](int look, float scale, float speed, float alpha, float brightness) {
         if (alpha <= 0.01f) {
             return;
         }
-        const float offset[2] = {w.wind[0] * speed * t, w.wind[1] * speed * t};
+        const float offset[2] = {static_cast<float>(WrapD(g_motion.cloud[0] * speed, 1.0)), static_cast<float>(WrapD(g_motion.cloud[1] * speed, 1.0))};
         Dome(m, view.cam, scale, offset, [&](const float *dir, float *rgb, float &a) {
             for (int c = 0; c < 3; c++) {
                 rgb[c] = 128.0f * light[c] * tint[c] * brightness * dim;
@@ -736,14 +1633,15 @@ void WeatherSky(int town) {
         });
         DrawWorld(m, tex.clouds[look], false, false);
     };
-    const float heavy = wet ? w.amount : 0.0f;
+    const float bright = 0.95f + 0.15f * w.snow;
     layer(kWisps, 0.22f, 0.00004f, 0.55f * (1.0f - overcast), 1.1f);
-    layer(kFair, 0.5f, 0.00012f, 0.9f * (1.0f - heavy), 1.0f);
-    layer(w.kind == kStorm ? kStormy : kGrey, 0.42f, 0.00022f, heavy, 0.95f);
+    layer(kFair, 0.5f, 0.00012f, 0.9f * (1.0f - w.cloud), 1.0f);
+    layer(kGrey, 0.42f, 0.00022f, w.cloud * (1.0f - w.storm), bright);
+    layer(kStormy, 0.42f, 0.00022f, w.cloud * w.storm, bright);
     // Lightning: the clouds light up and a bolt forks down to the horizon.
-    if (w.kind == kStorm) {
+    if (w.snow < 0.5f) {
         float azimuth = 0.0f;
-        if (const float flash = Lightning(w.frame, &azimuth) * w.amount; flash > 0.0f) {
+        if (const float flash = Lightning(g_motion.tick, w.storm * w.wet, &azimuth); flash > 0.0f) {
             const float zero[2] = {0.0f, 0.0f};
             Dome(m, view.cam, 1.0f, zero, [&](const float *dir, float *rgb, float &a) {
                 rgb[0] = 210.0f;
@@ -752,48 +1650,73 @@ void WeatherSky(int town) {
                 a = 128.0f * 0.5f * flash * (0.4f + 0.6f * Smooth(0.0f, 0.4f, dir[1]));
             });
             DrawWorld(m, gfx::kNullTexture, false, false);
-            DrawBolt(view.cam, azimuth, flash, w.frame);
+            DrawBolt(view.cam, azimuth, flash, g_motion.tick);
         }
     }
 }
 
-// The weather in the town, drawn after it and its effects, before the HUD; false while it hides the
-// sun (no lens flare then).
+// The weather in the town, drawn after it and its effects, before the HUD; false while it hides the sun (no lens
+// flare then).
 bool WeatherDraw(int town) {
     if (!InTown(town)) {
         return true;
     }
     const Weather w = Current(town);
-    if (w.kind == kClear || w.amount <= 0.0f) {
+    Advance(w);
+    WeatherSound(w);
+    if (w.wet <= 0.0f && w.sand <= 0.0f && w.cloud <= 0.0f && w.soaked <= 0.0f) {
         return true;
     }
     const Textures &tex = Make();
     const View      view = ViewNow();
     float           light[3];
     SkyLight(light);
-    const float t = static_cast<float>(w.frame);
     std::vector<gfx::Vertex2D> quads;
-    if (w.kind == kSand) {
+    if (town == TOWN_MUSKA_LACKA) {
         DrawSand(view, w, light, tex);
         const float haze[3] = {196.0f * light[0], 152.0f * light[1], 92.0f * light[2]};
-        Fill(quads, haze, 0.62f * w.amount, 0.3f * w.amount); // the air thick with sand
-    } else {
-        const bool  storm = w.kind == kStorm;
-        const float grey[3] = {28.0f, 34.0f, 46.0f};
-        Fill(quads, grey, (storm ? 0.5f : 0.3f) * w.amount, (storm ? 0.38f : 0.2f) * w.amount); // overcast
+        Fill(quads, haze, 0.62f * w.sand, 0.3f * w.sand); // the air thick with sand
         DrawScreen(quads);
-        quads.clear();
-        DrawRain(view, w, light);
-        AddFarRain(quads, storm, w.amount, t, light);
-        if (storm) {
-            if (const float flash = Lightning(w.frame) * w.amount; flash > 0.0f) {
-                const float white[3] = {225.0f, 232.0f, 255.0f};
-                Fill(quads, white, 0.45f * flash, 0.35f * flash);
-            }
+        return w.sand < 0.3f;
+    }
+    const float rain = w.wet * (1.0f - w.snow), snow = w.wet * w.snow;
+    DrawPuddles(view, w, rain, light, tex);
+    // The overcast darkens everything (less under snow cloud, which is pale), and a blizzard whites it out.
+    const float dark[3] = {28.0f, 34.0f, 46.0f}, pale[3] = {150.0f * light[0], 158.0f * light[1], 172.0f * light[2]};
+    float       grey[3];
+    for (int c = 0; c < 3; c++) {
+        grey[c] = dark[c] + (pale[c] - dark[c]) * w.snow;
+    }
+    const float thin = 1.0f - 0.35f * w.snow;
+    Fill(quads, grey, (0.14f * w.cloud + 0.16f * w.wet + 0.2f * w.storm) * thin, (0.08f * w.cloud + 0.1f * w.wet + 0.2f * w.storm) * thin);
+    const float white[3] = {215.0f * light[0], 220.0f * light[1], 230.0f * light[2]};
+    Fill(quads, white, 0.42f * w.storm * snow, 0.3f * w.storm * snow);
+    DrawScreen(quads);
+    quads.clear();
+    if (rain > 0.0f) {
+        DrawRain(view, w, rain, light);
+        AddFarRain(quads, w.storm, rain, light);
+    }
+    if (snow > 0.0f) {
+        DrawSnow(view, w, snow, light, tex);
+    }
+    if (w.snow < 0.5f) {
+        if (const float flash = Lightning(g_motion.tick, w.storm * w.wet); flash > 0.0f) {
+            const float flash_rgb[3] = {225.0f, 232.0f, 255.0f};
+            Fill(quads, flash_rgb, 0.45f * flash, 0.35f * flash);
         }
     }
     DrawScreen(quads);
-    return w.amount < 0.3f;
+    return w.cloud < 0.3f;
 }
 
 } // namespace dc::game
+
+namespace dc::render {
+
+// Asked by render/draw3d_visual.cpp for each lit, textured surface it draws (declared there, at the call).
+void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants) {
+    dc::game::WetShade(texture_name, constants);
+}
+
+} // namespace dc::render

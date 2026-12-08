@@ -1,0 +1,41 @@
+{
+  "entries": [
+    {
+      "name": "e52a02",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "e52a_0.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "e52a03",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "e52a_1.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "e52a01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "e52a_2.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

@@ -8,7 +8,6 @@ import colorsys
 import json
 import os
 import shutil
-import struct
 import sys
 
 import numpy as np
@@ -16,6 +15,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 DATA, MOD = sys.argv[1:3]
 PREVIEW = sys.argv[3] if len(sys.argv) > 3 else None
+if PREVIEW:
+    os.makedirs(PREVIEW, exist_ok=True)
 CHARA = 'gedit/e02/chara'
 NAME = 'c04owl'
 OUT = os.path.join(MOD, 'data')
@@ -71,27 +72,13 @@ for image in bundle.get('images', []):
     image['uri'] = image['uri'].replace('/p32a_', f'/{NAME}_')
 json.dump(bundle, open(os.path.join(OUT, CHARA, f'{NAME}.gltf'), 'w', encoding='utf-8'))
 
-# The parts to take away become one zero-size triangle each (the engine draws a node's mesh from the mod file
-# by the node's name; a node the file leaves out keeps the game's mesh).
-blob = struct.pack('<9f', *([0.0] * 9)) + struct.pack('<9f', *([0.0, 1.0, 0.0] * 3)) + struct.pack('<6f', *([0.5] * 6))
-mod = {
-    'asset': {'version': '2.0', 'generator': 'Companions of Terra derive_owl.py'},
-    'scene': 0,
-    'scenes': [{'name': 'p32a', 'nodes': list(range(len(HIDDEN)))}],
-    'nodes': [{'name': n, 'mesh': 0} for n in HIDDEN],
-    'meshes': [{'name': 'hidden', 'primitives': [{'attributes': {'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}, 'material': 0, 'mode': 4}]}],
-    'materials': [{'name': 'p32a01', 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': 1}}],
-    'accessors': [
-        {'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3', 'min': [0, 0, 0], 'max': [0, 0, 0]},
-        {'bufferView': 1, 'componentType': 5126, 'count': 3, 'type': 'VEC3'},
-        {'bufferView': 2, 'componentType': 5126, 'count': 3, 'type': 'VEC2'},
-    ],
-    'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 36}, {'buffer': 0, 'byteOffset': 36, 'byteLength': 36},
-                    {'buffer': 0, 'byteOffset': 72, 'byteLength': 24}],
-    'buffers': [{'uri': f'{NAME}.mod.gltf.bin', 'byteLength': len(blob)}],
-}
-json.dump(mod, open(os.path.join(OUT, CHARA, f'{NAME}.mod.gltf'), 'w'), indent=1)
-open(os.path.join(OUT, CHARA, f'{NAME}.mod.gltf.bin'), 'wb').write(blob)
+# Its parts rounded (smooth_model.py: each triangle split in four along its normals' curve) and the parts to
+# take away one zero-size triangle each; the engine draws a node's mesh from the mod file by the node's name.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import smooth_model  # noqa: E402
+smooth_model.write(src(CHARA, f'p32a.gltf'), os.path.join(OUT, CHARA, f'{NAME}.mod.gltf'), HIDDEN, 'Companions of Terra derive_owl.py',
+                   levels=int(os.environ.get('COT_SMOOTH', '1')),
+                   preview=(os.path.join(PREVIEW, 'owl.gltf'), {'0': os.path.join(OUT, 'textures', CHARA, f'{NAME}_0.png')}) if PREVIEW else None)
 
 assert fnv('gedit/e02/chara/p32a.chr/p32a01.img') == 'ad7f2aa4dda586cf'  # the tag as the game makes it
 doc = json.load(open(src('textures', CHARA, 'p32a-p32a01_img-ad7f2aa4dda586cf.json'), encoding='utf-8'))
@@ -115,16 +102,6 @@ known.update(added)
 json.dump(dict(sorted(known.items())), open(index_path, 'w', encoding='utf-8'), indent=2)
 
 # A preview bundle with the hidden parts gone and the new feathers, for Blender.
-if PREVIEW:
-    os.makedirs(PREVIEW, exist_ok=True)
-    prev = json.load(open(src(CHARA, 'p32a.gltf'), encoding='utf-8'))
-    prev['buffers'][0]['uri'] = os.path.abspath(src(CHARA, 'p32a.gltf.bin')).replace('\\', '/')
-    prev['images'][0]['uri'] = 'owl_0.png'
-    for node in prev['nodes']:
-        if node.get('name') in HIDDEN:
-            node.pop('mesh', None)
-    json.dump(prev, open(os.path.join(PREVIEW, 'owl.gltf'), 'w'))
-    Image.fromarray(owl_tex, 'RGBA').save(os.path.join(PREVIEW, 'owl_0.png'))
 
 # ---- Atla icons: Matataki's portrait sheet, cells 12 (owl), 13 (nest), 14 (feather) ------------------------
 SHEETS = ['textures/commenu/a2_img-a65a3170428b0482_3.png', 'textures/commenu/a_eng/a2_img-875542c07f85fae9_3.png']

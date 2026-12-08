@@ -1,0 +1,688 @@
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -1052,8 +1052,8 @@
+             }
+ 
+             GiveOnArrival();
+-            InputSetLookOnLeftStick((mode == GAME_MODE_DUNGEON && gameTask == GAME_TASK_EYE_CAMERA) ||
+-                                    (mode == GAME_MODE_EDIT && viewMode != 0 && EdInteriorFlag == 0));
++            // Modern Camera: the town's first person walks on the left stick, so it no longer looks with it.
++            InputSetLookOnLeftStick(mode == GAME_MODE_DUNGEON && gameTask == GAME_TASK_EYE_CAMERA);
+             GamePad.UpDate();
+             GamePad.VibrationEnable(ConfigWords()[kConfigVibrationOff] == 0);
+             GamePad.Step();
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -125,6 +125,12 @@
+ /** Farthest the editor camera goes from the character. */
+ float camera_far_dist = 80.0f;
+ 
++/** Modern Camera: how high and how low the town eye goes over the point it circles (retail: 5 to 30, 60 at most). */
++constexpr float kCamHigh = 110.0f;
++constexpr float kCamLow = -45.0f;
++/** Modern Camera: off turns off retail's wall slides, wall swings, 180 snaps and the swing behind a walking Toan. */
++constexpr bool kRetailCamera = false;
++
+ void draw_ok_loop();
+ 
+ namespace {
+@@ -133,7 +139,7 @@
+ constexpr int kFanfareSound = 0x2F;
+ 
+ /** First-person view's turn per tick at full stick deflection, in radians. */
+-constexpr float kTurnRate = 0.02f;
++constexpr float kTurnRate = 0.045f; // Modern Camera: retail 0.02 felt sluggish
+ 
+ /**
+  * Stores one motion and its frame range for the event-battle sequence.
+@@ -1035,14 +1041,8 @@
+         if (camera == nullptr) {
+             return stick;
+         }
+-        float reading = MouseLookRise(camera, stick, EdDebugCameraFlag == 0 ? 30.0f : INFINITY, 5.0f);
+-        // Retail ignores RY at the ceiling, including a request to lower the camera. Let a
+-        // native mouse reversal leave that ceiling; the subsequent floor checks still apply.
+-        if (EdDebugCameraFlag == 0 && camera->GetHeight() >= 30.0f && InputGetMouseLook().pitch > 0.0f) {
+-            camera->AddHeight(-reading);
+-            return 0.0f;
+-        }
+-        return reading;
++        // Modern Camera: RY works at every height, between kCamLow and kCamHigh.
++        return MouseLookRise(camera, stick, kCamHigh, kCamLow);
+     }
+ 
+     return 0.0f;
+@@ -1210,6 +1210,20 @@
+ }
+ 
+ /**
++ * Modern Camera: leaves the town's first person with the walk camera behind the character, looking the
++ * way the view looked.
++ */
++void TownEyeOff(CCameraFollow *camera, CCharacter *character) {
++    sceVu0FVECTOR at;
++    character->GetPosition(at);
++    viewMode = 0;
++    camera->FollowOn();
++    camera->SetFollow(at[0], at[1] + 14.0f, at[2]);
++    camera->SetAngleSoon(viewAngleH + PI);
++    camera->Step(-1);
++}
++
++/**
+  * Reports whether a villager's model is set up and enabled for drawing.
+  */
+ int IsVillagerActive(CNPCharacter *villager) {
+@@ -1224,15 +1238,14 @@
+     float      stick_x = 0.0f;
+     float      stick_y = 0.0f;
+     const bool unlocked = (chara_mode & 3) == 0;
+-    const auto keyboard = InputGetKeyboardMovement();
+-    const bool walking = viewMode != 0 && (keyboard.x || keyboard.y);
+ 
+     if (right_stick != 0) {
+         stick_x = 0.0f;
+         stick_y = unlocked && PortEdCheckKeyMode(1) ? -GamePad.GetRYf() : 0.0f;
+     } else {
+-        stick_x = unlocked && !walking ? EdGetLXf(1) : 0.0f;
+-        stick_y = unlocked && !walking ? -EdGetLYf(1) : 0.0f;
++        // Modern Camera: the town's first person looks with the right stick; the left one walks (PortEdMoveCheck).
++        stick_x = unlocked && PortEdCheckKeyMode(1) ? GamePad.GetRXf() : 0.0f;
++        stick_y = unlocked && PortEdCheckKeyMode(1) ? -GamePad.GetRYf() : 0.0f;
+     }
+ 
+     if (stick_x > 0.0f) {
+@@ -1251,18 +1264,19 @@
+         }
+     }
+ 
+-    if (stick_y > 0.0f && viewAngleV < 0.65f) {
++    if (stick_y > 0.0f && viewAngleV < 1.4f) { // Modern Camera: retail 0.65
+         viewAngleV += stick_y * kTurnRate;
+     }
+ 
+-    if (stick_y < -0.0f && viewAngleV > -1.0f) {
++    if (stick_y < -0.0f && viewAngleV > -1.4f) { // Modern Camera: retail -1
+         viewAngleV += stick_y * kTurnRate;
+     }
+ 
+     if (viewMode != 0 && unlocked && PortEdCheckKeyMode(1)) {
+         float heading = MouseLookEyeAngleH(viewAngleH);
+ 
+-        if (right_stick != 0 && heading != viewAngleH) {
++        // Modern Camera: in the town Toan faces where you look, as he does in an interior.
++        if (right_stick == 0 || heading != viewAngleH) {
+             sceVu0FVECTOR rotation;
+             character->GetRotation(rotation);
+             rotation[1] = heading;
+@@ -1347,12 +1361,21 @@
+ 
+ int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *out_info, CCPoly *polys, int poly_num, int mode) {
+     auto move = InputGetKeyboardMovement();
++    float speed = 0.6f;
++    // Modern Camera: in the town's first person the left stick walks as well as the keys, and faster.
++    if (viewMode && !EdMoveCharaInfo.interior) {
++        if (!move.x && !move.y) {
++            move.x = GamePad.GetLXf();
++            move.y = GamePad.GetLYf();
++        }
++        speed = 1.2f;
++    }
+     bool walking = viewMode && (move.x || move.y) && !(chara_mode & 3) &&
+                    !EdMoveCharaInfo.key_lock && PortEdCheckKeyMode(1) && chara_fishing <= ED_FISHING_STAND;
+     if (walking) {
+         float heading = MouseLookEyeAngleH(viewAngleH);
+-        velocity[0] = 0.6f * (move.x * cosf(heading) - move.y * sinf(heading));
+-        velocity[2] = 0.6f * (-move.y * cosf(heading) - move.x * sinf(heading));
++        velocity[0] = speed * (move.x * cosf(heading) - move.y * sinf(heading));
++        velocity[2] = speed * (-move.y * cosf(heading) - move.x * sinf(heading));
+         auto *chara = static_cast<CMainChara *>(EdMoveCharaInfo.chara);
+         if (chara->move_info.landed) {
+             sceVu0FVECTOR normal;
+@@ -1634,6 +1657,8 @@
+             view_camera->SetRef(eye_ref);
+             viewMode = !viewMode;
+             InitEyeCamera(chara);
++        } else if (interior == 0) {
++            TownEyeOff(camera, chara); // Modern Camera: back behind Toan, facing where you looked
+         } else {
+             viewMode = !viewMode;
+         }
+@@ -1649,7 +1674,8 @@
+     int left_clear = 1;
+     int right_clear = 1;
+ 
+-    if (viewMode == 0 && interior == 0 && EdDebugMoveFlag < 2) {
++    // Modern Camera: TownCameraArm (EditLoop) pulls the eye in front of walls instead.
++    if (viewMode == 0 && interior == 0 && EdDebugMoveFlag < 2 && kRetailCamera) {
+         sceVu0FVECTOR last_hit;
+         sceVu0FVECTOR eye_pos;
+         sceVu0FVECTOR hit;
+@@ -1837,13 +1863,7 @@
+         float rx = GetRXf();
+         float ry = GetRYf();
+ 
+-        if (EdDebugCameraFlag == 0) {
+-            if (camera->GetHeight() < 30.0f) {
+-                camera->AddHeight(-ry);
+-            }
+-        } else {
+-            camera->AddHeight(-ry);
+-        }
++        camera->AddHeight(-ry); // Modern Camera: at any height (retail: only under 30)
+ 
+         if (rx > 0.0f && left_clear != 0) {
+             camera->AddAngle(0.03f * -rx);
+@@ -1872,7 +1892,7 @@
+         }
+ 
+         // With the right stick at rest the camera swings round behind a walking character.
+-        if (drift != 0) {
++        if (drift != 0 && kRetailCamera) {
+             float turn = lx;
+ 
+             if (ly > 0.05f) {
+@@ -1917,30 +1937,8 @@
+         }
+ 
+         if (EdDebugCameraFlag == 0) {
+-            if (camera->GetHeight() > 60.0f) {
+-                camera->SetHeight(60.0f);
+-            }
+-
+-            float lowest = 5.0f;
+-
+-            if (shallow != 0) {
+-                lowest = 35.0f;
+-            }
+-
+-            if (camera->GetHeight() < lowest) {
+-                camera->SetHeight(lowest);
+-            }
+-
+-            if (camera->GetHeight() > 5.0f) {
+-                float drop = camera->GetHeight() - lowest;
+-                drop *= 0.05f;
+-
+-                drop = std::max(drop, 0.15f);
+-
+-                drop = std::min(drop, 0.5f);
+-
+-                camera->AddHeight(-drop);
+-            }
++            // Modern Camera: the eye stays where you put it; no floor of 5 (35 in some spots) and no sinking back.
++            camera->SetHeight(std::clamp(camera->GetHeight(), kCamLow, kCamHigh));
+         } else {
+             if (PadOn(0x1000) != 0) {
+                 reference[1] += 2.0f;
+@@ -2008,7 +2006,8 @@
+         ED_EVENT_PARAM *param = &EdMoveCharaInfo.param;
+ 
+         if (EdGetEvent(points, point_count, param, here, heading, time) != 0) {
+-            if (param->kind == ED_EVENT_POINT_ITEM_BOX && PadDown(0x40) != 0 && (viewMode == 0 || interior != 0)) {
++            // Modern Camera: chests, ladders, talking and doors work in the town's first person too.
++            if (param->kind == ED_EVENT_POINT_ITEM_BOX && PadDown(0x40) != 0) {
+                 int item = param->point->side;
+                 int refused = EdCheckGetItem(item);
+ 
+@@ -2037,7 +2036,7 @@
+             if (param->kind == ED_EVENT_POINT_LADDER_BOTTOM || param->kind == ED_EVENT_POINT_LADDER_TOP) {
+                 EdEventInfo.draw_exclamation_mark = true;
+ 
+-                if (PadDown(0x40) != 0 && (interior != 0 || viewMode == 0)) {
++                if (PadDown(0x40) != 0) {
+                     EdInitHashigo(&EdEventInfo, param);
+                     system_event_no = 1;
+                 }
+@@ -2050,12 +2049,12 @@
+             near_villager = -1;
+         }
+ 
+-        if (acted == 0 && (viewMode == 0 || interior != 0) && near_villager >= 0 && EdVillagerInfo[near_villager].talk_event_no > 0 && EdVillagerInfo[near_villager].talk_event_level != 0 && EdTalkModeInit(&EdVillager[near_villager], -1) != 0) {
++        if (acted == 0 && near_villager >= 0 && EdVillagerInfo[near_villager].talk_event_no > 0 && EdVillagerInfo[near_villager].talk_event_level != 0 && EdTalkModeInit(&EdVillager[near_villager], -1) != 0) {
+             event_no = EdVillagerInfo[near_villager].talk_event_no;
+             acted = true;
+         }
+ 
+-        if (acted == 0 && PadDown(0x40) != 0 && (viewMode == 0 || interior != 0) && key_lock == 0) {
++        if (acted == 0 && PadDown(0x40) != 0 && key_lock == 0) {
+             if (near_villager >= 0) {
+                 if (EdTalkModeInit(&EdVillager[near_villager], -1) != 0) {
+                     event_no = 0x100;
+@@ -2065,6 +2064,11 @@
+                 event_no = poly_event;
+                 acted = true;
+             }
++        }
++
++        // Modern Camera: a talk, event or ladder begun in the town's first person plays from the walk camera.
++        if (interior == 0 && viewMode != 0 && (event_no > 0 || system_event_no > 0)) {
++            TownEyeOff(camera, chara);
+         }
+ 
+         EdMoveCharaInfo.event_no = event_no;
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -1305,6 +1305,6 @@
+         if (EdCheckViewMode() != 0) {
+-            MGSetRenderInfo(800.0f, 4.0f, 0x20000 - 2);
++            MGSetRenderInfo(CameraProjection(true, 800.0f), 4.0f, 0x20000 - 2); // Modern Camera: Options FOV
+             MGScisioringForce(1);
+         } else {
+-            MGSetRenderInfo(800.0f, 5.0f, 0x20000 - 2);
++            MGSetRenderInfo(CameraProjection(false, 800.0f), 5.0f, 0x20000 - 2);
+             MGScisioringForce(0);
+@@ -1827,2 +1827,5 @@
+     TownMouseApply(NowCamera, pEditGround, MapNo, GameMode);
++    if (GameMode == ED_MODE_WALK && NowCamera == static_cast<CCamera *>(&MainCamera) && EdCheckViewMode() == 0 && EdInteriorFlag == 0) {
++        TownCameraArm(&MainCamera, pEditGround); // Modern Camera
++    }
+ 
+@@ -2909,3 +2912,3 @@
+                 }
+-            } else if (EdVillager[i].CheckDraw() != 0 && EdVillager[i].talk_target != 0 && EdCheckViewMode() == 0) {
++            } else if (EdVillager[i].CheckDraw() != 0 && EdVillager[i].talk_target != 0) { // Modern Camera: the talk mark shows in first person too
+                 CharaCursor0->SetPosition(position);
+@@ -3943,3 +3946,4 @@
+                 RunEvent(130, &MainCamera);
+-            } else if (EdPadDown(0x40, 1) != 0 && EdCheckViewMode() == 0 && key_lock == 0) {
++            } else if (EdPadDown(0x40, 1) != 0 && key_lock == 0) { // Modern Camera: from first person too
++                EdViewModeOff();
+                 ED_EVENT_POINT *point = param->point;
+--- a/port/src/input/mouse_look.cpp
++++ b/port/src/input/mouse_look.cpp
+@@ -25,8 +25,8 @@
+ // About 86 degrees: the tangent stays finite.
+ constexpr float kMaxTilt = 1.5f;
+ 
+-constexpr float kEyeDownLimit = 0.65f;
+-constexpr float kEyeUpLimit = -1.0f;
++constexpr float kEyeDownLimit = 1.4f; // Modern Camera: retail 0.65
++constexpr float kEyeUpLimit = -1.4f;  // Modern Camera: retail -1
+ 
+ // What a reading left with its camera: the AddAngle delta it makes, the stick's share of that
+ // delta, and the pad read it belongs to.
+@@ -270,10 +270,152 @@
+     int     mask = request.fishing ? 1 : 0xFFFF;
+     CBoxVu0 box = CameraBox(*camera);
+     int     count = MouseCameraPolys(*ground, box, mask, g_town_polys);
+-    float   turn = MouseCameraClamp(*camera, -request.yaw, g_town_polys.data(), count);
++    // Modern Camera: the walk turns all the way round; TownCameraArm keeps the eye out of walls instead.
++    float   turn = request.fishing ? MouseCameraClamp(*camera, -request.yaw, g_town_polys.data(), count) : -request.yaw;
+     if (turn != 0.0f) {
+         MouseLookTurnOrbit(camera, turn);
+     }
+ }
+ 
++float CameraProjection(bool first_person, float game_scale) {
++    float fov = first_person ? ConfigGet().fov_first : ConfigGet().fov_third;
++    // The game's scale is the distance to a 640-wide picture: half of it is 320.
++    return fov > 0.0f ? 320.0f / std::tan(fov * std::numbers::pi_v<float> / 360.0f) : game_scale;
++}
++
++static void CameraArm(CCameraFollow *camera, int count);
++
++// Around the camera's arm, with room above for it to tilt up.
++static CBoxVu0 ArmBox(CCameraFollow &camera) {
++    CBoxVu0 box = CameraBox(camera);
++    box.max[1] += std::fabs(camera.distance) + 20.0f;
++    return box;
++}
++
++void TownCameraArm(CCameraFollow *camera, CEditGround *ground) {
++    if (!ground || !camera->follow_on || CCamera::StopCamera) {
++        return;
++    }
++    CBoxVu0 box = ArmBox(*camera);
++    CameraArm(camera, MouseCameraPolys(*ground, box, 0xFFFF, g_town_polys));
++}
++
++void HouseCameraArm(CCameraFollow *camera, CMapParts *parts, int count) {
++    if (!camera->follow_on || CCamera::StopCamera) {
++        return;
++    }
++    CBoxVu0 house;
++    for (int k = 0; k < 4; ++k) {
++        house.min[k] = -1.0e6f;
++        house.max[k] = 1.0e6f;
++    }
++    int walls = MouseCameraPolys(parts, count, house, g_town_polys);
++    CameraArm(camera, walls);
++    if (walls <= 0) {
++        return;
++    }
++    // A line out through a doorway meets no wall, so the eye also comes in until it is indoors: looking
++    // round level from there, nearly every way meets the inside of a wall. Outside, the ways away from the
++    // house meet nothing and the ways back meet the backs of its walls.
++    static std::vector<CCPoly> sides;
++    sides.clear();
++    for (int i = 0; i < walls; ++i) {
++        if (std::fabs(g_town_polys[i].normal[1]) < 0.5f) {
++            sides.push_back(g_town_polys[i]);
++        }
++    }
++    auto indoors = [&](float *eye) {
++        constexpr int kWays = 8;
++        int           inside = 0;
++        for (int way = 0; way < kWays; ++way) {
++            float angle = 2.0f * std::numbers::pi_v<float> * way / kWays;
++            float dir[3] = {std::sin(angle), 0.0f, std::cos(angle)};
++            float to[4] = {eye[0] + dir[0] * 2000.0f, eye[1], eye[2] + dir[2] * 2000.0f, 1.0f};
++            float hit[4] = {};
++            int   i = CheckHit(sides.data(), static_cast<int>(sides.size()), eye, to, hit, 1, 0);
++            if (i >= 0 && sides[i].normal[0] * dir[0] + sides[i].normal[2] * dir[2] < 0.0f) {
++                ++inside;
++            }
++        }
++        return inside >= kWays - 2;
++    };
++    float arm[3] = {camera->pos[0] - camera->ref[0], camera->pos[1] - camera->ref[1], camera->pos[2] - camera->ref[2]};
++    float length = std::hypot(arm[0], arm[1], arm[2]);
++    if (sides.empty() || !(length > 12.0f)) {
++        return;
++    }
++    constexpr int kSteps = 16;
++    for (int step = 0; step <= kSteps; ++step) {
++        float keep = 1.0f - (1.0f - 12.0f / length) * step / kSteps;
++        float eye[4] = {camera->ref[0] + arm[0] * keep, camera->ref[1] + arm[1] * keep, camera->ref[2] + arm[2] * keep, 1.0f};
++        if (indoors(eye)) {
++            std::copy_n(eye, 3, camera->pos);
++            return;
++        }
++    }
++}
++
++// Pulls the eye in front of the first of the count polys in g_town_polys between it and the point it looks at.
++static void CameraArm(CCameraFollow *camera, int count) {
++    constexpr float kGap = 6.0f;      // how far in front of the wall the eye stops
++    constexpr float kNear = 12.0f;    // never closer to the point it looks at than this
++    constexpr float kRoomy = 30.0f;   // with less room than this the arm tilts up over Toan
++    constexpr float kSteepest = 1.0f; // how far up it tilts, in radians above level
++    constexpr int   kSteps = 16;
++    if (count <= 0) {
++        return;
++    }
++    float look[4] = {camera->ref[0], camera->ref[1], camera->ref[2], 1.0f};
++    float arm[3] = {camera->pos[0] - look[0], camera->pos[1] - look[1], camera->pos[2] - look[2]};
++    float length = std::hypot(arm[0], arm[1], arm[2]);
++    if (!(length > kNear)) {
++        return;
++    }
++    // Tilts start from where the camera wants to be (next_pos), not from last frame's tilted eye, so they
++    // do not build on each other.
++    float want[3] = {camera->next_pos[0] - camera->next_ref[0], camera->next_pos[1] - camera->next_ref[1],
++                     camera->next_pos[2] - camera->next_ref[2]};
++    float flat = std::hypot(want[0], want[2]);
++    // How far the eye can go along dir (as long as the arm) before a wall, less the gap.
++    static std::vector<CCPoly> facing;
++    auto room = [&](const float *dir) {
++        // Only faces the ray goes into. One it comes out of is a wall Toan stands behind: the game's camera
++        // walls sit out from the rock, and Modern Movement lets him closer than the game did.
++        facing.clear();
++        for (int i = 0; i < count; ++i) {
++            const CCPoly &q = g_town_polys[i];
++            if (q.normal[0] * dir[0] + q.normal[1] * dir[1] + q.normal[2] * dir[2] < 0.0f) {
++                facing.push_back(q);
++            }
++        }
++        float to[4] = {look[0] + dir[0], look[1] + dir[1], look[2] + dir[2], 1.0f};
++        float hit[4] = {};
++        if (facing.empty() || CheckHit(facing.data(), static_cast<int>(facing.size()), look, to, hit, 1, 0) < 0) {
++            return length;
++        }
++        return std::min(length, std::hypot(hit[0] - look[0], hit[1] - look[1], hit[2] - look[2]) - kGap);
++    };
++    float reach = room(arm);
++    if (reach >= length) {
++        return;
++    }
++    // Backed against a wall: tilt the arm up over Toan, if that gives the eye real room; otherwise it
++    // comes in along its line. Once clear, Step eases the eye back out.
++    float best[3] = {arm[0], arm[1], arm[2]};
++    float pitch = std::atan2(want[1], flat);
++    for (int step = 1; step <= kSteps && reach < kRoomy && flat > 0.001f && pitch < kSteepest; ++step) {
++        float tilt = pitch + (kSteepest - pitch) * step / kSteps;
++        float dir[3] = {want[0] / flat * length * std::cos(tilt), length * std::sin(tilt), want[2] / flat * length * std::cos(tilt)};
++        float r = room(dir);
++        if (r >= kRoomy) {
++            reach = r;
++            std::copy_n(dir, 3, best);
++        }
++    }
++    float keep = std::max(reach, kNear) / length;
++    for (int i = 0; i < 3; ++i) {
++        camera->pos[i] = look[i] + best[i] * keep;
++    }
++}
++
+ } // namespace dc::input
+--- a/port/src/input/mouse_look.hpp
++++ b/port/src/input/mouse_look.hpp
+@@ -8,6 +8,7 @@
+ class CCameraFollow;
+ class CCPoly;
+ class CEditGround;
++class CMapParts;
+ } // namespace dc::game
+ 
+ namespace dc::input {
+@@ -112,4 +113,16 @@
+  */
+ void TownMouseApply(game::CCamera *shown, game::CEditGround *ground, int map, int mode);
+ 
++/**
++ * Modern Camera: pulls the town walk camera's eye in front of the first wall or floor between it and the
++ * point it looks at, instead of turning or sliding the camera away from walls.
++ */
++void TownCameraArm(game::CCameraFollow *camera, game::CEditGround *ground);
++
++/** Modern Camera: the projection scale for the FOV picked in Options, or game_scale when it is "Game". */
++float CameraProjection(bool first_person, float game_scale);
++
++/** Modern Camera: TownCameraArm for a house, against its parts' walls. */
++void HouseCameraArm(game::CCameraFollow *camera, game::CMapParts *parts, int count);
++
+ } // namespace dc::input
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -250,6 +250,28 @@
+ 
+ std::string MaxFpsText(const Config &config) {
+     return config.max_fps > 0.0 ? std::format("{}", config.max_fps) : "Unlimited";
++}
++
++// Modern Camera: 0 is the game's own (about 44 degrees in towns and dungeons).
++constexpr double kFovs[] = {0, 50, 60, 70, 80, 90, 100, 110};
++
++int FovCount(const Config & /*config*/) {
++    return static_cast<int>(std::size(kFovs));
++}
++
++template <float Config::*Member>
++int FovChoice(const Config &config) {
++    return Nearest(kFovs, config.*Member);
++}
++
++template <float Config::*Member>
++void SetFov(Config &config, int choice) {
++    config.*Member = static_cast<float>(kFovs[choice]);
++}
++
++template <float Config::*Member>
++std::string FovText(const Config &config) {
++    return config.*Member > 0.0f ? std::format("{:.4g}", config.*Member) : "Game";
+ }
+ 
+ constexpr int kAnisotropy[] = {0, 2, 4, 8, 16};
+@@ -652,6 +674,12 @@
+     NamedRow<&Config::enhanced_cloth>("video.cloth", "Cloth",
+                                       "\"Cloth\"\nOriginal: the PS2's.\nEnhanced: the body no\nlonger passes through.",
+                                       "Original|Enhanced"),
++    SettingRow("video.fov_third", "Camera FOV",
++               "\"Camera FOV\"\nHow wide the view is\nbehind your character.\nGame: the game's own.", FovCount,
++               FovChoice<&Config::fov_third>, SetFov<&Config::fov_third>, FovText<&Config::fov_third>),
++    SettingRow("video.fov_first", "First Person FOV",
++               "\"First Person FOV\"\nHow wide the view is\nin first person.\nGame: the game's own.", FovCount,
++               FovChoice<&Config::fov_first>, SetFov<&Config::fov_first>, FovText<&Config::fov_first>),
+ };
+ 
+ #ifdef __ANDROID__
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -608,6 +608,14 @@
+     }
+     if (name == "discord.rich_presence") {
+         return ReadBool(value, config.discord_rich_presence);
++    }
++    if (name == "video.fov_first" || name == "video.fov_third") {
++        float fov = 0.0f;
++        if (!ReadNumber(value, fov) || !(fov >= 0.0f && fov <= 150.0f)) {
++            return false;
++        }
++        (name == "video.fov_first" ? config.fov_first : config.fov_third) = fov;
++        return true;
+     }
+     if (name == "video.cloth") {
+         return ReadChoice(value, "original", "enhanced", config.enhanced_cloth);
+@@ -774,6 +782,8 @@
+     root["video"]["anisotropy"] = config.anisotropy;
+     root["video"]["soft_focus"] = options.soft_focus;
+     root["video"]["cloth"] = config.enhanced_cloth ? "enhanced" : "original";
++    root["video"]["fov_first"] = Shortest(config.fov_first);
++    root["video"]["fov_third"] = Shortest(config.fov_third);
+     root["audio"]["master_volume"] = Shortest(config.master_volume);
+     root["audio"]["sound"] = SoundName(config);
+     root["audio"]["soundtrack"] = config.soundtrack ? "custom" : "ps2";
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -67,6 +67,8 @@
+     float             detail_distance = 0.0f;
+     float             shadow_distance = 0.0f;
+     int               anisotropy = 0;
++    float             fov_first = 0.0f;           /**< video.fov_first: first-person field of view in degrees across 4:3; 0 keeps the game's. */
++    float             fov_third = 0.0f;           /**< video.fov_third: the same for the camera behind the character. */
+     bool              enhanced_cloth = false;     /**< video.cloth: false runs the PS2's cloth, true also keeps it out of the body. */
+     float             mouse_camera_return = 0.2f; /**< Third-person vertical return after mouse input: 0 holds height, 1 is retail's rate. */
+     ConfigGameOptions options;
+--- a/port/src/game/edit_in.cpp
++++ b/port/src/game/edit_in.cpp
+@@ -114,7 +114,7 @@
+ void SetCameraPos(CFrame *frame, CCamera *camera, CCharacter *chara);
+ 
+ /** Whether the camera stays at the interior's fixed camera markers. */
+-int fix_camera = 1;
++int fix_camera = 0; // Modern Camera: retail 1, the fixed camera angles; 0 follows Toan
+ 
+ /** Which of the three follow distances the camera is at. */
+ int EdIn_camera_dist_mode = 1;
+@@ -520,7 +520,15 @@
+     EdMoveCharaInit();
+     active_camera = -1;
+     camera_change_count = 0;
+-    EdIn_MainCamera.FollowOff();
++    {
++        // Modern Camera: start behind Toan, looking the way he faces.
++        sceVu0FVECTOR at;
++        EdIn_Chara->GetPosition(at);
++        EdIn_MainCamera.FollowOn();
++        EdIn_MainCamera.SetFollow(at[0], at[1] + 14.0f, at[2]);
++        EdIn_MainCamera.SetAngleSoon(EdIn_Chara->GetRotation()->y + 3.14159265f);
++        EdIn_MainCamera.Step(-1);
++    }
+     EdIn_NowCamera = &EdIn_MainCamera;
+     start_event_no = EdInteriorStartEvent;
+     start_system_event = -1;
+@@ -556,9 +564,9 @@
+     }
+ 
+     if (!EdCheckViewMode()) {
+-        MGSetRenderInfo(EdInInfo->projection, 5.0f, 65535.0f);
++        MGSetRenderInfo(CameraProjection(false, EdInInfo->projection), 5.0f, 65535.0f); // Modern Camera: Options FOV
+     } else {
+-        MGSetRenderInfo(600.0f, 4.0f, 65535.0f);
++        MGSetRenderInfo(CameraProjection(true, 600.0f), 4.0f, 65535.0f);
+     }
+ 
+     EdIn_Chara->GetPosition(position);
+@@ -800,6 +808,9 @@
+     }
+ 
+     EdIn_NowCamera->Step(1);
++    if (GameMode == EdInMode::WALK && EdIn_NowCamera == &EdIn_MainCamera && fix_camera == 0) {
++        HouseCameraArm(&EdIn_MainCamera, InteriorParts.data(), std::clamp(parts_num, 0, static_cast<int>(InteriorParts.size()))); // Modern Camera
++    }
+     sceVu0FVECTOR eye;
+     sceVu0FVECTOR dir;
+     const int     part_count = std::clamp(parts_num, 0, static_cast<int>(InteriorParts.size()));
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -131,7 +131,7 @@
+     if (BtEventMode != 0 && EdEventInfo.projection > 0.0f) {
+         MGSetRenderInfo(EdEventInfo.projection, 1.0f, static_cast<float>(0xFFFF));
+     } else {
+-        MGSetRenderInfo(800.0f, 1.0f, static_cast<float>(0xFFFF));
++        MGSetRenderInfo(CameraProjection(gameTask == GAME_TASK_EYE_CAMERA, 800.0f), 1.0f, static_cast<float>(0xFFFF)); // Modern Camera
+     }
+ 
+     sceVu0CopyVector(pos, CharaFrame->position);
+--- a/port/src/input/mouse_collision.cpp
++++ b/port/src/input/mouse_collision.cpp
+@@ -397,6 +397,35 @@
+     return static_cast<int>(polys.size());
+ }
+ 
++int MouseCameraPolys(CMapParts *parts, int count, CBoxVu0 &box, std::vector<CCPoly> &polys) {
++    polys.clear();
++    int visits = 0;
++    for (int i = 0; i < count; ++i) {
++        CMapParts &part = parts[i];
++        CFrame    *frame = part.camera_frame ? part.camera_frame : part.collision_frame;
++        if (!part.draw_on || !frame) {
++            continue;
++        }
++        int bound = FrameBound(frame, visits);
++        if (bound < 0 || bound > kPolyBudget - static_cast<int>(polys.size())) {
++            return -1;
++        }
++        if (!bound) {
++            continue;
++        }
++        frame->SetPosition(part.pos[0], part.pos[1], part.pos[2]);
++        frame->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
++        auto start = polys.size();
++        polys.resize(start + bound);
++        int found = frame->PickUpNearPoly(&polys[start], box);
++        if (found < 0 || found > bound) {
++            return -1;
++        }
++        polys.resize(start + found);
++    }
++    return static_cast<int>(polys.size());
++}
++
+ bool MouseCameraClear(const float *eye, const float *look, float eye_radius, float look_radius,
+                       CCPoly *polys, int count, float vertical_radius, float floor_clearance) {
+     if (eye == nullptr || look == nullptr) {
+--- a/port/src/input/mouse_collision.hpp
++++ b/port/src/input/mouse_collision.hpp
+@@ -8,6 +8,7 @@
+ class CEditGround;
+ class CCameraFollow;
+ class CDungeonMap;
++class CMapParts;
+ } // namespace dc::game
+ 
+ namespace dc::input {
+@@ -25,6 +26,12 @@
+  * Returns the polygon count, or a negative value if the geometry could not be validated within budget.
+  */
+ int MouseCameraPolys(game::CDungeonMap &map, game::CBoxVu0 &box, std::vector<game::CCPoly> &polys);
++
++/**
++ * Modern Camera: collects a house's camera geometry (each part's camera frame, or its collision frame) into
++ * polys. Returns the polygon count, or a negative value if it could not be validated within budget.
++ */
++int MouseCameraPolys(game::CMapParts *parts, int count, game::CBoxVu0 &box, std::vector<game::CCPoly> &polys);
+ 
+ /**
+  * Conservative, continuous clearance test for the eye, its look ray and floor clearance.

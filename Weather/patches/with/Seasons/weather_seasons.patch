@@ -1,0 +1,8 @@
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -135,4 +135,4 @@
+ // while that mod is on, makes this return its SeasonNow().
+ int SeasonShown() {
+-    return -1;
++    return dc::render::SeasonNow();
+ }

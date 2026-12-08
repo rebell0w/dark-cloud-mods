@@ -1,0 +1,42 @@
+# Do the code mods still go on the game's source - every one together, each alone, all but each one?
+# Gets the Mod Manager (a private repo: needs the MOD_MANAGER_TOKEN secret, a read-only token for
+# rebell0w/dark-cloud-mod-manager) and the original source the mods are made against (ModManager/base/base.json),
+# then runs: py dcmod.py test --base Chronicle
+name: checks
+on: [push, pull_request]
+jobs:
+  mods-together:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.MOD_MANAGER_TOKEN }}
+    steps:
+      - name: Needs the MOD_MANAGER_TOKEN secret
+        if: env.TOKEN == ''
+        run: echo "::notice::MOD_MANAGER_TOKEN is not set, so the mods-together test is skipped (see the comment at the top of this file)"
+      - uses: actions/checkout@v4
+        if: env.TOKEN != ''
+        with:
+          path: mods
+      - uses: actions/checkout@v4
+        if: env.TOKEN != ''
+        with:
+          repository: rebell0w/dark-cloud-mod-manager
+          token: ${{ secrets.MOD_MANAGER_TOKEN }}
+          path: ModManager
+      - uses: actions/setup-python@v5
+        if: env.TOKEN != ''
+        with:
+          python-version: '3.13'
+      - name: The original source (as Setup_Chronicle.bat gets it)
+        if: env.TOKEN != ''
+        run: |
+          repo=$(python -c "import json; print(json.load(open('ModManager/base/base.json'))['chronicle']['repo'])")
+          sha=$(python -c "import json; print(json.load(open('ModManager/base/base.json'))['chronicle']['commit'])")
+          git init -q Chronicle
+          git -C Chronicle fetch -q --depth 1 "$repo" "$sha"
+          git -C Chronicle checkout -q FETCH_HEAD
+          git -C Chronicle submodule update -q --init --recursive --depth 1
+          git -C Chronicle apply ../ModManager/base/chronicle-base.patch
+      - name: Mods together
+        if: env.TOKEN != ''
+        run: python ModManager/dcmod.py test --base Chronicle

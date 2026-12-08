@@ -156,6 +156,52 @@ decided by the ground's texture name. A mod changes it with one file, `data\gras
   edges), so a plain base picture under the grass looks best.
 - Live reload picks up changes to `grass.json` with the town. Players can turn all of it off with `KZ_GRASS=0`.
 
+### Fishing – `data\fishing.json`
+
+With the **Fishing Overhaul** code mod on, hooked fish fight (a tension bar, runs to steer against, a line that can
+snap), which fish swim at a spot depends on the time of day (and the weather and season with the **Weather** and
+**Seasons** mods on), each spot has a rare legend, and Triangle at a fishing spot opens the Fish Guide. All of it is
+data. A mod changes it with one file, `data\fishing.json`; everything left out stays as it is:
+
+```json
+{
+  "fights": true,
+  "fish": {
+    "1":  { "size": [10, 20], "points": [20, 50], "fight": 0.3 },
+    "23": { "name": "Ghost Carp", "looks_like": 6, "size": [20, 30], "points": [300, 500],
+            "bait": { "Mimi": 1.0, "Evy": 0.5 }, "fight": 0.9, "legend": true }
+  },
+  "spots": {
+    "0": { "name": "Norune", "count": 4, "rain_bonus": 1, "fish": [
+      { "fish": 1, "weight": 25 },
+      { "fish": 6, "weight": 25, "time": { "night": 0.5, "morning": 2 } },
+      { "fish": 23, "weight": 3, "time": { "day": 0, "evening": 0, "morning": 0 },
+        "weather": { "rain": 3 }, "season": { "winter": 0 } }
+    ] }
+  }
+}
+```
+
+- **Fish** are numbered. 0-17 are the game's own (0 Bobo, 1 Gobbler, 2 Nonky, 3 Kaji, 4 Baku Baku, 5 Mardan Garayan,
+  6 Gummy, 7 Niler, 9 Umadakara, 10 Tarton, 11 Piccoly, 12 Bon, 13 Hamahama, 14 Negie, 15 Den, 16 Heela, 17 Baron
+  Garayan); 18-22 are the mod's legends (Norune Lord, Mossback, Twilight Nonky, Old Salt, Sand Sovereign). A new
+  number up to 45 is a new fish; it needs `looks_like`, the game fish whose model (and name in the catch message)
+  it uses. Fields: `name`, `size` [usual, largest] (the catch shows size × 10 as cm), `points` [smallest, largest
+  fish], `bait` (how much it likes each bait, 0-1; a bait left out is 0: Evy, Mimi, Prickly, Throbbing Cherry, Gooey
+  Peach, Bomb Nuts, Poisonous Apple, Mellow Banana, Carrot, Potato Cake, Minon, Battan, Petite Fish), `fight` (0 a
+  minnow, 1.25 a legend; bigger fish of a kind fight harder) and `legend` (the guide marks it and tells its rumour
+  before it is caught).
+- **Spots** are numbered as the towns' scripts load them: 0 Norune, 1 and 2 Matataki, 3 Queens, 4 Muska Lacka. A
+  spot you list replaces that spot's `fish` list. `count` is how many fish swim (1-6), `rain_bonus` adds that many in
+  the rain. Each entry's `weight` is its share; `time` (day, evening, night, morning), `weather` (clear, rain, storm,
+  snow, sand) and `season` (spring, summer, autumn, winter) multiply it (left out: 1; 0: never then). Without the
+  Weather or Seasons mod, weather and season don't count.
+- The guide writes its hints (where, bait, when) from this data, so a new fish documents itself.
+- `"fights": false` brings back the game's own automatic landing.
+- To check: `KZ_FISHING_LOG=1` logs each fish picked for a spot and why, and how each fight starts and ends; `KZ_FISHING_CHECK=1` plays every fish's
+  fight 200 times with a careful and a greedy test angler and prints how often each lands, snaps or escapes. The
+  guide's record is saved in the save slot; turning the mod off leaves the save as it was.
+
 ### 3D models – furniture, characters, anything
 
 Every model in the game is also a glTF file next to the file it comes from, for example:
@@ -446,6 +492,19 @@ edit), the Mod Manager puts it into the game's data within a second or two and t
 | `--frames N --screenshot PATH --offscreen` | run N frames without a window and save a picture: automatic tests |
 | `--perf-log` | timings once a second |
 
+With the **Dev Tools** mod on, the console (the <code>`</code> key) also places you, and an automatic test can type
+into it: set `DC_CONSOLE_EXEC="wait 30; pos -450 50; camera 90; wait 20; where"` before starting the game, and
+the commands run once you're in a town or dungeon (`wait N` = N frames):
+
+| Console | What it does |
+|---|---|
+| `where` | mode, map, your place, facing and camera; in a town, the ground area and square under you (and whether it is a road or river), and each area's corner, so square (x, z) is at corner + (x, z) × 100 |
+| `pos X Z [height] [facing]` | stand there in this town (town units, facing in degrees), the camera behind you |
+| `camera ANGLE [distance] [height]` | turn the town camera about you; the angle stays, distance and height ease back into the town's range |
+
+Example: `--jump e01 --frames 260 --offscreen --screenshot road.png` with the line above takes a picture of
+Toan on a Norune road.
+
 ---
 
 ## 5. Sharing
@@ -456,6 +515,31 @@ edit), the Mod Manager puts it into the game's data within a second or two and t
 - Ship only your own work: textures, patches, tables and text you made. Never the game's own files or a
   built `darkcloud.exe` – each player needs their own copy of Dark Cloud.
 
+**Working as a team** (several people, or several tools, on one machine and one git repo):
+
+- **One build at a time.** Every build, apply and "Patch from My Edits" takes a lock on the source
+  (`ModManager\.source.lock`). A second one waits and says who is using it ("Waiting for the source: dcmod
+  build (process 1234, since 14:02) is using it..."). The lock is the operating system's, so a crashed build
+  leaves nothing to clean up.
+- **Do the code mods still go together?** `dcmod.py test` puts every code mod's patches on the original source in
+  memory: all of them, each alone, and all but each one (with what they require). A patch that only works
+  because of another mod, or two mods changing the same lines, shows up as `FAIL` with the patch and the line.
+  Nothing on disk changes; it takes about a second. Two mods that touch the same lines on purpose: put the
+  change that needs both into `patches/with/<other mod>/` (see 3, Code mods).
+- **Check what you commit, not your half-done files.** `dcmod.py check --committed` checks the mods as git has
+  them (HEAD, or a commit you name) and runs the test above on them. `dcmod.py hooks` installs git hooks that
+  run it before every push of the mods repo (and the Mod Manager's self-checks before a push of the Mod
+  Manager); `git push --no-verify` skips them once.
+- **Releases in one step.** `dcmod.py release` packs every committed mod (`<Mod-Name>.zip`) and
+  `All-Dark-Cloud-Mods.zip` into `ModManager\.release\mods`, after the check and the test above; it refuses if
+  either finds an error. `dcmod.py release manager` packs `Dark-Cloud-Mod-Manager.zip` (the Mod Manager plus
+  the launchers beside it). Add `--upload` to make them the latest GitHub release (needs `gh auth login`): tagged
+  `vYYYY.MM.DD`, notes from the commits since the last release, and the download links of the mods' README
+  get the new zips.
+- **GitHub checks.** Both repos run their checks on every push (`.github/workflows/checks.yml`): the Mod
+  Manager its self-checks, the mods repo the mods-together test against the original source the mods are
+  made for (`ModManager\base\base.json`).
+
 ---
 
 ## 6. Command line – `py ModManager\dcmod.py`
@@ -463,6 +547,8 @@ edit), the Mod Manager puts it into the game's data within a second or two and t
 ```
 list                       mods in load order, on/off, problems with the order
 check [MOD ...]            check mods (all when none named); exit code 1 if any has errors
+check --committed [REV]    check what git has (default HEAD) and try its code mods together
+test [--base DIR]          do the code mods go on together? every one, each alone, all but each
 sort                       put the load order right for every requires / load_after
 on MOD | off MOD           turn a mod on or off
 pack MOD [OUT.zip]         check, then pack a mod to share
@@ -472,6 +558,9 @@ capture MOD [FILE ...]     turn those edits into a patch in MOD
 build                      apply the code mods and build the game
 play [-- GAME ARGS]        install the content mods and start the game
 log [FILE]                 problem lines of the game's last log, with the mods they come from
+release [mods|manager] [--upload]   zips for players from what is committed; --upload: a GitHub release
+hooks                      git hooks: no push that fails the checks
+selftest                   the Mod Manager's own self-checks
 ```
 
 ---

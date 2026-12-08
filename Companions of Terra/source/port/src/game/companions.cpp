@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <print>
@@ -14,6 +15,7 @@
 #include "dialog/framework.hpp"
 #include "dngstatusdata.hpp"
 #include "dun/gameloop.hpp"
+#include "dungeonmap.hpp"
 #include "editloop.hpp"
 #include "mglib.hpp"
 #include "snd.hpp"
@@ -49,9 +51,18 @@ struct CompanionAtla {
 
 // The dog: Childhood Dog, Doghouse, Food Bowl on Divine Beast Cave B5, B7, B10 (Norune keeps Atla off B4, B8, B11).
 // The owl: Injured Owl, Owl's Nest, Downy Feather on Wise Owl Forest B3, B6, B11 (clear of its center floor, B9).
-constexpr std::array<CompanionAtla, 6> kAtla = {{
+// The cat: Harbor Cat, Cat Basket, Sardine Tin on the Shipwreck's B4, B7, B12 (Queens' table fills entries 0-71).
+// The fox: Desert Fox, Sandstone Den, Water Gourd on the Sun and Moon Temple's B3, B7, B13 (clear of its center, B10).
+// The bot: Bot Head, Bot Core, Bot Wheels on the Moon Sea's B3, B6, B12 (clear of its center, B9).
+// The familiar's memories: Moonlit Vow, Golden Bell, The Long Wait on the Gallery of Time's B4, B10, B19 (clear of
+// its center, B13; the castle's own table fills entries 0-62).
+constexpr std::array<CompanionAtla, 18> kAtla = {{
     {0, 0, 96, 4, 97}, {0, 0, 97, 6, 98}, {0, 0, 98, 9, 99},
     {1, 1, 96, 2, 97}, {1, 1, 97, 5, 98}, {1, 1, 98, 10, 99},
+    {3, 2, 96, 3, 97}, {3, 2, 97, 6, 98}, {3, 2, 98, 11, 99},
+    {4, 3, 96, 2, 97}, {4, 3, 97, 6, 98}, {4, 3, 98, 12, 99},
+    {5, 4, 96, 2, 97}, {5, 4, 97, 5, 98}, {5, 4, 98, 11, 99},
+    {6, 5, 96, 3, 97}, {6, 5, 97, 9, 98}, {6, 5, 98, 18, 99},
 }};
 
 // ---- Saved state ------------------------------------------------------------------------------
@@ -78,8 +89,17 @@ constexpr std::array<char, 4> kTag = {'C', 'o', 'T', '1'};
 // Record::quest bits: the Brownboo keeper has asked Toan to find the hare; Toan has found it in the forest.
 constexpr u8 kHareAsked = 1;
 constexpr u8 kHareFound = 2;
+constexpr u8 kEggFound = 4; // Toan carries the dragon egg (it has hatched once met bit 7 is set)
+
+constexpr int kDemonShaft = 6; // DUNGEON_DEMON_SHAFT
+int           s_egg_floor = 49;   // B50: the egg waits from here down
+int           s_hatch_floor = 74; // B75: it hatches from here down
+float         s_dragon_reach = 90.0f; // how far its breath reaches (Loyal: a quarter more)
 
 constexpr int kBrownboo = 14; // MapNo of Brownboo Village (gedit/s04)
+constexpr int kQueens = 2;    // MapNo of Queens
+constexpr int kMuska = 3;     // MapNo of Muska Lacka
+constexpr int kYellow = 4;    // MapNo of Yellow Drops
 constexpr int                 kSpareBytes = 548;
 
 Record *GetRecord(bool create) {
@@ -108,16 +128,16 @@ struct Companion {
     const char *ability;
 };
 
-// shortcut: the dog, the owl and the hare can join so far; the others come with their own regions (roadmap step 7).
+// shortcut: the dog, the owl, the hare, the cat, the fox, the bot and the familiar can join so far; the others come with their own regions (roadmap step 7).
 constexpr std::array<Companion, 8> kRoster = {{
     {"dog", "dog", "Childhood Dog", "Toan's house, Norune", "Picks up dropped items from further away."},
     {"owl", "owl", "Woodland Owl", "Tree beside the Wise Owl shop, Matataki", "Spots hidden treasure chests on the map."},
     {"hare", "hare", "Moon Hare", "Small burrow in Brownboo", "More Gilda and a little luck with rare attachments."},
     {"cat", "cat", "Harbor Cat", "Beside the fish merchant, Queens", "Small fishing and bait-saving bonuses."},
     {"fox", "fox", "Desert Fox", "Shaded den, Muska Lacka", "Thirst drops a little more slowly."},
-    {"bot", "bot", "Lunar Bot", "Moon Factory, Yellow Drops", "Warns when a weapon is about to break."},
-    {"familiar", "familiar", "Lost Familiar", "Restored shrine, Norune", "Small chance to resist status effects."},
-    {"dragon", "dragon", "Abyssal Dragon", "Cavern near Toan's house", "Now and then breathes magic at enemies."},
+    {"bot", "bot", "Lunar Bot", "The Lookout, Yellow Drops", "Warns when a weapon is wearing thin, and once a dungeon visit stops a break."},
+    {"familiar", "familiar", "Lost Familiar", "Dran's Windmill, Norune", "Now and then wards off poison, curses and other ailments."},
+    {"dragon", "dragon", "Abyssal Dragon", "The shadows behind Toan's house, Norune", "Now and then breathes abyssal fire at enemies."},
 }};
 
 // ---- Bond -------------------------------------------------------------------------------------
@@ -194,9 +214,14 @@ enum Page : int { kBark, kRun, kRenee, kName, kUnlocked, kFairyKing, kPageCount 
 enum OwlPage : int { kHoot, kLands, kElder, kJoined, kOwlPageCount };
 enum HareAskPage : int { kRustle, kKeeper, kErrand, kHareAskCount };
 enum HareJoinPage : int { kWaiting, kThanks, kHareJoined, kHareJoinCount };
+enum CatPage : int { kMew, kPier, kXiaoSays, kCatJoined, kCatPageCount };
+enum FoxPage : int { kYip, kShade, kUngagaSays, kFoxJoined, kFoxPageCount };
+enum BotPage : int { kBeep, kWheels, kOsmondSays, kBotJoined, kBotPageCount };
+enum FamiliarPage : int { kChime, kStarlight, kRubySays, kFamiliarJoined, kFamiliarPageCount };
 
-// The scenes: 0 the dog's reunion, 1 the owl's arrival, 2 the keeper's errand, 3 the hare's arrival.
-enum Scene : int { kDogScene, kOwlScene, kHareAskScene, kHareJoinScene };
+// The scenes: 0 the dog's reunion, 1 the owl's arrival, 2 the keeper's errand, 3 the hare's arrival, 4 the cat's,
+// 5 the fox's, 6 the bot's, 7 the familiar's.
+enum Scene : int { kDogScene, kOwlScene, kHareAskScene, kHareJoinScene, kCatScene, kFoxScene, kBotScene, kFamiliarScene };
 
 int PageCount(int scene) {
     switch (scene) {
@@ -206,6 +231,14 @@ int PageCount(int scene) {
             return kHareAskCount;
         case kHareJoinScene:
             return kHareJoinCount;
+        case kCatScene:
+            return kCatPageCount;
+        case kFoxScene:
+            return kFoxPageCount;
+        case kBotScene:
+            return kBotPageCount;
+        case kFamiliarScene:
+            return kFamiliarPageCount;
         default:
             return kPageCount;
     }
@@ -250,6 +283,46 @@ void FinishHareAsk() {
     s_release = 10;
 }
 
+void FinishFamiliar() {
+    Record *record = GetRecord(true);
+    if (record != nullptr) {
+        record->met |= 1u << 6;
+        std::println("companions: the familiar has joined");
+    }
+    s_page = -1;
+    s_release = 10;
+}
+
+void FinishBot() {
+    Record *record = GetRecord(true);
+    if (record != nullptr) {
+        record->met |= 1u << 5;
+        std::println("companions: the bot has joined");
+    }
+    s_page = -1;
+    s_release = 10;
+}
+
+void FinishFox() {
+    Record *record = GetRecord(true);
+    if (record != nullptr) {
+        record->met |= 1u << 4;
+        std::println("companions: the fox has joined");
+    }
+    s_page = -1;
+    s_release = 10;
+}
+
+void FinishCat() {
+    Record *record = GetRecord(true);
+    if (record != nullptr) {
+        record->met |= 1u << 3;
+        std::println("companions: the cat has joined");
+    }
+    s_page = -1;
+    s_release = 10;
+}
+
 void FinishHareJoin() {
     Record *record = GetRecord(true);
     if (record != nullptr) {
@@ -263,6 +336,7 @@ void FinishHareJoin() {
 // ---- Dungeon notice ---------------------------------------------------------------------------
 
 std::string s_notice;
+std::string s_notice_next; // a second notice, shown once the first has gone
 int         s_notice_frames = 0;
 constexpr int kNoticeFrames = 330;
 
@@ -391,6 +465,26 @@ void ReunionStep(bool can_start) {
                 s_frames = 0;
                 std::println("companions: the hare's arrival begins");
             }
+        } else if (can_start && s_release == 0 && MapNo == kQueens && MenuUnlocked() && !Unlocked(3) && Recovered(3)) {
+            s_scene = kCatScene;
+            s_page = kMew;
+            s_frames = 0;
+            std::println("companions: the cat's arrival begins");
+        } else if (can_start && s_release == 0 && MapNo == kMuska && MenuUnlocked() && !Unlocked(4) && Recovered(4)) {
+            s_scene = kFoxScene;
+            s_page = kYip;
+            s_frames = 0;
+            std::println("companions: the fox's arrival begins");
+        } else if (can_start && s_release == 0 && MapNo == kYellow && MenuUnlocked() && !Unlocked(5) && Recovered(5)) {
+            s_scene = kBotScene;
+            s_page = kBeep;
+            s_frames = 0;
+            std::println("companions: the bot's assembly begins");
+        } else if (can_start && s_release == 0 && MapNo == 0 && MenuUnlocked() && !Unlocked(6) && Recovered(6)) {
+            s_scene = kFamiliarScene;
+            s_page = kChime;
+            s_frames = 0;
+            std::println("companions: the familiar's arrival begins");
         }
         return;
     }
@@ -430,6 +524,18 @@ void ReunionStep(bool can_start) {
                     break;
                 case kHareJoinScene:
                     FinishHareJoin();
+                    break;
+                case kCatScene:
+                    FinishCat();
+                    break;
+                case kFoxScene:
+                    FinishFox();
+                    break;
+                case kBotScene:
+                    FinishBot();
+                    break;
+                case kFamiliarScene:
+                    FinishFamiliar();
                     break;
                 default:
                     FinishReunion();
@@ -487,6 +593,58 @@ bool ReunionDraw() {
         case kOwlScene * 100 + kJoined:
             text = news(Text("owl.joined", "The Woodland Owl has joined your Companions"));
             break;
+        case kCatScene * 100 + kMew:
+            text = Text("cat.mew", "Mrrow?\nA meow drifts up from the docks by Ruty's fish store.");
+            break;
+        case kCatScene * 100 + kPier:
+            text = Text("cat.pier", "A slate-grey cat pads up the pier and winds round your legs. The cat from the Shipwreck is home!");
+            break;
+        case kCatScene * 100 + kXiaoSays:
+            text = said(Text("speaker.xiao", "Xiao"),
+                        Text("cat.xiao", "Meow! It says it knows every spot where the fish bite. Let's take it with us!"));
+            break;
+        case kCatScene * 100 + kCatJoined:
+            text = news(Text("cat.joined", "The Harbor Cat has joined your Companions"));
+            break;
+        case kFoxScene * 100 + kYip:
+            text = Text("fox.yip", "Yip! Yip!\nA small bark sounds from the shade by the oasis.");
+            break;
+        case kFoxScene * 100 + kShade:
+            text = Text("fox.shade", "A sandy little fox with enormous ears peeks out of the shade. The fox from the temple is home!");
+            break;
+        case kFoxScene * 100 + kUngagaSays:
+            text = said(Text("speaker.ungaga", "Ungaga"),
+                        Text("fox.ungaga", "A desert fox always knows where the water is. Take it with you, and the sun won't dry you out."));
+            break;
+        case kFoxScene * 100 + kFoxJoined:
+            text = news(Text("fox.joined", "The Desert Fox has joined your Companions"));
+            break;
+        case kBotScene * 100 + kBeep:
+            text = Text("bot.beep", "Beep... beep-boop!\nA whirring sound comes from the Lookout.");
+            break;
+        case kBotScene * 100 + kWheels:
+            text = Text("bot.wheels", "A little moon robot clanks up, its eye blinking. The parts from the Moon Sea, put back together!");
+            break;
+        case kBotScene * 100 + kOsmondSays:
+            text = said(Text("speaker.osmond", "Osmond"),
+                        Text("bot.osmond", "Good as new! It'll watch your weapons and catch one before it breaks."));
+            break;
+        case kBotScene * 100 + kBotJoined:
+            text = news(Text("bot.joined", "The Lunar Bot has joined your Companions"));
+            break;
+        case kFamiliarScene * 100 + kChime:
+            text = Text("familiar.chime", "A soft chime rings out by Dran's Windmill, though no bell hangs there.");
+            break;
+        case kFamiliarScene * 100 + kStarlight:
+            text = Text("familiar.starlight", "Starlight gathers into a two-tailed cat. Its memories restored, it has slipped out of time!");
+            break;
+        case kFamiliarScene * 100 + kRubySays:
+            text = said(Text("speaker.ruby", "Ruby"),
+                        Text("familiar.ruby", "A familiar! A mage's friend from long ago. Its starlight wards off curses and other ills."));
+            break;
+        case kFamiliarScene * 100 + kFamiliarJoined:
+            text = news(Text("familiar.joined", "The Lost Familiar has joined your Companions"));
+            break;
         case kBark:
             text = Text("reunion.bark", "Woof! Woof!\nBarking rings out from the direction of your house.");
             break;
@@ -534,6 +692,33 @@ bool Inseparable(const char *id) {
 }
 
 Look LookOf(int index) {
+    if (index == 7) {
+        // The Demon Shaft's little orb-dragon under a name of its own (c04drg: midnight scales, ember belly plates,
+        // violet eyes, a violet orb of swirling dark). It floats coiled round its orb with a faint light of its own.
+        // Its own motions: 0 idle, 1 walk (13 attack_1, its breath).
+        return {"dun/monstor/c04drg.chr", 0.5f, 0, 0, 1, 1, false, false, true};
+    }
+    if (index == 6) {
+        // Xiao's rig under a name of its own (c04fam.mod.gltf: a spirit cat with two raised tails, a midnight coat of
+        // stars, glowing teal stripes and tail tips, gold eyes, a crescent moon on its brow). It glows and floats.
+        // Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run.
+        return {"gedit/e01/chara/c04fam.chr", 1.0f, 0, 1, 2, 4, false, false, true};
+    }
+    if (index == 5) {
+        // The Moon Sea's one-eyed machine under a name of its own (c04bot.mod.gltf: spikes gone, moon-white and brass,
+        // a round teal eye). Its own motions: 0 idle, 1 walk (it rolls; the walk serves for running too).
+        return {"dun/monstor/c04bot.chr", 0.45f, 0, 0, 1, 1, false};
+    }
+    if (index == 4) {
+        // Xiao's rig under a name of its own (c04fox.mod.gltf: a fennec, big ears, long muzzle, bushy black-tipped
+        // tail). Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run.
+        return {"gedit/e01/chara/c04fox.chr", 1.0f, 0, 1, 2, 4, false};
+    }
+    if (index == 3) {
+        // Xiao's rig under a name of its own (c04hcat.mod.gltf: slate tabby, white paws, green eyes, a navy
+        // sailor's collar). Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run.
+        return {"gedit/e01/chara/c04hcat.chr", 1.1f, 0, 1, 2, 4, false};
+    }
     if (index == 2) {
         // Xiao's rig under a name of its own (c04hare.mod.gltf: long ears, a puff of a tail, silver with a gold
         // crescent). Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run; it hops as it goes.
@@ -550,7 +735,144 @@ Look LookOf(int index) {
 }
 
 int HomeTown(int index) {
-    return index == 0 ? 0 : index == 1 ? 1 : index == 2 ? kBrownboo : -1;
+    return index == 0 ? 0 : index == 1 ? 1 : index == 2 ? kBrownboo : index == 3 ? kQueens : index == 4 ? kMuska : index == 5 ? kYellow : index == 6 || index == 7 ? 0 : -1;
+}
+
+int CatBaitLoss(int percent) {
+    if (!Active("cat")) {
+        return percent;
+    }
+    return Loyal("cat") ? percent / 2 : percent * 2 / 3;
+}
+
+bool s_bot_saved = false; // the bot held a weapon together this dungeon visit
+
+float BotWear(float old_whp, float new_whp, float max_whp) {
+    if (!Active("bot") || max_whp <= 0.0f) {
+        return new_whp;
+    }
+    if (new_whp <= 0.0f) {
+        if (s_bot_saved) {
+            return new_whp;
+        }
+        s_bot_saved = true;
+        s_notice = LocalizeFormat(Text("bot.saved", "%1 clamps your weapon together. It holds, just barely!"), {DisplayName(5)});
+        s_notice_frames = 0;
+        SndSePlay(SE_WEAPON_REPAIR, -1, 0);
+        std::println("companions: the bot holds a weapon together");
+        return std::min(max_whp, Loyal("bot") ? 5.0f : 1.0f);
+    }
+    const float warn = max_whp * 0.25f;
+    if (old_whp > warn && new_whp <= warn) {
+        s_notice = LocalizeFormat(Text("bot.warn", "%1 beeps a warning: your weapon is wearing thin."), {DisplayName(5)});
+        s_notice_frames = 0;
+        std::println("companions: the bot warns of wear");
+    }
+    return new_whp;
+}
+
+bool FamiliarWards(int ailment) {
+    if (!Active("familiar") || NowDngMap == nullptr || NowDngMap->map_type != 1) {
+        return false; // no ability on a boss's floor
+    }
+    if (std::rand() % 100 >= (Loyal("familiar") ? 30 : 20)) {
+        return false;
+    }
+    const char *key = "familiar.ward_strength";
+    const char *english = "%1's starlight flares, and your strength holds!";
+    if (ailment == AILMENT_POISON) {
+        key = "familiar.ward_poison";
+        english = "%1's starlight flares, and the poison fades away!";
+    } else if (ailment == AILMENT_CURSE) {
+        key = "familiar.ward_curse";
+        english = "%1's starlight flares, and the curse breaks apart!";
+    } else if (ailment == AILMENT_GOO) {
+        key = "familiar.ward_goo";
+        english = "%1's starlight flares, and the goo melts away!";
+    } else if (ailment == AILMENT_FREEZE) {
+        key = "familiar.ward_freeze";
+        english = "%1's starlight flares, and the frost melts away!";
+    }
+    s_notice = LocalizeFormat(Text(key, english), {DisplayName(6)});
+    s_notice_frames = 0;
+    SndSePlay(SE_SPARKLE, -1, 0);
+    std::println("companions: the familiar wards off ailment {}", ailment);
+    return true;
+}
+
+int EggStage() {
+    const Record *record = GetRecord(false);
+    if (record == nullptr) {
+        return 0;
+    }
+    if (((record->met >> 7) & 1) != 0) {
+        return 2;
+    }
+    return (record->quest & kEggFound) != 0 ? 1 : 0;
+}
+
+bool EggWaitsHere(int map_no, int floor) {
+    return map_no == kDemonShaft && std::max(floor, 0) >= s_egg_floor && MenuUnlocked() && EggStage() == 0; // -1: not set yet, B1
+}
+
+bool EggHatchesHere(int map_no, int floor) {
+    return map_no == kDemonShaft && std::max(floor, 0) >= s_hatch_floor && EggStage() == 1;
+}
+
+void EggFound() {
+    Record *record = GetRecord(false);
+    if (record == nullptr || EggStage() != 0) {
+        return;
+    }
+    record->quest |= kEggFound;
+    s_notice = Text("dragon.egg_found", "A dark egg, warm to the touch, lies among the rubble. You take it along.");
+    s_notice_next = Text("dragon.egg_deeper", "Something stirs inside. Perhaps it longs for the depths below.");
+    s_notice_frames = 0;
+    SndSePlay(SE_SPARKLE, -1, 0);
+    std::println("companions: the dragon egg is found");
+}
+
+void EggHatched() {
+    Record *record = GetRecord(false);
+    if (record == nullptr || EggStage() != 1) {
+        return;
+    }
+    record->met |= 1u << 7;
+    record->active = 8; // the hatchling will not leave Toan's side; whoever was along goes home
+    s_notice = Text("dragon.hatched", "The egg cracks open, and a tiny dragon of the abyss blinks up at you!");
+    s_notice_next = Text("dragon.joined", "The Abyssal Dragon has joined your Companions");
+    s_notice_frames = 0;
+    SndSePlay(SE_SPARKLE, -1, 0);
+    std::println("companions: the dragon has hatched");
+}
+
+Look EggLook() {
+    // The Demon Shaft's egg-crawler's shell alone (c04egg: legs, head and underside hidden; obsidian, glowing violet
+    // spots, an ember seam). Its idle (0) only stirs the shell.
+    return {"dun/monstor/c04egg.chr", 0.4f, 0, 0, 0, 0, false, false, false};
+}
+
+int DragonBreath(int map_no) {
+    if (!Active("dragon") || NowDngMap == nullptr || NowDngMap->map_type != 1) {
+        return 0; // no breath on a boss's floor
+    }
+    const int damage = (std::clamp(map_no, 0, kDemonShaft) + 1) * 12; // deeper dungeons, hotter fire (a bomb is x30)
+    return Loyal("dragon") ? damage * 3 / 2 : damage;
+}
+
+int DragonBreathWait() {
+    return Loyal("dragon") ? 480 : 720;
+}
+
+float DragonReach() {
+    return s_dragon_reach * (Loyal("dragon") ? 1.25f : 1.0f);
+}
+
+int CatFishPoints(int points) {
+    if (!Active("cat") || points <= 0) {
+        return points;
+    }
+    return points + std::max(1, points * (Loyal("cat") ? 30 : 15) / 100);
 }
 
 int HareGilda(int gold) {
@@ -590,7 +912,9 @@ void DungeonNoticeDraw() {
         return;
     }
     if (++s_notice_frames > kNoticeFrames) {
-        s_notice.clear();
+        s_notice = std::move(s_notice_next);
+        s_notice_next.clear();
+        s_notice_frames = 0;
         return;
     }
     if (!s_notice_ready) {
@@ -721,6 +1045,7 @@ bool OwlMarksChest(const float *pos) {
 
 void FloorPicked() {
     s_floor_picked = true;
+    s_bot_saved = false; // a new dungeon visit
 }
 
 void FloorChanged(int from_floor, int to_floor) {
@@ -767,7 +1092,7 @@ std::string TakeBondNews() {
     const int index = record->news_index;
     record->news_stage = 0;
     if (stage == 2) {
-        return LocalizeFormat(Text("bond.news.inseparable", "%1 and you are now Inseparable!"), {DisplayName(index)});
+        return LocalizeFormat(Text("bond.news.inseparable", "You and %1 are now Inseparable!"), {DisplayName(index)});
     }
     return LocalizeFormat(Text("bond.news.loyal", "%1 is now Loyal! Its ability is at full strength."), {DisplayName(index)});
 }
@@ -837,14 +1162,19 @@ void JournalDraw() {
         const int  row_y = kListY + i * kListSpacing;
         const bool selected = i == s_selected;
         const u32  color = selected ? ui::ColorYellow : ui::ColorWhite;
-        const std::string name = Unlocked(i) ? DisplayName(i) : "??????";
+        const std::string name = Unlocked(i) ? DisplayName(i) : i == 7 && EggStage() == 1 ? Text("dragon.egg", "Dark Egg") : "??????";
         ui::Label(name, color, ui::Alignment::Left, true, body_scale).Draw(left_x, row_y, selected ? 0x80 : 0x58);
         if (active == i + 1) {
             ui::Label("*", ui::ColorGold, ui::Alignment::Left, true, body_scale).Draw(left_x - 14, row_y, 0x80);
         }
     }
 
-    if (!Unlocked(s_selected)) {
+    if (s_selected == 7 && EggStage() == 1) {
+        // The dragon's egg, carried but not hatched yet.
+        ui::Label(Text("dragon.egg", "Dark Egg"), ui::ColorYellow, ui::Alignment::Left, true, header_scale).Draw(right_x, 132, 0x80);
+        Paragraph(Text("dragon.egg_about", "Found in the Demon Shaft, and warm to the touch. Something stirs inside whenever you go deeper."),
+                  right_x, 166, right_w, body_scale);
+    } else if (!Unlocked(s_selected)) {
         ui::Label("??????", ui::ColorYellow, ui::Alignment::Left, true, header_scale).Draw(right_x, 132, 0x80);
         Paragraph(Text("locked", "Not found yet. Each companion waits somewhere in its own region."), right_x, 166, right_w, body_scale);
     } else {
@@ -875,7 +1205,7 @@ void JournalDraw() {
 
         const bool        with_party = active == i + 1;
         const std::string status = with_party ? Text("status.party", "With the party") : Text("status.home", "At home");
-        const std::string action = with_party ? Text("action.home", "Send home") : Text("action.party", "Accompany party");
+        const std::string action = with_party ? Text("action.home", "Send home") : Text("action.party", "Take along");
         const int status_y = std::max(290, y + 30); // below the bond line however far the text above ran
         ui::Label(status, with_party ? ui::ColorYellow : ui::ColorWhite, ui::Alignment::Left, true, body_scale).Draw(right_x, status_y, 0x80);
         ui::BevelButton::Draw(ui::Rect(right_x, status_y + 22, 200, 26), action);
@@ -901,11 +1231,11 @@ void AppendStrings(std::vector<std::pair<std::string, std::string>> &out) {
         {"companions.bond.loyal", "Loyal"},
         {"companions.bond.inseparable", "Inseparable"},
         {"companions.bond.news.loyal", "%1 is now Loyal! Its ability is at full strength."},
-        {"companions.bond.news.inseparable", "%1 and you are now Inseparable!"},
+        {"companions.bond.news.inseparable", "You and %1 are now Inseparable!"},
         {"companions.status.party", "With the party"},
         {"companions.status.home", "At home"},
         {"companions.action.home", "Send home"},
-        {"companions.action.party", "Accompany party"},
+        {"companions.action.party", "Take along"},
         {"companions.controls", kJournalControls},
         {"companions.unlocked", "New system unlocked: Companions"},
         {"companions.speaker.renee", "Renee"},
@@ -935,7 +1265,7 @@ void AppendStrings(std::vector<std::pair<std::string, std::string>> &out) {
         {"companions.town.owl.no_food", "Nothing %1 would eat. A Battan, a Minon or Premium Chicken would do."},
         {"companions.town.owl.not_hungry", "%1 has eaten today and only blinks at you."},
         {"companions.town.owl.petted", "%1 closes its eyes and leans into your hand."},
-        {"companions.town.owl.went_home", "%1 flies off toward its tree."},
+        {"companions.town.owl.went_home", "%1 flies off toward the Wise Owl shop."},
         {"companions.town.owl.came_along", "%1 hops onto your shoulder, ready to go."},
         {"companions.owl.hoot", "Hoo... hoo...\nA soft call drifts down from beside the Wise Owl shop."},
         {"companions.owl.lands", "A small brown owl glides down and lands on your arm. Its wing, hurt when you found it in the forest, has mended, and its nest is safe in Matataki."},
@@ -963,6 +1293,89 @@ void AppendStrings(std::vector<std::pair<std::string, std::string>> &out) {
         {"companions.town.hare.came_along", "%1 hops to your side, ready to go."},
     }};
     for (const auto &[key, english] : hare) {
+        out.emplace_back(key, english);
+    }
+    const std::array<std::pair<const char *, const char *>, 11> cat = {{
+        {"companions.cat.mew", "Mrrow?\nA meow drifts up from the docks by Ruty's fish store."},
+        {"companions.cat.pier", "A slate-grey cat pads up the pier and winds round your legs. The cat from the Shipwreck is home!"},
+        {"companions.speaker.xiao", "Xiao"},
+        {"companions.cat.xiao", "Meow! It says it knows every spot where the fish bite. Let's take it with us!"},
+        {"companions.cat.joined", "The Harbor Cat has joined your Companions"},
+        {"companions.town.cat.fed", "%1 wolfs it down and washes its whiskers."},
+        {"companions.town.cat.no_food", "Nothing %1 would eat. A Petite Fish, Cheese or Premium Chicken would do."},
+        {"companions.town.cat.not_hungry", "%1 has eaten today and only flicks its tail at you."},
+        {"companions.town.cat.petted", "%1 purrs and butts its head against your hand."},
+        {"companions.town.cat.went_home", "%1 strolls off toward the fish store."},
+        {"companions.town.cat.came_along", "%1 trots to your side, tail held high."},
+    }};
+    for (const auto &[key, english] : cat) {
+        out.emplace_back(key, english);
+    }
+    const std::array<std::pair<const char *, const char *>, 11> fox = {{
+        {"companions.fox.yip", "Yip! Yip!\nA small bark sounds from the shade by the oasis."},
+        {"companions.fox.shade", "A sandy little fox with enormous ears peeks out of the shade. The fox from the temple is home!"},
+        {"companions.speaker.ungaga", "Ungaga"},
+        {"companions.fox.ungaga", "A desert fox always knows where the water is. Take it with you, and the sun won't dry you out."},
+        {"companions.fox.joined", "The Desert Fox has joined your Companions"},
+        {"companions.town.fox.fed", "%1 snaps it up and licks its whiskers."},
+        {"companions.town.fox.no_food", "Nothing %1 would eat. Scorpion Jerky, a Battan or Premium Chicken would do."},
+        {"companions.town.fox.not_hungry", "%1 has eaten today and only twitches its ears at you."},
+        {"companions.town.fox.petted", "%1 flattens its big ears and nuzzles your hand."},
+        {"companions.town.fox.went_home", "%1 slips off toward its den by the oasis."},
+        {"companions.town.fox.came_along", "%1 pads to your side, ears held high."},
+    }};
+    for (const auto &[key, english] : fox) {
+        out.emplace_back(key, english);
+    }
+    const std::array<std::pair<const char *, const char *>, 13> bot = {{
+        {"companions.bot.beep", "Beep... beep-boop!\nA whirring sound comes from the Lookout."},
+        {"companions.bot.wheels", "A little moon robot clanks up, its eye blinking. The parts from the Moon Sea, put back together!"},
+        {"companions.speaker.osmond", "Osmond"},
+        {"companions.bot.osmond", "Good as new! It'll watch your weapons and catch one before it breaks."},
+        {"companions.bot.joined", "The Lunar Bot has joined your Companions"},
+        {"companions.bot.saved", "%1 clamps your weapon together. It holds, just barely!"},
+        {"companions.bot.warn", "%1 beeps a warning: your weapon is wearing thin."},
+        {"companions.town.bot.fed", "%1 takes the powder in a puff and its eye glows bright."},
+        {"companions.town.bot.no_food", "Nothing %1 can use. It runs on Repair Powder."},
+        {"companions.town.bot.not_hungry", "%1 is fully charged today and only blinks at you."},
+        {"companions.town.bot.petted", "%1 beeps happily and spins in a little circle."},
+        {"companions.town.bot.went_home", "%1 clanks off toward the Lookout."},
+        {"companions.town.bot.came_along", "%1 rolls to your side, eye blinking."},
+    }};
+    for (const auto &[key, english] : bot) {
+        out.emplace_back(key, english);
+    }
+    const std::pair<const char *, const char *> familiar[] = {
+        {"companions.dragon.egg_found", "A dark egg, warm to the touch, lies among the rubble. You take it along."},
+        {"companions.dragon.egg_deeper", "Something stirs inside. Perhaps it longs for the depths below."},
+        {"companions.dragon.hatched", "The egg cracks open, and a tiny dragon of the abyss blinks up at you!"},
+        {"companions.dragon.joined", "The Abyssal Dragon has joined your Companions"},
+        {"companions.dragon.egg", "Dark Egg"},
+        {"companions.dragon.egg_about", "Found in the Demon Shaft, and warm to the touch. Something stirs inside whenever you go deeper."},
+        {"companions.town.dragon.fed", "%1 crunches it up, and embers glow along its belly."},
+        {"companions.town.dragon.no_food", "Nothing %1 would eat. A Fire Gem, Bomb Nuts or Premium Chicken would do."},
+        {"companions.town.dragon.not_hungry", "%1 has eaten today and only blinks its violet eyes at you."},
+        {"companions.town.dragon.petted", "%1 curls its tail round your arm and puffs a warm little cloud of smoke."},
+        {"companions.town.dragon.went_home", "%1 glides off toward the shadows behind your house."},
+        {"companions.town.dragon.came_along", "%1 coils round its orb and floats to your side."},
+        {"companions.familiar.chime", "A soft chime rings out by Dran's Windmill, though no bell hangs there."},
+        {"companions.familiar.starlight", "Starlight gathers into a two-tailed cat. Its memories restored, it has slipped out of time!"},
+        {"companions.speaker.ruby", "Ruby"},
+        {"companions.familiar.ruby", "A familiar! A mage's friend from long ago. Its starlight wards off curses and other ills."},
+        {"companions.familiar.joined", "The Lost Familiar has joined your Companions"},
+        {"companions.familiar.ward_poison", "%1's starlight flares, and the poison fades away!"},
+        {"companions.familiar.ward_curse", "%1's starlight flares, and the curse breaks apart!"},
+        {"companions.familiar.ward_goo", "%1's starlight flares, and the goo melts away!"},
+        {"companions.familiar.ward_freeze", "%1's starlight flares, and the frost melts away!"},
+        {"companions.familiar.ward_strength", "%1's starlight flares, and your strength holds!"},
+        {"companions.town.familiar.fed", "%1 laps it up, and stars shimmer along its tails."},
+        {"companions.town.familiar.no_food", "Nothing %1 would take. Holy Water, a Fish Candy or Cheese would do."},
+        {"companions.town.familiar.not_hungry", "%1 has eaten today and only blinks its golden eyes at you."},
+        {"companions.town.familiar.petted", "%1 purrs, and its stripes glow a little brighter."},
+        {"companions.town.familiar.went_home", "%1 drifts off toward Dran's Windmill."},
+        {"companions.town.familiar.came_along", "%1 floats to your side, both tails curling."},
+    };
+    for (const auto &[key, english] : familiar) {
         out.emplace_back(key, english);
     }
     for (const Companion &companion : kRoster) {

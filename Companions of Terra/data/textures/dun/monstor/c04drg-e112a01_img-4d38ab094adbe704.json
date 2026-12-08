@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "name": "e112a02",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04drg_0.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "e112a01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04drg_1.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

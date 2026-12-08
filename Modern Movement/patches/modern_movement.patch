@@ -39,7 +39,7 @@
  #include "texture.hpp"
  
  namespace dc::game {
-@@ -1345,6 +1350,329 @@
+@@ -1345,6 +1350,368 @@
  
  } // namespace
  
@@ -70,6 +70,8 @@
 +};
 +/** The model triangles near the player of the parts that use UseModelWalls, for BodyFits. */
 +std::vector<SolidTri> town_solid;
++/** The town ground's model triangles near the player (the wide fixed part), which also make a wall real. */
++std::vector<SolidTri> town_ground;
 +
 +bool BoxesMeet(const float *lo_a, const float *hi_a, const float *lo_b, const float *hi_b) {
 +    for (int k = 0; k < 3; k++) {
@@ -173,6 +175,24 @@
 +    }
 +}
 +
++/** Whether any of the frame's drawn models is built, so GatherSolid has something to look at. */
++bool HasSolid(CFrame *frame) {
++    const short on = frame->attr.draw_on;
++    const render::Draw3DVisual *built = (on & 1) && SolidFrameName(frame->name) ? FrameBuiltVisual(frame) : nullptr;
++    if (built != nullptr && !built->solid_indices.empty()) {
++        return true;
++    }
++    if (on & 2) {
++        return false;
++    }
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        if (HasSolid(child)) {
++            return true;
++        }
++    }
++    return false;
++}
++
 +bool IsWall(const CCPoly &poly) {
 +    const float length = sqrtf(poly.normal[0] * poly.normal[0] + poly.normal[1] * poly.normal[1] + poly.normal[2] * poly.normal[2]);
 +    return length > 0.0f && fabsf(poly.normal[1] / length) < 0.5f;
@@ -227,13 +247,19 @@
 +    NearestOnTriangle(chest, wall.vertex[0], wall.vertex[1], wall.vertex[2], touch);
 +    float lo[3], hi[3];
 +    for (int k = 0; k < 3; k++) {
-+        lo[k] = k == 1 ? body_lo[1] : touch[k] - kWallGap;
++        // From a step over the feet up: the ground at a ledge's lip is not what makes its fence real.
++        lo[k] = k == 1 ? std::max(body_lo[1], pos[1] + kBodyStep) : touch[k] - kWallGap;
 +        hi[k] = k == 1 ? body_hi[1] : touch[k] + kWallGap;
 +        if (touch[k] < body_lo[k] - kWallGap || touch[k] > body_hi[k] + kWallGap) {
 +            return false;  // out of reach this step: leave it as it is
 +        }
 +    }
 +    for (const SolidTri &t : model) {
++        if (TriangleMeetsBox(t, lo, hi)) {
++            return false;
++        }
++    }
++    for (const SolidTri &t : town_ground) {
 +        if (TriangleMeetsBox(t, lo, hi)) {
 +            return false;
 +        }
@@ -257,8 +283,10 @@
 +    part.frame[0]->SetPosition(part.pos);
 +    part.frame[0]->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
 +    GatherSolid(part.frame[0], box, model);
-+    if (model.empty()) {
-+        return count;  // model not built (yet): the game's own walls
++    // Model not built (yet): the game's own walls. Built but none of it near (the Mayor's mound by its
++    // edge, whose grass is the town ground's): its walls are judged like any other.
++    if (model.empty() && !HasSolid(part.frame[0])) {
++        return count;
 +    }
 +    for (const SolidTri &t : model) {
 +        if (BoxesMeet(t.lo, t.hi, body_lo, body_hi)) {
@@ -276,7 +304,9 @@
 +        if (count >= kTownPartPolys) {
 +            break;
 +        }
-+        if (t.hi[1] - t.lo[1] < kTallWall || t.lo[1] > pos[1] + 4.0f || !BoxesMeet(t.lo, t.hi, body_lo, body_hi)) {
++        // A face that ends below a step over the feet is a drop or a step, not a wall (the mound's cliff under him).
++        if (t.hi[1] - t.lo[1] < kTallWall || t.lo[1] > pos[1] + 4.0f || t.hi[1] < pos[1] + kBodyStep ||
++            !BoxesMeet(t.lo, t.hi, body_lo, body_hi)) {
 +            continue;
 +        }
 +        CCPoly &poly = polys[count];
@@ -313,6 +343,15 @@
 +    box.min[1] = pos[1] - 100.0f;
 +    int count = 0;
 +    town_solid.clear();
++    town_ground.clear();
++    for (CMapParts &fixed : ground->fixed_parts) {
++        const float width = std::max(fixed.bound.max[0] - fixed.bound.min[0], fixed.bound.max[2] - fixed.bound.min[2]);
++        if (fixed.handle >= 0 && width >= kTownSized && fixed.frame[0] != nullptr) {
++            fixed.frame[0]->SetPosition(fixed.pos);
++            fixed.frame[0]->SetRotation(fixed.rotation.x, fixed.rotation.y, fixed.rotation.z);
++            GatherSolid(fixed.frame[0], box, town_ground);
++        }
++    }
 +
 +    for (CMapParts &part : ground->parts) {
 +        if (part.handle < 0) {
@@ -369,7 +408,7 @@
  int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *out_info, CCPoly *polys, int poly_num, int mode) {
      auto move = InputGetKeyboardMovement();
      bool walking = viewMode && (move.x || move.y) && !(chara_mode & 3) &&
-@@ -1509,6 +1837,17 @@
+@@ -1509,6 +1876,17 @@
          chara->GetVelocity(&jump);
          jump.y = 2.0f;
          chara->SetVelocity(jump);
@@ -387,7 +426,7 @@
      }
  
      sceVu0FVECTOR next;
-@@ -1518,7 +1857,9 @@
+@@ -1518,7 +1896,9 @@
      int   poly_count = 0;
  
      if (interior == 0) {
@@ -398,7 +437,7 @@
      } else {
          CBoxVu0 box;
          box.max[0] = 20.0f + pos[0];
-@@ -1557,6 +1898,24 @@
+@@ -1557,6 +1937,24 @@
      chara->GetVelocity(&fall);
      velocity[1] = fall.y;
      PortEdMoveCheck(pos, velocity, next, &chara->move_info, polys, poly_count, 0);
@@ -423,7 +462,7 @@
  
      if (EdDebugMoveFlag >= 2) {
          next[0] = pos[0] + velocity[0];
-@@ -1597,10 +1956,11 @@
+@@ -1597,10 +1995,11 @@
      }
  
      if (chara->move_info.landed != 0) {
@@ -436,6 +475,15 @@
  
          chara->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
          chara_mode &= ~4;
+@@ -1954,7 +2353,7 @@
+         // The button swings the camera round behind the character over thirty frames.
+         static int rot_count = 0;
+ 
+-        if (PadOn(0x20) != 0 && EdDebugMoveFlag == 0) {
++        if (PadOn(0x20) != 0 && EdDebugMoveFlag == 0 && !jumped) { // Modern Movement: circle jumps, it does not swing the camera
+             rot_count = 30;
+         }
+ 
 --- a/port/src/game/visualvu1.cpp
 +++ b/port/src/game/visualvu1.cpp
 @@ -13,6 +13,7 @@

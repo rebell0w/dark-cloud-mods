@@ -1,4 +1,102 @@
 {
+  "dun/monstor/c04bot.chr/e25a.mds": {
+    "bundle": "dun/monstor/c04bot.gltf",
+    "crc32": 3210174354,
+    "index": 0,
+    "kind": "model",
+    "size": 49984
+  },
+  "dun/monstor/c04bot.chr/e25a.mot": {
+    "bundle": "dun/monstor/c04bot.gltf",
+    "crc32": 3153180469,
+    "index": 0,
+    "kind": "animations",
+    "size": 59776
+  },
+  "dun/monstor/c04bot.chr/e25s.mds": {
+    "bundle": "dun/monstor/c04bot.gltf",
+    "crc32": 2245892393,
+    "index": 1,
+    "kind": "model",
+    "size": 13056
+  },
+  "dun/monstor/c04bot.chr/e25s.mot": {
+    "bundle": "dun/monstor/c04bot.gltf",
+    "crc32": 2415699670,
+    "index": 1,
+    "kind": "animations",
+    "size": 35680
+  },
+  "dun/monstor/c04drg.chr/e112a.bbp": {
+    "bundle": "dun/monstor/c04drg.gltf",
+    "crc32": 2470476388,
+    "index": 0,
+    "kind": "bind_poses",
+    "size": 4480
+  },
+  "dun/monstor/c04drg.chr/e112a.mds": {
+    "bundle": "dun/monstor/c04drg.gltf",
+    "crc32": 1195980968,
+    "index": 0,
+    "kind": "model",
+    "size": 94576
+  },
+  "dun/monstor/c04drg.chr/e112a.mot": {
+    "bundle": "dun/monstor/c04drg.gltf",
+    "crc32": 958347952,
+    "index": 0,
+    "kind": "animations",
+    "size": 64224
+  },
+  "dun/monstor/c04drg.chr/e112s.bbp": {
+    "bundle": "dun/monstor/c04drg.gltf",
+    "crc32": 579857014,
+    "index": 1,
+    "kind": "bind_poses",
+    "size": 1344
+  },
+  "dun/monstor/c04drg.chr/e112s.mds": {
+    "bundle": "dun/monstor/c04drg.gltf",
+    "crc32": 3292987134,
+    "index": 1,
+    "kind": "model",
+    "size": 20080
+  },
+  "dun/monstor/c04drg.chr/e112s.mot": {
+    "bundle": "dun/monstor/c04drg.gltf",
+    "crc32": 3936554670,
+    "index": 1,
+    "kind": "animations",
+    "size": 64224
+  },
+  "dun/monstor/c04egg.chr/e57a.mds": {
+    "bundle": "dun/monstor/c04egg.gltf",
+    "crc32": 3653368973,
+    "index": 0,
+    "kind": "model",
+    "size": 50928
+  },
+  "dun/monstor/c04egg.chr/e57a.mot": {
+    "bundle": "dun/monstor/c04egg.gltf",
+    "crc32": 3654544720,
+    "index": 0,
+    "kind": "animations",
+    "size": 106496
+  },
+  "dun/monstor/c04egg.chr/e57s.mds": {
+    "bundle": "dun/monstor/c04egg.gltf",
+    "crc32": 2283338839,
+    "index": 1,
+    "kind": "model",
+    "size": 23216
+  },
+  "dun/monstor/c04egg.chr/e57s.mot": {
+    "bundle": "dun/monstor/c04egg.gltf",
+    "crc32": 1147540134,
+    "index": 1,
+    "kind": "animations",
+    "size": 107008
+  },
   "gedit/e01/chara/c04dog.chr/c04cat.bbp": {
     "bundle": "gedit/e01/chara/c04dog.gltf",
     "crc32": 3724973943,
@@ -55,6 +153,62 @@
     "kind": "weights",
     "size": 19712
   },
+  "gedit/e01/chara/c04fam.chr/c04cat.bbp": {
+    "bundle": "gedit/e01/chara/c04fam.gltf",
+    "crc32": 3724973943,
+    "index": 0,
+    "kind": "bind_poses",
+    "size": 2368
+  },
+  "gedit/e01/chara/c04fam.chr/c04cat.mds": {
+    "bundle": "gedit/e01/chara/c04fam.gltf",
+    "crc32": 1242731556,
+    "index": 0,
+    "kind": "model",
+    "size": 58000
+  },
+  "gedit/e01/chara/c04fam.chr/c04cat.mot": {
+    "bundle": "gedit/e01/chara/c04fam.gltf",
+    "crc32": 913567168,
+    "index": 0,
+    "kind": "animations",
+    "size": 125920
+  },
+  "gedit/e01/chara/c04fam.chr/c04cat.wgt": {
+    "bundle": "gedit/e01/chara/c04fam.gltf",
+    "crc32": 378675273,
+    "index": 0,
+    "kind": "weights",
+    "size": 19712
+  },
+  "gedit/e01/chara/c04fox.chr/c04cat.bbp": {
+    "bundle": "gedit/e01/chara/c04fox.gltf",
+    "crc32": 3724973943,
+    "index": 0,
+    "kind": "bind_poses",
+    "size": 2368
+  },
+  "gedit/e01/chara/c04fox.chr/c04cat.mds": {
+    "bundle": "gedit/e01/chara/c04fox.gltf",
+    "crc32": 1242731556,
+    "index": 0,
+    "kind": "model",
+    "size": 58000
+  },
+  "gedit/e01/chara/c04fox.chr/c04cat.mot": {
+    "bundle": "gedit/e01/chara/c04fox.gltf",
+    "crc32": 913567168,
+    "index": 0,
+    "kind": "animations",
+    "size": 125920
+  },
+  "gedit/e01/chara/c04fox.chr/c04cat.wgt": {
+    "bundle": "gedit/e01/chara/c04fox.gltf",
+    "crc32": 378675273,
+    "index": 0,
+    "kind": "weights",
+    "size": 19712
+  },
   "gedit/e01/chara/c04hare.chr/c04cat.bbp": {
     "bundle": "gedit/e01/chara/c04hare.gltf",
     "crc32": 3724973943,
@@ -78,6 +232,34 @@
   },
   "gedit/e01/chara/c04hare.chr/c04cat.wgt": {
     "bundle": "gedit/e01/chara/c04hare.gltf",
+    "crc32": 378675273,
+    "index": 0,
+    "kind": "weights",
+    "size": 19712
+  },
+  "gedit/e01/chara/c04hcat.chr/c04cat.bbp": {
+    "bundle": "gedit/e01/chara/c04hcat.gltf",
+    "crc32": 3724973943,
+    "index": 0,
+    "kind": "bind_poses",
+    "size": 2368
+  },
+  "gedit/e01/chara/c04hcat.chr/c04cat.mds": {
+    "bundle": "gedit/e01/chara/c04hcat.gltf",
+    "crc32": 1242731556,
+    "index": 0,
+    "kind": "model",
+    "size": 58000
+  },
+  "gedit/e01/chara/c04hcat.chr/c04cat.mot": {
+    "bundle": "gedit/e01/chara/c04hcat.gltf",
+    "crc32": 913567168,
+    "index": 0,
+    "kind": "animations",
+    "size": 125920
+  },
+  "gedit/e01/chara/c04hcat.chr/c04cat.wgt": {
+    "bundle": "gedit/e01/chara/c04hcat.gltf",
     "crc32": 378675273,
     "index": 0,
     "kind": "weights",

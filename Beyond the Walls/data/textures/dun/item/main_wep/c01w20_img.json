@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "name": "c01w04",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c01w20_img_0.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

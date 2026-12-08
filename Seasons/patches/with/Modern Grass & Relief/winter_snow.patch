@@ -1,0 +1,82 @@
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
+@@ -63,1 +63,4 @@
+ const uint kGrassFade   = 1u << 20;
++// Snow (Seasons mod, render/seasons.cpp SeasonSnow): white on what faces the sky; the draw's specular holds the sky's
++// direction in object space (xyz) and the snow's depth (w).
++const uint kSnow        = 1u << 24;
+@@ -76,1 +79,3 @@
+ layout(location = 6) flat out vec4 v_relief_light;
++// Snow: the sky's direction in object space, and the snow's depth (0: none). The normal is v_relief_normal.xyz.
++layout(location = 7) flat out vec4 v_snow;
+@@ -159,4 +164,8 @@
+         v_relief_light.w   = 1.0;
+     }
+ 
++    v_snow = vec4(0.0);
++    if ((flags & kSnow) != 0u && (flags & kShadow) == 0u && (flags & kGrassFade) == 0u) {
++        v_snow = mc.specular;
++    }
+     // Back to GS bytes, saturated as VU1 saturates its colour output.
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
+@@ -114,1 +114,3 @@
+ layout(location = 6) flat out vec4 v_relief_light;
++// Snow (mesh.vert, Seasons mod): none here.
++layout(location = 7) flat out vec4 v_snow;
+@@ -154,1 +156,2 @@
+     v_relief_light    = vec4(0.0);
++    v_snow            = vec4(0.0);
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
+@@ -33,1 +33,3 @@
+ layout(location = 6) flat out vec4 v_relief_light;
++// Snow (mesh.vert, Seasons mod): none here.
++layout(location = 7) flat out vec4 v_snow;
+@@ -43,1 +45,2 @@
+     v_relief_light    = vec4(0.0);
++    v_snow            = vec4(0.0);
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
+@@ -55,1 +55,3 @@
+ layout(location = 6) flat in vec4 v_relief_light;
++// Snow (mesh.vert, Seasons mod): the sky's direction in object space, and the snow's depth (0: none).
++layout(location = 7) flat in vec4 v_snow;
+@@ -170,3 +172,31 @@
+ }
+ 
++float SnowHash(vec3 p) {
++    p = fract(p * 0.3183099 + 0.1) * 17.0;
++    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
++}
++
++float SnowNoise(vec3 p) {
++    vec3 i = floor(p), f = fract(p);
++    f = f * f * (3.0 - 2.0 * f);
++    return mix(mix(mix(SnowHash(i), SnowHash(i + vec3(1, 0, 0)), f.x), mix(SnowHash(i + vec3(0, 1, 0)), SnowHash(i + vec3(1, 1, 0)), f.x), f.y),
++               mix(mix(SnowHash(i + vec3(0, 0, 1)), SnowHash(i + vec3(1, 0, 1)), f.x), mix(SnowHash(i + vec3(0, 1, 1)), SnowHash(i + vec3(1, 1, 1)), f.x), f.y),
++               f.z);
++}
++
++// Snow lying on what faces the sky: none on walls, settling from about 65 degrees off level (steep thatch holds it) and full from 50, its
++// edge broken by noise on the object's own position (a unit is about 10 cm) and the texture's darker hollows holding
++// it a little sooner; lit like the surface under it. Far off, where the noise would shimmer, the edge goes soft.
++vec3 Snow(vec3 rgb, vec3 texel) {
++    vec3  n      = normalize(v_relief_normal.xyz);
++    float facing = dot(n, v_snow.xyz);
++    vec3  p      = v_relief_position.xyz;
++    float detail = clamp(1.5 - 0.6 * length(fwidth(p)), 0.0, 1.0);
++    float edge   = mix(0.5, SnowNoise(p * 0.22) * 0.65 + SnowNoise(p * 0.9) * 0.35, detail);
++    float luma   = dot(texel, vec3(0.299, 0.587, 0.114));
++    float cover  = smoothstep(0.38, 0.66, facing + (edge - 0.5) * 0.5 + (0.35 - luma) * 0.12) * v_snow.w;
++    vec3  white  = vec3(0.88, 0.91, 0.96) * (0.93 + 0.14 * edge) * v_color.rgb * kModulate;
++    return mix(rgb, white, cover);
++}
++
+ bool AlphaPasses(float alpha) {
+@@ -209,2 +241,5 @@
+             color.rgb *= Relief();
+         }
++        if (v_snow.w > 0.0 && dot(v_relief_normal.xyz, v_relief_normal.xyz) > 1e-8) {
++            color.rgb = Snow(color.rgb, t.rgb);
++        }

@@ -1,0 +1,12 @@
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -239,5 +239,9 @@
+         } else {
+             Draw3DMaterial(constants, info, strip.diffuse, strip.ambient, strip.specular);
++            if (lit && strip.texture >= 0) { // Weather mod, render/weather.cpp: rain soaks the town
++                void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants);
++                WeatherWet(strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name) : std::string_view(strip.texture_name), constants);
++            }
+         }
+ 
+         gfx::TextureBinding binding;

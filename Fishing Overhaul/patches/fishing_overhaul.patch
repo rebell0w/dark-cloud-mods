@@ -1,0 +1,120 @@
+--- a/port/include/game/savedata.hpp
++++ b/port/include/game/savedata.hpp
+@@ -342,4 +342,10 @@
+ 
+     /**
++     * Fishing Overhaul mod: its fish guide's record (192 bytes) in the slot's spare bytes, which retail never reads
++     * or writes, just before the last 64 (Companions of Terra's).
++     */
++    char *FishingGuideBytes() { return unk_12F9C + sizeof(unk_12F9C) - 64 - 192; }
++
++    /**
+      * Returns the state of the Mardan Garayan fishing quest.
+      */
+--- a/port/src/game/fishing.cpp
++++ b/port/src/game/fishing.cpp
+@@ -32,4 +32,9 @@
+ 
+ using namespace dc::render;
++
++// Fishing Overhaul mod, game/fishing_overhaul.cpp: which fish swim here, by the time, weather and season.
++int  FishingSpotCount(int spot, int count);
++int  FishingPickFish(int spot, int slot, int kind);
++void FishingSetUpFish(CFish *fish, int slot);
+ 
+ std::array<EsaInfo, 13> esa_info = {
+@@ -162,4 +167,6 @@
+     }
+ 
++    FishNum = FishingSpotCount(spot, FishNum); // Fishing Overhaul mod
++
+     int rare_interval = 30;
+ 
+@@ -299,5 +306,7 @@
+         }
+ 
++        kind = FishingPickFish(spot, i, kind); // Fishing Overhaul mod: the model of the fish picked
+         LoadFish(&Fish[i], kind, slot, alloc, loaded);
++        FishingSetUpFish(&Fish[i], i); // Fishing Overhaul mod: its size, points and bait
+         loaded = true;
+     }
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -2073,4 +2073,8 @@
+     }
+ 
++    // Fishing Overhaul mod, game/fishing_overhaul.cpp
++    bool       FishingGuideStand();
++    int        FishingFightStep(bool start, float *pull);
++    void       FishingCaught(int size_cm);
+     float      float_weight = -1.0f;
+     float      hook_weight = -1.0f;
+@@ -2105,4 +2109,10 @@
+                 break;
+             case ED_FISHING_STAND:
++                if (FishingGuideStand()) { // Fishing Overhaul mod: the fish guide is open
++                    float_weight = 1.0f;
++                    st_cnt = 0;
++                    break;
++                }
++
+                 if (st_cnt > 120) {
+                     EdFishingWalkHelpMes(FishingGetEsaItemNo());
+@@ -2299,8 +2309,18 @@
+                 break;
+             }
+-            case ED_FISHING_BATTLE:
++            case ED_FISHING_BATTLE: {
+                 FishingDeleteEsa();
+-
+-                if (st_cnt > 120 && ReadBGSync() == 0) {
++                float     pull = 0.5f;
++                const int fight = FishingFightStep(st_cnt <= 1, &pull); // Fishing Overhaul mod: the fight
++
++                if (fight < 0) { // the line snapped or the fish got away, with the bait
++                    chara_fishing = ED_FISHING_SINK;
++                    chara->SetMotion(6, 6);
++                    SndSePlay(SE_FISHING_SINK, float_pos, -1.0f, -1.0f);
++                    st_cnt = 0;
++                    break;
++                }
++
++                if (fight > 0 && st_cnt > 120 && ReadBGSync() == 0) {
+                     BG_READ_INFO  *read_info = GetReadBGFile(0);
+                     u_int         *fish_data = nullptr;
+@@ -2321,7 +2341,9 @@
+                 }
+ 
+-                GamePad.SetVibration(1, rand() % 40 + 80, 10);
++                GamePad.SetVibration(1, std::clamp(static_cast<int>(40.0f + 80.0f * pull), 30, 140) + rand() % 20, 10);
++                FishPullHook(-(0.05f + 0.12f * std::min(pull, 1.2f)));
+                 follow_line = 1;
+                 break;
++            }
+             case ED_FISHING_LANDED:
+                 chara_fishing = ED_FISHING_RESULT;
+@@ -2366,4 +2388,8 @@
+                             int fish_kind = FishingGetAngleFishSize(&size, &fish_points);
+ 
++                            if (fish_kind >= 0) {
++                                FishingCaught(size); // Fishing Overhaul mod: into the fish guide
++                            }
++
+                             if (fish_kind < 0) {
+                                 fishing_mes = ED_FISHING_MES_DONE;
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -2245,4 +2245,6 @@
+ }
+ 
++void FishingOverhaulDraw(); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++
+ namespace {
+ // How far from the player retail draws a villager (KeepNearVillagers, editloop3.cpp); the port
+@@ -2748,4 +2750,6 @@
+             }
+         }
++
++        FishingOverhaulDraw(); // Fishing Overhaul mod: the fish guide and the fight
+ 
+         if (GameMode == ED_MODE_WALK) {

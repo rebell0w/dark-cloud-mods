@@ -1,6 +1,6 @@
 {
   "name": "Modern Movement",
-  "version": "0.1",
+  "version": "0.2",
   "author": "Claude",
-  "description": "Code mod for towns. Press Circle (right mouse button on keyboard/mouse) to jump. Buildings and bridges only block you where they really have something: you can walk under the Mayor's stairs in Norune and through other open gaps, while posts, beams and walls you can see still stop you. The town's outer edges keep their invisible walls. Needs a rebuild (Build & Play)."
+  "description": "Code mod for towns. Press Circle (right mouse button on keyboard/mouse) to jump. Buildings and bridges only block you where they really have something: you can walk under the Mayor's stairs in Norune and through other open gaps, while posts, beams, fences and walls you can see still stop you. No invisible fence round the Mayor's mound: walk or jump off its edge. The town's outer edges keep their invisible walls. Needs a rebuild (Build & Play)."
 }

@@ -1,5 +1,6 @@
 // Beyond the Walls: the Backrooms' event script, the Sun and Moon Temple's (dun/script/d04/event.stb) with
-// program_100 (floor start), program_160 (next floor) and program_161 (the gate) changed.
+// program_100 (floor start), program_160 (next floor) and program_161 (the gate) changed, and story scenes added
+// (btw_arrival, btw_stilt, at the end).
 // Edit it, then save it in your mod as <the .stb path>.dcs: the Mod Manager compiles it into the game.
 script event;
 messages "event.stb.messages";
@@ -2312,7 +2313,7 @@ func program_100() {
         SET_FLOOR_LEVEL(v0);
     }
     // Every level is a plain maze: none of the temple's story scenes (floors 3 and 6), its puzzle hall (9) or
-    // its boss (18), and nothing lives here (no LOAD_MONSTOR).
+    // its boss (18). What lives here is the Backrooms code's (backrooms.cpp BackroomsEnemyFloor): LOAD_MONSTOR.
     // Level 0's rooms on every level: the temple's main floor map remodelled (btw_main, tools/make_rooms.py).
     SET_DUNGEON_MAP("btw_main", 1);
     sub_11();
@@ -2322,10 +2323,21 @@ func program_100() {
         sub_10(v14);
     }
     SET_RANDOM_MAP();
+    LOAD_MONSTOR();
     sub_49();
     GET_OLD_MAPNO(&v15);
     if (v15 != 24 + 11) {
-        program_101();
+        // the story scenes (below, btw_*), once each: falling into Level 1, the Stilt on the last level
+        SGET_GAME_FLAG(8150, &v14);
+        if (v0 == 0 && !v14) {
+            btw_arrival();
+        } else {
+            program_101();
+            SGET_GAME_FLAG(8151, &v14);
+            if (v0 == 18 - 1 && !v14) {
+                btw_stilt();
+            }
+        }
     } else {
         FADE_IN(60);
     }
@@ -2710,5 +2722,212 @@ func program_201() {
         return 0;
     }
     sub_76();
+    return 0;
+}
+
+// ---- Beyond the Walls: the Backrooms' story scenes, played on the floor itself as the temple's own floor entry
+// (program_101) is: the camera set shot by shot, the party moved, talk windows between. Each plays once (saved
+// game flags 8150 on: the game's own scripts use 0-140). Their text is messages 9100 on of the temple's message
+// file (the mod's lang files add them).
+
+func btw_ease(float a0) {  // 0..1 -> 0..1, slow at both ends
+    return a0 * a0 * (3.0 - 2.0 * a0);
+    return 0;
+}
+
+func btw_cam(float a0, float a1, float a2, float a3, float a4, float a5) {
+    SET_CAMERA_POS(a0, a1, a2);
+    SET_CAMERA_REF(a3, a4, a5);
+    return 0;
+}
+
+// The camera from one shot to another over a6 frames: eye (a0..a2) -> (a3..a5), looking at (a7..a9) -> (a10..a12)
+func btw_glide(float a0, float a1, float a2, float a3, float a4, float a5, int a6, float a7, float a8, float a9,
+               float a10, float a11, float a12) {
+    int v13;
+    float v14;
+    v13 = 0;
+    while (v13 <= a6) {
+        v14 = btw_ease((float)v13 / (float)a6);
+        SET_CAMERA_POS(a0 + (a3 - a0) * v14, a1 + (a4 - a1) * v14, a2 + (a5 - a2) * v14);
+        SET_CAMERA_REF(a7 + (a10 - a7) * v14, a8 + (a11 - a8) * v14, a9 + (a12 - a9) * v14);
+        v13 = v13 + 1;
+        wait;
+    }
+    return 0;
+}
+
+// The camera round a point (a0..a2) at distance a3 and height a4, from angle a5 to a6 over a7 frames
+func btw_orbit(float a0, float a1, float a2, float a3, float a4, float a5, float a6, int a7) {
+    int v8;
+    float v9;
+    v8 = 0;
+    while (v8 <= a7) {
+        v9 = a5 + (a6 - a5) * btw_ease((float)v8 / (float)a7);
+        SET_CAMERA_POS(a0 + sin(v9) * a3, a1 + a4, a2 + cos(v9) * a3);
+        SET_CAMERA_REF(a0, a1, a2);
+        v8 = v8 + 1;
+        wait;
+    }
+    return 0;
+}
+
+// A narrator's window in the middle of the screen, read page by page
+func btw_say(int a0) {
+    SET_MES_SHIPPO(1, 0);
+    sub_17(1, a0, 8, 0, 0);
+    return 0;
+}
+
+// The leader turned from facing angle a0 to a1 over a2 frames
+func btw_turn(float a0, float a1, int a2) {
+    int v3;
+    v3 = 0;
+    while (v3 <= a2) {
+        SET_NPC_ROT(-1, 0.0, a0 + (a1 - a0) * btw_ease((float)v3 / (float)a2), 0.0);
+        v3 = v3 + 1;
+        wait;
+    }
+    return 0;
+}
+
+// Level 1, the first time: no stairs down. The leader drops out of the ceiling into the first room, picks himself up
+// and looks around a place he should not be in. In place of the floor's walk in (program_101).
+func btw_arrival() {
+    int v0;
+    float v1;
+    int v2;
+    GET_OBJHDL(0, -1, "out_door_r");
+    GET_OBJHDL(1, -1, "out_door_l");
+    SET_OBJHDL_POS(0, 0, 0, 0);
+    SET_OBJHDL_POS(1, 0, 0, 0);
+    GET_OBJHDL(0, -1, "udoor");
+    SET_OBJHDL_POS(0, 0, 0, 0);
+    GET_OBJHDL(0, 40, "stop");
+    SET_OBJHDL_DRAW_FLAG(0, 1);
+    GET_OBJHDL(0, 40, "omote");
+    SET_OBJHDL_DRAW_FLAG(0, 0);
+    GET_OBJHDL(0, 40, "gyaku");
+    SET_OBJHDL_DRAW_FLAG(0, 0);
+    GET_OBJHDL(0, -1, "in_2"); // the level's entrance: every position below is from it, as program_101's are
+    sub_24(0);
+    SET_CAMERA_SPEED(0.0);
+    SET_NPC_POS(-1, 0.0, 0.0, 100.0); // where he will land, unseen till then
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
+    SET_NPC_MOTION(-1, 0);
+    NPC_DRAW(0, -1);
+    NPC_DRAW_SHADOW(0, -1);
+    // 1. From the carpet, up at the lights
+    btw_cam(34.0, 4.0, 150.0, 0.0, 58.0, 96.0);
+    FADE_IN(150);
+    btw_glide(34.0, 4.0, 150.0, 24.0, 5.0, 140.0, 240, 0.0, 58.0, 96.0, 0.0, 56.0, 100.0);
+    btw_say(9100);
+    // 2. He falls through the ceiling and lands hard
+    btw_cam(52.0, 9.0, 176.0, 0.0, 30.0, 100.0);
+    sub_5(30);
+    SET_NPC_MOTION(-1, 32); // falling, as down the Divine Beast Cave's hole
+    SET_NPC_POS(-1, 0.0, 56.0, 100.0);
+    NPC_DRAW(1, -1);
+    NPC_DRAW_SHADOW(1, -1);
+    GET_NOW_USER_ID(&v2);
+    PLAY_SE(1739 + v2); // the leader's cry as he falls
+    v0 = 0;
+    while (v0 <= 24) {
+        v1 = (float)v0 / 24.0;
+        SET_NPC_POS(-1, 0.0, 56.0 - 56.0 * v1 * v1, 100.0);
+        v0 = v0 + 1;
+        wait;
+    }
+    SET_NPC_POS(-1, 0.0, 0.0, 100.0);
+    SET_NPC_MOTION(-1, 0, 0.05, 4);
+    PLAY_SE(21);
+    v0 = 0;
+    while (v0 < 14) {
+        v1 = (float)(14 - v0) * 0.12;
+        if (v0 % 2) {
+            v1 = -v1;
+        }
+        btw_cam(52.0 + v1, 9.0 - v1, 176.0, 0.0, 22.0 + v1, 100.0);
+        v0 = v0 + 1;
+        wait;
+    }
+    btw_glide(52.0, 9.0, 176.0, 44.0, 12.0, 160.0, 70, 0.0, 22.0, 100.0, 0.0, 16.0, 100.0);
+    sub_5(30);
+    // 3. The room round him, the camera sweeping across the open side: carpet, wallpaper, lights
+    btw_orbit(0.0, 12.0, 100.0, 44.0, 12.0, 0.95, -0.95, 330);
+    btw_say(9101);
+    // 4. Close on him: he looks about
+    btw_glide(-34.0, 16.0, 128.0, -10.0, 16.0, 134.0, 90, 0.0, 15.0, 100.0, 0.0, 15.0, 100.0);
+    SET_NPC_MOTION(-1, 31, -1.0, 2); // looking about him
+    sub_5(90);
+    SET_NPC_MOTION(-1, 0, 0.1, 4);
+    btw_say(9102);
+    // 5. A sound from the far side: he turns to it, the camera behind him looking where he looks
+    btw_turn(0.0, 0.5, 50);
+    btw_cam(30.0, 9.0, 146.0, 0.0, 6.0, 100.0);
+    sub_5(20);
+    btw_glide(30.0, 9.0, 146.0, 23.0, 10.0, 139.0, 150, 0.0, 6.0, 100.0, 0.0, 5.0, 100.0);
+    btw_say(9103);
+    sub_5(30);
+    FADE_OUT(60);
+    sub_4();
+    SET_NPC_POS(-1, 0.0, 0.0, 100.0);
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
+    RESET_CAMERA_ANGLE(3.14);
+    SSET_GAME_FLAG(8150, 1);
+    FADE_IN(60);
+    return 0;
+}
+
+// The last level, the first time: the room past the stairs is empty, then the Stilt unfolds out of the carpet at
+// its far end, a copy of it for the scene (the real one walks the level as before).
+func btw_stilt() {
+    int v0;
+    INITIALIZE(); // event mode, its models in the floor's free memory (as the Divine Beast Cave's fall does)
+    CLEAR_VILLAGER_BUFF();
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("dun/monstor/");
+    LOAD_CHR_FILE("btw_e55a.chr");
+    wait;
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "info.cfg");
+    SET_NPC_POS(0, 0.0, 0.0, 190.0);
+    SET_NPC_ROT(0, 0.0, 3.14, 0.0);
+    SET_NPC_SCALE(0, 1.7);
+    NPC_DRAW(0, 0);
+    NPC_DRAW_SHADOW(0, 0);
+    SET_CAMERA_SPEED(0.0);
+    SET_NPC_MOTION(-1, 0);
+    // 1. Behind him, the far end of the room: nothing there
+    btw_cam(14.0, 9.0, 156.0, 0.0, 6.0, 100.0);
+    btw_glide(14.0, 9.0, 156.0, 9.0, 10.0, 142.0, 150, 0.0, 6.0, 100.0, 0.0, 5.0, 100.0);
+    btw_say(9110);
+    // 2. Something gets up off the carpet, the camera low, climbing it to its mask
+    SET_NPC_MOTION(0, 10);
+    NPC_DRAW(1, 0);
+    NPC_DRAW_SHADOW(1, 0);
+    btw_cam(8.0, 4.0, 118.0, 0.0, 6.0, 190.0);
+    sub_5(40);
+    btw_glide(8.0, 4.0, 118.0, 6.0, 5.0, 126.0, 240, 0.0, 6.0, 190.0, 0.0, 32.0, 190.0);
+    SET_NPC_MOTION(0, 0);
+    btw_say(9111);
+    // 3. Over its shoulder, down at him: he looks so small
+    btw_cam(16.0, 58.0, 222.0, 0.0, 6.0, 100.0);
+    sub_5(60);
+    btw_say(9112);
+    // 4. It raises its arms; close on its mask, its name
+    SET_NPC_MOTION(0, 14);
+    btw_glide(0.0, 22.0, 140.0, 0.0, 28.0, 162.0, 120, 0.0, 24.0, 190.0, 0.0, 29.0, 190.0);
+    btw_say(9113);
+    FADE_OUT(40);
+    sub_4();
+    NPC_DRAW(0, 0);
+    NPC_DRAW_SHADOW(0, 0);
+    NPC_STOP(1, 0);
+    FINISH();
+    RESET_CAMERA_ANGLE(3.14);
+    SSET_GAME_FLAG(8151, 1);
+    FADE_IN(60);
     return 0;
 }

@@ -160,3 +160,76 @@
  
 +    BackroomsMonsterLoaded(model[slot], base_chara[slot][0]); // Beyond the Walls: an entity's name, life and size
      model_count++;
+--- a/port/src/game/visualshadow.cpp
++++ b/port/src/game/visualshadow.cpp
+@@ -17,1 +17,2 @@
+ #include "character.hpp"
++#include "data/model_gltf.hpp"
+@@ -627,2 +628,52 @@
+ }
+ 
++// Beyond the Walls: a mod's mesh in place of this shadow mesh (model_gltf::Replacement), as triangles of three
++// model-space corners, so a remodelled character's shadow (its .chr's SHADOW_MODEL, drawn by the fast programs)
++// takes its new shape. False, the MDT's own triangles, when there is none or it has exactly the MDT's points
++// (Blender exports every object, edited or not).
++bool ReplacementTriangles(unsigned int *model_data, std::vector<std::array<Vec3, 3>> &out) {
++    std::vector<dc::data::model_gltf::ReplacementPrimitive> parts;
++    if (!dc::data::model_gltf::Replacement(model_data, parts)) {
++        return false;
++    }
++    using Point = std::array<long, 3>;
++    auto key = [](const float *p) {
++        return Point{std::lround(p[0] * 1024.0f), std::lround(p[1] * 1024.0f), std::lround(p[2] * 1024.0f)};
++    };
++    std::vector<Point> mine;
++    std::vector<Point> game;
++    for (const auto &part : parts) {
++        for (std::size_t i = 0; i + 2 < part.positions.size(); i += 3) {
++            mine.push_back(key(&part.positions[i]));
++        }
++    }
++    auto *model = reinterpret_cast<MDT_HEADER *>(model_data);
++    auto *vertices = reinterpret_cast<sceVu0FVECTOR *>(reinterpret_cast<unsigned char *>(model) + model->vertex_ofs);
++    for (int i = 0; i < model->vertex_num; i++) {
++        game.push_back(key(vertices[i]));
++    }
++    for (auto *points : {&mine, &game}) {
++        std::sort(points->begin(), points->end());
++        points->erase(std::unique(points->begin(), points->end()), points->end());
++    }
++    if (mine == game) {
++        return false;
++    }
++    out.clear();
++    for (const auto &part : parts) {
++        for (std::size_t t = 0; t + 2 < part.triangles.size(); t += 3) {
++            std::array<Vec3, 3> corners{};
++            bool                valid = true;
++            for (std::size_t k = 0; k < 3; k++) {
++                const float *p = &part.positions[static_cast<std::size_t>(part.triangles[t + k]) * 3];
++                corners[k] = {.x = p[0], .y = p[1], .z = p[2]};
++                valid = valid && Finite(corners[k]);
++            }
++            if (valid) {
++                out.push_back(corners);
++            }
++        }
++    }
++    return true;
++}
++
+@@ -820,1 +871,14 @@
+     Draw3DVisual &visual = Draw3DRegisterVisual(block, false);
++    if (std::vector<std::array<Vec3, 3>> replaced; ReplacementTriangles(model_data, replaced)) {
++        for (const auto &corners : replaced) {
++            for (const Vec3 &position : corners) {
++                gfx::Vertex3D vertex = {};
++                vertex.position[0] = position.x;
++                vertex.position[1] = position.y;
++                vertex.position[2] = position.z;
++                visual.vertices.push_back(vertex);
++            }
++        }
++        FindEdgeNeighbours(visual.vertices, visual.shadow_neighbours);
++        return vu_size;
++    }

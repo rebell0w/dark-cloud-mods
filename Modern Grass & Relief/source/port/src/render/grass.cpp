@@ -234,7 +234,7 @@ Settings Defaults() {
     Kind       lush = meadow;
     lush.spacing = 1.5f;
     lush.height = 3.8f;
-    // Norune: a meadow with wildflowers, pollen in the air, butterflies.
+    // Norune: a meadow with wildflowers and butterflies (no pollen: the white dots didn't suit Norune, user 2026-12-08).
     Kind flowers;
     flowers.shape = kFlowers;
     flowers.coloured = true;
@@ -256,10 +256,6 @@ Settings Defaults() {
         s.kinds[name] = {meadow, flowers};
     }
     s.kinds["e01b05"] = {lush, flowers};
-    Motes pollen;
-    pollen.type = kPollen;
-    pollen.count = 100; // was 320: too busy (user, 2026-12-07)
-    pollen.size = 0.16f;
     Motes butterflies;
     butterflies.type = kButterflies;
     butterflies.count = 10;
@@ -269,7 +265,7 @@ Settings Defaults() {
     butterflies.high = 12.0f;
     butterflies.speed = 8.0f;
     butterflies.colours = {{1.0f, 0.82f, 0.18f}, {0.98f, 0.98f, 0.98f}, {0.55f, 0.72f, 1.0f}, {1.0f, 0.55f, 0.25f}};
-    s.motes["e01b01"] = {pollen, butterflies};
+    s.motes["e01b01"] = {butterflies};
 
     // Matataki: a forest floor of grass, ferns and bluebells; fireflies.
     Kind ferns;
@@ -984,11 +980,13 @@ void GrassRecapture(Draw3DVisual &visual, const void *ground, bool moved) {
     for (const auto &r : bare) {
         road_area += std::fabs((r[2] - r[0]) * (r[3] - r[1]));
     }
+    const std::array<float, 4> first = bare.empty() ? std::array<float, 4>{} : bare.front();
     visual.indices = visual.grass->indices;
     Capture(visual, std::move(bare));
     visual.indices = {};
     if (std::getenv("KZ_GRASS_LOG") != nullptr) {
-        std::fprintf(stderr, "grass: ground reshaped, grown again (%zu road cells bare, area %.0f)\n", roads, road_area);
+        std::fprintf(stderr, "grass: ground reshaped, grown again (%zu road cells bare, area %.0f; one at x %.0f z %.0f)\n", roads,
+                     road_area, (first[0] + first[2]) * 0.5f, (first[1] + first[3]) * 0.5f);
     }
 }
 

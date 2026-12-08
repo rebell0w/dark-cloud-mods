@@ -71,10 +71,13 @@ struct TownPet {
     bool  greeted = false; // a Loyal companion has come to greet Toan this visit
     float lift = 0.0f;    // a flying follower's height above the ground
     float hop = 0.0f;     // a hopper's distance along its bounds
+    float bob = 0.0f;     // a spirit's float: its phase
 };
 
-TownPet s_home;  // the companion who lives in this town, at home
-TownPet s_party; // the one with the party, following
+TownPet s_home;   // the companion who lives in this town, at home
+TownPet s_spirit; // a second one living here: the familiar beside the dog in Norune
+TownPet s_third;  // and a third: the dragon in Norune
+TownPet s_party;  // the one with the party, following
 
 struct Routine {
     float radius;  // how far past its home's walls it roams
@@ -100,6 +103,73 @@ constexpr std::array<std::array<float, 3>, 7> kBurrowSpots = {{
 // The dog: morning walks around the house, the day plays outside, evening sits by it, night sleeps there.
 // The owl keeps owl hours: asleep on the shop's roof through the day, out and about from evening to morning.
 Routine RoutineFor(int index, int period) {
+    if (index == 7) {
+        // The dragon shuns the daylight: it sleeps in the shadows behind Toan's house through the day and glides
+        // about the village after dark.
+        switch (period) {
+            case ED_TIME_MORNING:
+                return {30.0f, 0.4f, 300, 700, false};
+            case ED_TIME_DAY:
+                return {10.0f, 0.3f, 0, 0, false};
+            case ED_TIME_EVENING:
+                return {80.0f, 0.6f, 90, 240, false};
+            default:
+                return {120.0f, 0.7f, 60, 200, false};
+        }
+    }
+    if (index == 6) {
+        // The familiar keeps night hours: it dozes by Dran's Windmill through the day and drifts far and wide after
+        // dark, when its stars show best.
+        switch (period) {
+            case ED_TIME_MORNING:
+                return {50.0f, 0.45f, 200, 500, false};
+            case ED_TIME_DAY:
+                return {12.0f, 0.3f, 0, 0, false};
+            case ED_TIME_EVENING:
+                return {90.0f, 0.6f, 90, 240, false};
+            default:
+                return {130.0f, 0.65f, 60, 200, false};
+        }
+    }
+    if (index == 5) {
+        // The bot patrols around the Lookout by day and powers down beside it at night.
+        switch (period) {
+            case ED_TIME_MORNING:
+                return {60.0f, 0.5f, 200, 500, false};
+            case ED_TIME_DAY:
+                return {80.0f, 0.6f, 150, 400, false};
+            case ED_TIME_EVENING:
+                return {40.0f, 0.45f, 300, 700, false};
+            default:
+                return {8.0f, 0.3f, 0, 0, false};
+        }
+    }
+    if (index == 4) {
+        // The fox keeps desert hours: curled up in the den's shade through the heat, out and about from dusk to dawn.
+        switch (period) {
+            case ED_TIME_MORNING:
+                return {40.0f, 0.5f, 240, 600, false};
+            case ED_TIME_DAY:
+                return {10.0f, 0.35f, 0, 0, false};
+            case ED_TIME_EVENING:
+                return {100.0f, 0.9f, 60, 200, false};
+            default:
+                return {110.0f, 0.9f, 60, 180, false};
+        }
+    }
+    if (index == 3) {
+        // The cat: waits by the fish store in the morning, naps through the day, prowls at dusk, curls up at night.
+        switch (period) {
+            case ED_TIME_MORNING:
+                return {30.0f, 0.4f, 300, 700, false};
+            case ED_TIME_DAY:
+                return {20.0f, 0.35f, 600, 1200, false};
+            case ED_TIME_EVENING:
+                return {90.0f, 0.8f, 90, 240, false};
+            default:
+                return {10.0f, 0.35f, 0, 0, false};
+        }
+    }
     if (index == 2) {
         switch (period) {
             case ED_TIME_DAY:
@@ -135,9 +205,10 @@ Routine RoutineFor(int index, int period) {
 }
 
 // The georama part a companion's home is built around: Norune's plot 0 (Toan's house), Matataki's 14 (the
-// Wise Owl shop).
+// Wise Owl shop), Queens' 0 (Ruty's fish store), Muska Lacka's 11 (the oasis), Yellow Drops' 13 (the Lookout),
+// and Norune's 8 for the familiar (Dran's Windmill).
 int HomePart(int index) {
-    return index == 1 ? 14 : 0;
+    return index == 1 ? 14 : index == 4 ? 11 : index == 5 ? 13 : index == 6 ? 8 : 0;
 }
 
 // The companion's menu: -1 closed; otherwise the row the cursor is on. A message line shows after a choice.
@@ -504,9 +575,17 @@ std::string Text(const std::string &key, const char *english) {
     return LocalizeText("companions.town." + key, english);
 }
 
-// A line in the companion's own voice: "dog.petted", "owl.petted", "hare.petted".
-std::string Says(const TownPet &pet, const char *what, const char *dog, const char *owl, const char *hare) {
-    const char *english = pet.index == 2 ? hare : pet.index == 1 ? owl : dog;
+// A line in the companion's own voice: "dog.petted", "owl.petted", "hare.petted", "cat.petted", "fox.petted".
+std::string Says(const TownPet &pet, const char *what, const char *dog, const char *owl, const char *hare, const char *cat,
+                 const char *fox, const char *bot, const char *familiar, const char *dragon) {
+    const char *english = pet.index == 7   ? dragon
+                          : pet.index == 6 ? familiar
+                          : pet.index == 5 ? bot
+                          : pet.index == 4 ? fox
+                          : pet.index == 3 ? cat
+                          : pet.index == 2 ? hare
+                          : pet.index == 1 ? owl
+                                           : dog;
     return LocalizeFormat(Text(std::string(Id(pet.index)) + "." + what, english), {Name(pet.index)});
 }
 
@@ -524,14 +603,21 @@ void ShowMessage(std::string text) {
 }
 
 // Takes one of the companion's foods from the backpack: Bread, Cheese or Premium Chicken for the dog, a
-// Battan, a Minon (bait bugs) or Premium Chicken for the owl, a Carrot, a Potato Cake or Bread for the hare.
-// False when there is none.
+// Battan, a Minon (bait bugs) or Premium Chicken for the owl, a Carrot, a Potato Cake or Bread for the hare, a
+// Petite Fish, Cheese or Premium Chicken for the cat, Scorpion Jerky, a Battan or Premium Chicken for the fox,
+// Repair Powder for the bot, Holy Water, a Fish Candy or Cheese for the familiar, a Fire Gem, Bomb Nuts or Premium
+// Chicken for the dragon. False when there is none.
 bool TakeFood(int index) {
     CDngStatusData *status = SaveData != nullptr ? SaveData->GetDngStatus() : nullptr;
     if (status == nullptr) {
         return false;
     }
-    const std::array<int, 3> food = index == 2   ? std::array<int, 3>{ITEM_CARROT, ITEM_POTATO_CAKE, ITEM_BREAD}
+    const std::array<int, 3> food = index == 7   ? std::array<int, 3>{ITEM_FIRE_GEM, ITEM_BOMB_NUTS, ITEM_PREMIUM_CHICKEN}
+                                    : index == 6 ? std::array<int, 3>{ITEM_HOLY_WATER, ITEM_FISH_CANDY, ITEM_CHEESE}
+                                    : index == 5 ? std::array<int, 3>{ITEM_REPAIR_POWDER, ITEM_REPAIR_POWDER, ITEM_REPAIR_POWDER}
+                                    : index == 4 ? std::array<int, 3>{ITEM_SCORPION_JERKY, ITEM_BATTAN, ITEM_PREMIUM_CHICKEN}
+                                    : index == 3 ? std::array<int, 3>{ITEM_PETITE_FISH, ITEM_CHEESE, ITEM_PREMIUM_CHICKEN}
+                                    : index == 2 ? std::array<int, 3>{ITEM_CARROT, ITEM_POTATO_CAKE, ITEM_BREAD}
                                     : index == 1 ? std::array<int, 3>{ITEM_BATTAN, ITEM_MINON, ITEM_PREMIUM_CHICKEN}
                                                  : std::array<int, 3>{ITEM_BREAD, ITEM_CHEESE, ITEM_PREMIUM_CHICKEN};
     return std::ranges::any_of(food, [status](int item) { return status->LostItem(item) >= 0; });
@@ -544,6 +630,7 @@ void LoadModel(TownPet &pet, int index) {
     pet.index = index;
     pet.lift = 0.0f;
     pet.journey = 0.0f;
+    pet.chara.ambient_offset[0] = pet.chara.ambient_offset[1] = pet.chara.ambient_offset[2] = 0.0f; // the familiar's glow
     if (index < 0) {
         return;
     }
@@ -588,10 +675,10 @@ void Refresh(TownPet &pet, int index) {
     }
 }
 
-// The companion who lives in this town, if any.
-int Resident() {
+// The companion who lives in this town (nth 0), or a second or third one living here too (nth 1, 2), if any.
+int Resident(int nth) {
     for (int i = 0; i < 8; i++) {
-        if (HomeTown(i) == MapNo) {
+        if (HomeTown(i) == MapNo && nth-- == 0) {
             return i;
         }
     }
@@ -613,7 +700,11 @@ void Reset(TownPet &pet) {
 void TownLoad() {
     s_home.block = 68;
     s_party.block = 69;
+    s_spirit.block = 70; // free in town too: the dungeon's 70 and 71 are its own
+    s_third.block = 71;
     Reset(s_home);
+    Reset(s_spirit);
+    Reset(s_third);
     Reset(s_party);
     s_menu = -1;
     s_talk = nullptr;
@@ -622,16 +713,20 @@ void TownLoad() {
 
     // The resident is loaded even before it has joined: its Atla can arrive after the town loads, and it
     // appears at home as its arrival scene ends.
-    LoadModel(s_home, Resident());
+    LoadModel(s_home, Resident(0));
+    LoadModel(s_spirit, Resident(1));
+    LoadModel(s_third, Resident(2));
     LoadModel(s_party, ActiveIndex());
 }
 
 void TownStep() {
-    Refresh(s_home, Resident());
+    Refresh(s_home, Resident(0));
+    Refresh(s_spirit, Resident(1));
+    Refresh(s_third, Resident(2));
     Refresh(s_party, ActiveIndex());
 
     const bool walking = GameMode == ED_MODE_WALK && !ReunionShowing();
-    for (TownPet *pet : {&s_home, &s_party}) {
+    for (TownPet *pet : {&s_home, &s_spirit, &s_third, &s_party}) {
         if (!Shown(*pet)) {
             pet->snap = true;
             continue;
@@ -648,12 +743,26 @@ void TownStep() {
 }
 
 void TownDraw() {
-    for (TownPet *pet : {&s_home, &s_party}) {
+    for (TownPet *pet : {&s_home, &s_spirit, &s_third, &s_party}) {
         if (!Shown(*pet) || pet->snap) {
             continue;
         }
         TexManager.ReloadTexture(Vif1Packet, pet->block);
+        if (!pet->look.glows) {
+            pet->chara.Draw();
+            continue;
+        }
+        // A spirit floats a little above the ground, bobbing, and shines with a light of its own that swells and
+        // fades as it breathes (its own ambient, added to the scene's).
+        pet->bob += 0.05f;
+        const float ground = pet->chara.pos[1];
+        const float shine = 0.42f + 0.1f * std::sin(pet->bob * 0.5f);
+        pet->chara.pos[1] = ground + 2.5f + 0.7f * std::sin(pet->bob);
+        pet->chara.ambient_offset[0] = shine;
+        pet->chara.ambient_offset[1] = shine;
+        pet->chara.ambient_offset[2] = shine * 1.15f;
         pet->chara.Draw();
+        pet->chara.pos[1] = ground;
     }
 }
 
@@ -701,28 +810,56 @@ void TownInput(bool can_act) {
                 companions::Pet(index); // a bond point once a day; petting again is still welcome
                 SetMotion(pet, pet.look.rest);
                 ShowMessage(Says(pet, "petted", "%1 rolls over, tail thumping the ground.", "%1 closes its eyes and leans into your hand.",
-                                 "%1 flattens its long ears and leans into your hand."));
+                                 "%1 flattens its long ears and leans into your hand.",
+                                 "%1 purrs and butts its head against your hand.",
+                                 "%1 flattens its big ears and nuzzles your hand.",
+                                 "%1 beeps happily and spins in a little circle.",
+                                 "%1 purrs, and its stripes glow a little brighter.",
+                                 "%1 curls its tail round your arm and puffs a warm little cloud of smoke."));
             } else if (choice == 1) {
                 if (FedToday(index)) {
                     ShowMessage(Says(pet, "not_hungry", "%1 has eaten today and isn't hungry.", "%1 has eaten today and only blinks at you.",
-                                     "%1 has eaten today and only twitches its nose at you."));
+                                     "%1 has eaten today and only twitches its nose at you.",
+                                     "%1 has eaten today and only flicks its tail at you.",
+                                     "%1 has eaten today and only twitches its ears at you.",
+                                     "%1 is fully charged today and only blinks at you.",
+                                     "%1 has eaten today and only blinks its golden eyes at you.",
+                                     "%1 has eaten today and only blinks its violet eyes at you."));
                 } else if (TakeFood(index)) {
                     Feed(index);
                     SetMotion(pet, pet.look.rest);
                     ShowMessage(Says(pet, "fed", "%1 gobbles it up and licks the bowl clean.", "%1 snaps it up and fluffs out its feathers.",
-                                     "%1 nibbles it down to the last crumb, whiskers twitching."));
+                                     "%1 nibbles it down to the last crumb, whiskers twitching.",
+                                     "%1 wolfs it down and washes its whiskers.",
+                                     "%1 snaps it up and licks its whiskers.",
+                                     "%1 takes the powder in a puff and its eye glows bright.",
+                                     "%1 laps it up, and stars shimmer along its tails.",
+                                     "%1 crunches it up, and embers glow along its belly."));
                 } else {
                     ShowMessage(Says(pet, "no_food", "Nothing %1 would eat. Bread, Cheese or Premium Chicken would do.",
                                      "Nothing %1 would eat. A Battan, a Minon or Premium Chicken would do.",
-                                     "Nothing %1 would eat. A Carrot, a Potato Cake or Bread would do."));
+                                     "Nothing %1 would eat. A Carrot, a Potato Cake or Bread would do.",
+                                     "Nothing %1 would eat. A Petite Fish, Cheese or Premium Chicken would do.",
+                                     "Nothing %1 would eat. Scorpion Jerky, a Battan or Premium Chicken would do.",
+                                     "Nothing %1 can use. It runs on Repair Powder.",
+                                     "Nothing %1 would take. Holy Water, a Fish Candy or Cheese would do.",
+                                     "Nothing %1 would eat. A Fire Gem, Bomb Nuts or Premium Chicken would do."));
                 }
             } else if (choice == 2) {
                 const bool sending_home = &pet == &s_party;
                 SetWithParty(index, !sending_home);
-                ShowMessage(sending_home ? Says(pet, "went_home", "%1 trots off toward home.", "%1 flies off toward its tree.",
-                                                "%1 bounds off toward its burrow.")
+                ShowMessage(sending_home ? Says(pet, "went_home", "%1 trots off toward home.", "%1 flies off toward the Wise Owl shop.",
+                                                "%1 bounds off toward its burrow.", "%1 strolls off toward the fish store.",
+                                                "%1 slips off toward its den by the oasis.",
+                                                "%1 clanks off toward the Lookout.",
+                                                "%1 drifts off toward Dran's Windmill.",
+                                                "%1 glides off toward the shadows behind your house.")
                                          : Says(pet, "came_along", "%1 bounds to your side, ready to go.", "%1 hops onto your shoulder, ready to go.",
-                                                "%1 hops to your side, ready to go."));
+                                                "%1 hops to your side, ready to go.", "%1 trots to your side, tail held high.",
+                                                "%1 pads to your side, ears held high.",
+                                                "%1 rolls to your side, eye blinking.",
+                                                "%1 floats to your side, both tails curling.",
+                                                "%1 coils round its orb and floats to your side."));
             } else {
                 s_release = 10;
             }
@@ -743,7 +880,7 @@ void TownInput(bool can_act) {
 
     s_hint = nullptr;
     if (can_act && !ReunionShowing()) {
-        for (TownPet *pet : {&s_party, &s_home}) {
+        for (TownPet *pet : {&s_party, &s_home, &s_spirit, &s_third}) {
             if (Shown(*pet) && !pet->snap && InTalkReach(*pet)) {
                 s_hint = pet;
                 break;

@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 DATA, OUT = sys.argv[1], sys.argv[2]
 AS_CAT = '--cat' in sys.argv
+SMOOTH = int(os.environ.get('COT_SMOOTH', '1'))  # rounding passes (each splits every triangle in four)
 BANDANA = '--bandana' in sys.argv  # the Inseparable look: a festival bandana for the collar
 NAME = 'c04dogb' if BANDANA else 'c04dog'
 SRC = os.path.join(DATA, 'gedit/e01/chara/c04cat.gltf')
@@ -184,6 +185,13 @@ if not AS_CAT:
             moved = hinge + R @ off
             P[v] = P[v] * (1 - a) + moved * a
             N[v] = (R @ N[v]) * a + N[v] * (1 - a)
+        # pressed nearly flat (a cat's ear is a cup; a hound's is a hanging flap), towards its own middle plane
+        idx = np.nonzero(ear)[0]
+        mid = P[idx].mean(0)
+        _, _, vt = np.linalg.svd(P[idx] - mid)
+        thin = vt[2]
+        depth = (P[idx] - mid) @ thin
+        P[idx] -= np.outer(depth * 0.7 * w[idx], thin)
 
     # Tail: half as long, twice as bushy, curling up over the back. Weighted afresh along its new length.
     tail_bones = [f'o{k}' for k in range(1, 8)]
@@ -435,8 +443,29 @@ if BANDANA:
     im = im.filter(ImageFilter.GaussianBlur(1.2))
     big.paste(im, (x0, y0))
     pngs[4] = np.asarray(big.resize((Wd, H), Image.LANCZOS)).astype(np.float64) / 255
+# Painted shading (fur_shade.py): creases, a deeper underside and paws, as the game's own characters have;
+# then the mesh rounded (smooth_mesh.py; the shading lies in texture space, which rounding leaves as it is).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fur_shade  # noqa: E402
+import smooth_mesh  # noqa: E402
+if not AS_CAT:
+    fur_shade.bake(P, N, TRI, MAT, UV, mat_names, image_of, pngs)
+    P, N, UV, JT, WT, TRI, MAT = smooth_mesh.subdivide(P, N, UV, JT, WT, TRI, MAT, levels=SMOOTH)
 for i, im in enumerate(pngs):
     Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8), 'RGBA').save(os.path.join(OUT, f'{NAME}_{i}.png'))
+
+# A dog's frame on Xiao's skeleton (rig_shape.py): a shorter back and loins, longer legs, the body lifted and
+# levelled so all four paws stand on the ground; Xiao's animations come along in the .mod.gltf.
+import rig_shape  # noqa: E402
+RIG = None
+if not AS_CAT:
+    RIG = rig_shape.Rig(game, acc, lengths={'sebone2': 0.78, 'mata_hidari': 0.8, 'mata_migi': 0.8,
+                                            'leg_hidari': 1.0, 'leg_migi': 1.0, 'foot_hidari': 0.98, 'foot_migi': 0.98,
+                                            'farm_hidari': 1.14, 'farm_migi': 1.14, 'te_hidari': 1.1, 'te_migi': 1.1},
+                         # head and neck carried up, the tail raised, hind legs straighter (degrees; COT_TURNS to try others)
+                         turns={k: float(v) for k, v in (kv.split('=') for kv in os.environ.get(
+                             'COT_TURNS', 'kao=4,sebone2=-16,o1=65,upleg_hidari=-12,upleg_migi=-12,leg_hidari=12,leg_migi=12').split(',') if kv)})
+    print('rig: pitch %.1f lift %.2f' % RIG.fit(P, JT, WT, names))
 
 
 # ---- writing ------------------------------------------------------------------------------------------------
@@ -456,7 +485,10 @@ def write(path, skinned):
         accs.append(a)
         return len(accs) - 1
 
-    attrs = {'POSITION': add(P.astype(np.float32), 5126, 'VEC3', 34962, True),
+    # the preview stands as the idle's first frame (with the dog's frame, or Xiao's: COT_RIG=0)
+    shaped = os.environ.get('COT_RIG', '1') == '1' and RIG is not None
+    shown = P if skinned else RIG.posed(P, JT, WT, shaped) if RIG else P
+    attrs = {'POSITION': add(shown.astype(np.float32), 5126, 'VEC3', 34962, True),
              'NORMAL': add(N.astype(np.float32), 5126, 'VEC3', 34962),
              'TEXCOORD_0': add(UV.astype(np.float32), 5126, 'VEC2', 34962)}
     if skinned:
@@ -469,8 +501,17 @@ def write(path, skinned):
     # The bell rides the lifted head: moved by the lift in its own node's space (or placed in the world, unskinned).
     W = WORLD[BELL]
     small = BP * (1.0 if AS_CAT else 0.6)  # a small bell for a dog, hanging from the same point
+    BNx = BN
+    if not AS_CAT:  # pressed flat, front to back: a round brass tag on the collar, not a cat's bell
+        zc = small[:, 2].mean()
+        small = small.copy()
+        small[:, 2] = zc + (small[:, 2] - zc) * 0.22
+        BNx = BN * np.array([1, 1, 1 / 0.22])
+        BNx = BNx / np.maximum(np.linalg.norm(BNx, axis=1, keepdims=True), 1e-9)
+    if RIG is not None and not skinned:  # the bell where the posed head carries it
+        W = RIG.node_world('suzu__m2', shaped)
     bell_points = small + np.linalg.inv(W[:3, :3]) @ HEAD_LIFT if skinned else (small @ W[:3, :3].T + W[:3, 3] + HEAD_LIFT)
-    bell_normals = BN if skinned else BN @ W[:3, :3].T
+    bell_normals = BNx if skinned else BNx @ W[:3, :3].T
     battrs = {'POSITION': add(bell_points.astype(np.float32), 5126, 'VEC3', 34962, True),
               'NORMAL': add(bell_normals.astype(np.float32), 5126, 'VEC3', 34962),
               'TEXCOORD_0': add(BUV.astype(np.float32), 5126, 'VEC2', 34962)}
@@ -481,16 +522,17 @@ def write(path, skinned):
         bv = game['bufferViews'][a['bufferView']]
         start = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
         ibm = add(np.frombuffer(blob[start: start + 64 * a['count']], np.float32).reshape(-1, 16), 5126, 'MAT4')
-        nodes = []
-        for n in game['nodes']:
-            node = {k: v for k, v in n.items() if k in ('name', 'children', 'matrix', 'translation', 'rotation', 'scale')}
+        nodes, animations = RIG.gltf(add) if RIG else ([{k: v for k, v in n.items() if k in ('name', 'children', 'matrix', 'translation', 'rotation', 'scale')}
+                                                         for n in game['nodes']], [])
+        for node, n in zip(nodes, game['nodes']):
             if n.get('name') == 'skin':
                 node.update(mesh=0, skin=0)
             if n.get('name') == 'suzu__m2':
                 node.update(mesh=1)
-            nodes.append(node)
         doc = {'scenes': [dict(game['scenes'][0])], 'nodes': nodes,
                'skins': [{'joints': skin['joints'], 'inverseBindMatrices': ibm}]}
+        if animations:
+            doc['animations'] = animations
     else:
         for k, m in enumerate(used):
             materials[k]['pbrMetallicRoughness']['baseColorTexture'] = {'index': image_of[mat_names[m]]}

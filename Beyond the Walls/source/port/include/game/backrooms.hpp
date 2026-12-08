@@ -64,8 +64,8 @@ struct MONSTOR_MODEL;
 class CCharacter;
 
 /**
- * On a Backrooms level, the entities that live there in place of the temple's monsters (Facelings, Smilers and
- * Hounds by depth, the Stilt alone on the last level); elsewhere nullptr.
+ * On a Backrooms level, the entities that live there in place of the temple's monsters (Facelings, Wretches,
+ * Smilers, Deathmoths, Hounds, Clumps and Partygoers by depth, the Stilt alone on the last level); elsewhere nullptr.
  */
 const BT_ENEMY_FLOOR *BackroomsEnemyFloor();
 
@@ -73,6 +73,12 @@ const BT_ENEMY_FLOOR *BackroomsEnemyFloor();
  * How many monsters a floor lays out: count, or fewer on a Backrooms level (one, the Stilt, on the last).
  */
 int BackroomsMonsterCount(int count);
+
+/**
+ * When a monster dies at pos (its feet): on the last Backrooms level (the Stilt's), a large treasure box with the
+ * prize, the Noclipper (item 277, tools/make_sword.py), unless the party has one already.
+ */
+void BackroomsMonsterDied(const float *pos);
 
 /**
  * A monster's .chr path: on a Backrooms level, an entity's remodelled copy (tools/make_entities.py) where there is

@@ -29,6 +29,8 @@
 #include "dungeonmap.hpp"
 #include "extra_dungeons.hpp"
 #include "frame.hpp"
+#include "itemdata.hpp"
+#include "menu_save.hpp"
 #include "monstorunit.hpp"
 #include "platform/png_image.hpp"
 #include "savedata.hpp"
@@ -304,6 +306,64 @@ bool BackroomsSkipFire() {
         std::println("beyond the walls: level {} seed {}: {} rooms, {} cells", UserStatus->cur_floor + 1,
                      NowDngMap->map_seed, NowDngMap->room_num, cells);
     }
+    // BTW_NEAR=1 (testing) brings a level's entities into an arc on the party's far side from the camera, turned to
+    // face it, once the party has stood still on the floor for a second (it pauses atop the entry stairs, then walks
+    // down), so they are seen from the front.
+    static const bool pull_near = std::getenv("BTW_NEAR") != nullptr;
+    static int        near_seed = -1;
+    static int        near_still = 0;  // frames the party has stood still
+    static int        near_after = -1; // frames since the pull, -1 before it
+    static float      near_last[3] = {};
+    if (pull_near && NowDngMap != nullptr && NowMonstorUnit != nullptr) {
+        if (NowDngMap->map_seed != near_seed) {
+            near_seed = NowDngMap->map_seed;
+            near_still = 0;
+            near_after = -1;
+        }
+        sceVu0FVECTOR at;
+        CharaMain.GetPosition(at);
+        float moved = 0.0f;
+        for (int j = 0; j < 3; j++) {
+            moved += std::abs(at[j] - near_last[j]);
+            near_last[j] = at[j];
+        }
+        near_still = moved < 0.05f && at[1] <= 4.5f ? near_still + 1 : 0; // make_rooms.py's LEVEL_TOP
+        if (near_after < 0 && near_still == 60) {
+            near_after = 0;
+        }
+        int live = 0;
+        for (const MONSTOR &monster : NowMonstorUnit->monster) {
+            live += monster.state != -1;
+        }
+        for (int i = 0, k = 0; i < 16 && (near_after == 0 || near_after == 300); i++) {
+            if (NowMonstorUnit->monster[i].state == -1) {
+                continue;
+            }
+            if (near_after == 0) {
+                // the eye sits at angle a round what it follows, at sin a, cos a (camerafollow.cpp); it swings round
+                // to face down the room only once the party lands, hence waiting for that
+                const float   eye = NowCamera__3 != nullptr ? NowCamera__3->GetAngle() : 0.0f;
+                const float   spread = std::min(0.5f, 2.4f / static_cast<float>(live));
+                const float   a = eye + std::numbers::pi_v<float> +
+                                spread * (static_cast<float>(k++) - static_cast<float>(live - 1) / 2.0f);
+                sceVu0FVECTOR to;
+                NowMonstorUnit->chara[i][0].GetPosition(to); // keeps its height (a Deathmoth flies 14 up)
+                to[0] = at[0] + 18.0f * std::sin(a);
+                to[2] = at[2] + 18.0f * std::cos(a);
+                NowMonstorUnit->chara[i][0].SetPosition(to);
+                // facing the party (a model faces +z at no turn), so one that waits to be seen shows its face too
+                NowMonstorUnit->chara[i][0].SetRotation(0.0f, std::atan2(at[0] - to[0], at[2] - to[2]), 0.0f);
+            }
+            sceVu0FVECTOR where;
+            NowMonstorUnit->chara[i][0].GetPosition(where);
+            std::println("beyond the walls: near frame {}: monster {} (state {}, kind {}) at {:.0f} {:.0f} {:.0f}, party at "
+                         "{:.0f} {:.0f} {:.0f}, camera angle {:.2f} distance {:.0f}",
+                         near_after, i, NowMonstorUnit->monster[i].state, NowMonstorUnit->monster[i].base_model, where[0],
+                         where[1], where[2], at[0], at[1], at[2], NowCamera__3 != nullptr ? NowCamera__3->GetAngle() : 0.0f,
+                         NowCamera__3 != nullptr ? NowCamera__3->GetDistance() : 0.0f);
+        }
+        near_after += near_after >= 0;
+    }
     // The rooms' ceiling is 60 up (tools/make_rooms.py) and the eye sits about 13 over the feet plus this height
     // (35 as the camera settles): raising the view past 38 would put the eye through the ceiling.
     constexpr float kMaxCameraHeight = 38.0f;
@@ -366,14 +426,25 @@ struct Entity {
     s16              name_no;
     int              life_times;
     float            size;
+    int              first, last; // the levels (cur_floor) it lives on
 };
+constexpr int    kLastLevel = 17; // cur_floor of the level the Backrooms end on (and repeat)
 constexpr Entity kEntities[] = {
-    {44, "e50a", 170, 1, 1.0f},  // Faceling: the Mummy
-    {36, "e42a", 171, 12, 1.0f}, // Smiler: the Ghost (15 life of its own)
-    {4, "e07a", 172, 2, 1.0f},   // Hound: the Werewolf
-    {47, "e55a", 173, 5, 1.7f},  // the Stilt: Living Armor, alone on the last level
+    {44, "e50a", 170, 1, 1.0f, 0, 10},             // Faceling: the Mummy
+    {3, "e06a", 174, 6, 1.0f, 1, 13},              // Wretch: the Dasher (23 life of its own)
+    {36, "e42a", 171, 12, 1.0f, 2, 16},            // Smiler: the Ghost (15)
+    {6, "e09a", 175, 4, 1.0f, 3, 16},              // Deathmoth: the Hornet (60)
+    {4, "e07a", 172, 2, 1.0f, 5, 16},              // Hound: the Werewolf
+    {49, "e57a", 176, 1, 1.0f, 8, 16},             // Clump: the Moon Bug
+    {46, "e52a", 177, 1, 1.0f, 11, 16},            // Partygoer: the Curse Dancer
+    {47, "e55a", 173, 5, 1.7f, kLastLevel, 1000},  // the Stilt: Living Armor, alone on the last level
 };
-constexpr int kLastLevel = 17; // cur_floor of the level the Backrooms end on (and repeat)
+
+// The level whose entities load: BTW_LEVEL=N (testing) gives every level level N's.
+int EntityLevel() {
+    static const char *test = std::getenv("BTW_LEVEL");
+    return test != nullptr ? std::atoi(test) - 1 : UserStatus->cur_floor;
+}
 
 } // namespace
 
@@ -381,20 +452,18 @@ const BT_ENEMY_FLOOR *BackroomsEnemyFloor() {
     if (!InBackrooms()) {
         return nullptr;
     }
-    // Facelings from the start, Smilers from level 3, Hounds from 6, no Facelings past 11; the Stilt alone at the end
-    const int        level = UserStatus->cur_floor;
-    std::vector<int> kinds = level >= kLastLevel ? std::vector{3}
-                             : level < 2         ? std::vector{0}
-                             : level < 5         ? std::vector{0, 1}
-                             : level < 11        ? std::vector{0, 1, 2}
-                                                 : std::vector{1, 2};
+    // each entity on its own run of levels (kEntities); the Stilt alone at the end
+    const int             level = std::min(EntityLevel(), kLastLevel);
     static BT_ENEMY_FLOOR floor;
     floor = {};
     std::size_t i = 0;
-    for (const int kind : kinds) {
-        floor.monster[i++] = {1, kEntities[kind].monster_no, 0};
+    static const char *only = std::getenv("BTW_ONLY"); // testing: just this entity (its file, e.g. e09a)
+    for (const Entity &entity : kEntities) {
+        if (only != nullptr ? entity.file == only : entity.first <= level && level <= entity.last) {
+            floor.monster[i++] = {1, entity.monster_no, 0};
+        }
     }
-    floor.monster[i] = {1, -1, 0};
+    floor.monster[i] = {1, -1, 0}; // at most 6 kinds on a level, of the 9 a floor holds
     return &floor;
 }
 
@@ -402,8 +471,17 @@ int BackroomsMonsterCount(int count) {
     if (!InBackrooms()) {
         return count;
     }
-    const int level = UserStatus->cur_floor;
+    const int level = EntityLevel();
     return level >= kLastLevel ? 1 : std::min(count, 5 + level / 3);
+}
+
+void BackroomsMonsterDied(const float *pos) {
+    if (!InBackrooms() || EntityLevel() < kLastLevel || PlayerAllItemCheck(ITEM_WEAPON_WEAPON_NO_277) != 0) {
+        return;
+    }
+    float at[4] = {pos[0], BackroomsFloorHeight(pos[1]), pos[2], 1.0f};
+    const int event = NowDngMap->SetTreasureBox(at, ITEM_WEAPON_WEAPON_NO_277, TREASURE_BOX_LARGE, 0);
+    std::println("beyond the walls: the Noclipper's chest at {:.0f} {:.0f} {:.0f} (event {})", at[0], at[1], at[2], event);
 }
 
 std::string BackroomsMonsterFile(std::string path) {
@@ -482,8 +560,9 @@ using Json = nlohmann::json;
 // The temple's other textures (doors, steps, odd bits left unremodelled) turn yellow.
 // The odd objects (tools/make_rooms.py) name the mini-map's picture, which the Backrooms never draws in 3D (and,
 // mini-map off, not at all): it draws their atlas, textures/backrooms/props.png, instead.
-// The entities (tools/make_entities.py, only loaded here) draw their monster's textures' names in white, under
-// their vertex colours, with the monster's own material and blending (its fade).
+// The entities (tools/make_entities.py, only loaded here) draw their monster's textures' names as their own
+// painted picture, textures/backrooms/btw_<file>.png (white if it is missing), with the monster's own material,
+// opaque.
 enum class Role { kWall, kCarpet, kCeiling, kBase, kProps, kEntity, kTint };
 
 constexpr std::string_view kPictures[] = {"textures/backrooms/wallpaper.png", "textures/backrooms/carpet.png",
@@ -507,9 +586,10 @@ Role RoleOf(std::string_view name) {
         return Role::kProps;
     }
     // the entities' parts (tools/make_entities.py) name their monster's textures: vertex colours over white
-    if (name == "e50a01" || name == "e42a01" || name == "e07a01" || name == "e07a02" || name == "e55a01" ||
-        name == "e55a02") {
-        return Role::kEntity;
+    for (const game::Entity &entity : game::kEntities) {
+        if (name.starts_with(entity.file)) {
+            return Role::kEntity;
+        }
     }
     return Role::kTint;
 }
@@ -652,7 +732,16 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
     std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
     const Role role = RoleOf(name);
     std::string_view path;
-    if (role != Role::kTint) {
+    std::string      painted;
+    if (role == Role::kEntity) {
+        for (const game::Entity &entity : game::kEntities) {
+            if (name.starts_with(entity.file)) {
+                painted = std::format("textures/backrooms/btw_{}.png", entity.file);
+                break;
+            }
+        }
+        path = painted;
+    } else if (role != Role::kTint) {
         path = kPictures[static_cast<int>(role)];
     } else if (const auto source = g_sources.find(name); source != g_sources.end()) {
         path = source->second;
@@ -662,7 +751,11 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
     auto made = g_made.find(name);
     if (made == g_made.end()) {
         const auto original = gfx::GetTextureInfo(binding.texture);
-        made = g_made.emplace(name, original ? Make(role, path, *original) : gfx::kNullTexture).first;
+        gfx::TextureHandle texture = original ? Make(role, path, *original) : gfx::kNullTexture;
+        if (texture == gfx::kNullTexture && original && role == Role::kEntity) {
+            texture = Make(role, kPictures[static_cast<int>(role)], *original); // no painted picture: plain white
+        }
+        made = g_made.emplace(name, texture).first;
         if (log) {
             std::println("beyond the walls: {} drawn from {} ({})", name, path, made->second != gfx::kNullTexture ? "ok" : "failed");
         }
@@ -670,8 +763,8 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
     if (made->second != gfx::kNullTexture) {
         binding.texture = made->second;
         binding.palette = gfx::kNullTexture;
-        // the rooms' UVs run on in world units; the objects' stay in their atlas cells
-        const gfx::Wrap wrap = role == Role::kProps ? gfx::Wrap::Clamp : gfx::Wrap::Repeat;
+        // the rooms' UVs run on in world units; the objects' and entities' stay in their atlas cells
+        const gfx::Wrap wrap = role == Role::kProps || role == Role::kEntity ? gfx::Wrap::Clamp : gfx::Wrap::Repeat;
         if (role != Role::kTint) {
             binding.wrap_u = wrap;
             binding.wrap_v = wrap;
@@ -696,7 +789,9 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
     }
     // Solid surfaces don't blend: whatever alpha reaches them (the temple pictures', the dungeon's distance fade),
     // a wall never shows what's behind it. The temple's leftovers keep the game's blending (cut-outs).
-    state.blend = role == Role::kTint || role == Role::kEntity;
+    // shortcut: the entities don't blend either (over white they came out half see-through), so a beaten one
+    // vanishes instead of fading; give white.png the game's alpha convention if the fade is wanted.
+    state.blend = role == Role::kTint;
 }
 
 } // namespace dc::render

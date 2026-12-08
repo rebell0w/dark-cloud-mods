@@ -136,6 +136,7 @@ struct Look {
     int         run;
     bool        flies; // follows at shoulder height on its wings, landing when the player stands still
     bool        hops;  // bounds along in hops (the hare)
+    bool        glows; // a spirit: a light of its own (it shines in the dark), floating a little above the ground
 };
 
 /**
@@ -180,6 +181,76 @@ float HareWaitAway();
  * Toan has reached the wild hare: it bounds off home to Brownboo, and the dungeon says so.
  */
 void HareFound();
+
+/**
+ * Fishing with the Harbor Cat along (ebattle.cpp): the chance in percent that a fish getting away takes the
+ * bait, lowered (two thirds of it, half once Loyal); percent as it is without the cat.
+ */
+int CatBaitLoss(int percent);
+
+/**
+ * A catch's fishing points with the Harbor Cat along: 15% more (30% once Loyal), at least one.
+ */
+int CatFishPoints(int points);
+
+/**
+ * A weapon's WHP after wear with the Lunar Bot along (hitvalue.cpp): a warning as it falls to a quarter of its
+ * most; and once a dungeon visit, a hit that would break it leaves it at 1 WHP instead (5 once Loyal).
+ */
+float BotWear(float old_whp, float new_whp, float max_whp);
+
+/**
+ * Whether the Lost Familiar wards off an ailment (an AILMENT_ flag) a monster's hit would give, on a regular
+ * dungeon floor: a 20% chance, 30% once Loyal. Shows the dungeon notice when it does.
+ */
+bool FamiliarWards(int ailment);
+
+/**
+ * Where the Abyssal Dragon's egg is in its story: 0 still waiting in the Demon Shaft, 1 carried by Toan, 2 hatched.
+ */
+int EggStage();
+
+/**
+ * Whether the dragon egg waits on this dungeon floor (map_no, floor from zero): the Demon Shaft from B50 down, once
+ * Companions is unlocked and until Toan finds it.
+ */
+bool EggWaitsHere(int map_no, int floor);
+
+/**
+ * Whether the carried egg hatches on this floor: the Demon Shaft from B75 down.
+ */
+bool EggHatchesHere(int map_no, int floor);
+
+/**
+ * Toan has found the egg: he takes it along, and the dungeon says so.
+ */
+void EggFound();
+
+/**
+ * The egg has hatched: the Abyssal Dragon joins and comes along at once, and the dungeon says so.
+ */
+void EggHatched();
+
+/**
+ * How the dragon egg is drawn (the egg-crawler's shell, c04egg.chr).
+ */
+Look EggLook();
+
+/**
+ * The Abyssal Dragon's breath on this dungeon (map_no): its fireball's damage, more once Loyal; 0 when it does not
+ * breathe (not along, or a boss's floor).
+ */
+int DragonBreath(int map_no);
+
+/**
+ * Frames between two of the dragon's breaths: 12 seconds, 8 once Loyal.
+ */
+int DragonBreathWait();
+
+/**
+ * How far from the dragon a monster may be for it to breathe at: 90, 110 once Loyal.
+ */
+float DragonReach();
 
 /**
  * Draws the dungeon's companion notice (the hare found), if one is showing; once per dungeon frame.

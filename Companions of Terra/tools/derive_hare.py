@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 DATA, OUT = sys.argv[1], sys.argv[2]
 AS_CAT = '--cat' in sys.argv
+SMOOTH = int(os.environ.get('COT_SMOOTH', '1'))  # rounding passes (each splits every triangle in four)
 BANDANA = False
 NAME = 'c04hare'
 SRC = os.path.join(DATA, 'gedit/e01/chara/c04cat.gltf')
@@ -164,9 +165,11 @@ for t, m in zip(TRI, MAT):
 face = np.array([mat_names[m] == 'c04cat01' if m >= 0 else False for m in mat_of_point])
 
 if not AS_CAT:
-    # The collar goes: a wild hare wears none (its triangles are dropped; the bell shrinks to nothing below).
-    keep = np.array([mat_names[m] != 'c04cat05' for m in MAT])
-    TRI, MAT = TRI[keep], MAT[keep]
+    # No collar on a wild hare: the band stays (without it the seam between head and body shows) but is drawn
+    # in close to the neck and painted as fur below, a soft ruff; the bell shrinks to nothing below.
+    ruff = np.unique(TRI[np.array([mat_names[m] == 'c04cat05' for m in MAT])].reshape(-1))
+    ruff_mid = P0[ruff].mean(0)
+    P[ruff] = ruff_mid + (P0[ruff] - ruff_mid) * np.array([0.8, 0.9, 0.8])
 
     # A blunt little muzzle, the painted nose a touch forward.
     d = np.hypot((UV[:, 0] - 0.5) * 1.1, UV[:, 1] - 0.3)
@@ -222,7 +225,7 @@ if not AS_CAT:
         heel = P0[foot][np.argmin(P0[foot, 2])]
         P[foot, 2] = heel[2] + (P0[foot, 2] - heel[2]) * 1.7
     # Strong haunches: the hind thighs fuller, the forelegs slimmer.
-    for bones, k in ((('upleg',), 1.3), (('leg',), 1.12), (('arm', 'farm'), 0.88)):
+    for bones, k in ((('upleg',), 1.5), (('leg',), 1.25), (('arm', 'farm'), 0.88)):
         leg_bones = [f'{b}_{s}' for b in bones for s in ('hidari', 'migi')]
         for i in np.nonzero(np.isin(dominant, leg_bones))[0]:
             same = (np.abs(P0[:, 1] - P0[i, 1]) < 0.15) & (dominant == dominant[i])
@@ -448,8 +451,33 @@ if BANDANA:
     im = im.filter(ImageFilter.GaussianBlur(1.2))
     big.paste(im, (x0, y0))
     pngs[4] = np.asarray(big.resize((Wd, H), Image.LANCZOS)).astype(np.float64) / 255
+# The ruff (the old collar's sheet): the coat's own colour, with a little of its fur's brushwork.
+if not AS_CAT:
+    coat = pngs[image_of['c04cat02']]
+    fur = np.median(coat[coat[..., 3] > 0.5][:, :3], 0)
+    sheet = pngs[image_of['c04cat05']]
+    sheet[..., :3] = np.clip(fur * (1 + detail(sheet[..., :3], 1.5)[..., None] * 0.6), 0, 1)
+    sheet[..., 3] = 1.0
+# Painted shading (fur_shade.py): creases, a deeper underside and paws, as the game's own characters have;
+# then the mesh rounded (smooth_mesh.py; the shading lies in texture space, which rounding leaves as it is).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fur_shade  # noqa: E402
+import smooth_mesh  # noqa: E402
+if not AS_CAT:
+    fur_shade.bake(P, N, TRI, MAT, UV, mat_names, image_of, pngs)
+    P, N, UV, JT, WT, TRI, MAT = smooth_mesh.subdivide(P, N, UV, JT, WT, TRI, MAT, levels=SMOOTH)
 for i, im in enumerate(pngs):
     Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8), 'RGBA').save(os.path.join(OUT, f'{NAME}_{i}.png'))
+
+# A hare's frame (rig_shape.py): bone lengths and a carriage of its own on Xiao's skeleton, the body
+# lifted and levelled so all four paws stand on the ground; Xiao's animations come along in the .mod.gltf.
+import rig_shape  # noqa: E402
+RIG = None
+if not AS_CAT:
+    RIG = rig_shape.Rig(game, acc, lengths={'sebone2': 0.8, 'mata_hidari': 0.85, 'mata_migi': 0.85, 'arm_hidari': 0.95, 'arm_migi': 0.95, 'farm_hidari': 0.94, 'farm_migi': 0.94, 'te_hidari': 0.94, 'te_migi': 0.94, 'leg_hidari': 1.0, 'leg_migi': 1.0, 'foot_hidari': 0.95, 'foot_migi': 0.95, 'toe_hidari': 1.35, 'toe_migi': 1.35},
+                         turns={k: float(v) for k, v in (kv.split('=') for kv in os.environ.get(
+                             'COT_TURNS', 'kao=-30,sebone2=-4').split(',') if kv)})
+    print('rig: pitch %.1f lift %.2f' % RIG.fit(P, JT, WT, names))
 
 
 # ---- writing ------------------------------------------------------------------------------------------------
@@ -469,7 +497,10 @@ def write(path, skinned):
         accs.append(a)
         return len(accs) - 1
 
-    attrs = {'POSITION': add(P.astype(np.float32), 5126, 'VEC3', 34962, True),
+    # the preview stands as the idle's first frame (with the new frame, or Xiao's: COT_RIG=0)
+    shaped = os.environ.get('COT_RIG', '1') == '1' and RIG is not None
+    shown = P if skinned else RIG.posed(P, JT, WT, shaped) if RIG else P
+    attrs = {'POSITION': add(shown.astype(np.float32), 5126, 'VEC3', 34962, True),
              'NORMAL': add(N.astype(np.float32), 5126, 'VEC3', 34962),
              'TEXCOORD_0': add(UV.astype(np.float32), 5126, 'VEC2', 34962)}
     if skinned:
@@ -482,6 +513,8 @@ def write(path, skinned):
     # The bell rides the lifted head: moved by the lift in its own node's space (or placed in the world, unskinned).
     W = WORLD[BELL]
     small = BP * (1.0 if AS_CAT else 0.0)  # no bell on a wild hare: shrunk to a point
+    if RIG is not None and not skinned:  # the bell where the posed head carries it
+        W = RIG.node_world('suzu__m2', shaped)
     bell_points = small + np.linalg.inv(W[:3, :3]) @ HEAD_LIFT if skinned else (small @ W[:3, :3].T + W[:3, 3] + HEAD_LIFT)
     bell_normals = BN if skinned else BN @ W[:3, :3].T
     battrs = {'POSITION': add(bell_points.astype(np.float32), 5126, 'VEC3', 34962, True),
@@ -494,16 +527,17 @@ def write(path, skinned):
         bv = game['bufferViews'][a['bufferView']]
         start = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
         ibm = add(np.frombuffer(blob[start: start + 64 * a['count']], np.float32).reshape(-1, 16), 5126, 'MAT4')
-        nodes = []
-        for n in game['nodes']:
-            node = {k: v for k, v in n.items() if k in ('name', 'children', 'matrix', 'translation', 'rotation', 'scale')}
+        nodes, animations = RIG.gltf(add) if RIG else ([{k: v for k, v in n.items() if k in ('name', 'children', 'matrix', 'translation', 'rotation', 'scale')}
+                                                         for n in game['nodes']], [])
+        for node, n in zip(nodes, game['nodes']):
             if n.get('name') == 'skin':
                 node.update(mesh=0, skin=0)
             if n.get('name') == 'suzu__m2':
                 node.update(mesh=1)
-            nodes.append(node)
         doc = {'scenes': [dict(game['scenes'][0])], 'nodes': nodes,
                'skins': [{'joints': skin['joints'], 'inverseBindMatrices': ibm}]}
+        if animations:
+            doc['animations'] = animations
     else:
         for k, m in enumerate(used):
             materials[k]['pbrMetallicRoughness']['baseColorTexture'] = {'index': image_of[mat_names[m]]}

@@ -1,0 +1,353 @@
+diff -ruN a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+--- a/port/src/app/gameloop.cpp	2026-12-08 07:51:42.640514700 -0600
++++ b/port/src/app/gameloop.cpp	2026-12-08 07:54:39.137138100 -0600
+@@ -23,6 +23,7 @@
+ #include "data/data_read.hpp"
+ #include "dataread.hpp"
+ #include "dataset.hpp"
++#include "dev_console.hpp"
+ #include "dngstatusdata.hpp"
+ #include "dun/gameloop.hpp"
+ #include "ebattle.hpp"
+@@ -789,6 +790,12 @@
+     return true;
+ }
+ 
++void GameApplyStory(int chapter) {
++    const int story = SaveData->GetGameIntFlag(0);
++    ApplyStory(chapter);
++    SaveData->SetGameIntFlag(0, std::max(story, SaveData->GetGameIntFlag(0))); // never back
++}
++
+ bool GameSetJump(const char *spec) {
+     std::string_view text = spec;
+     // room:gedit/<e01..e05 | s01..>/in/<room>/<file without .scn>: that town (or sub map), then straight into the room
+@@ -1137,6 +1144,7 @@
+             PolyCount = 0;
+             old_main_mode = mode;
+ 
++            DevConsoleStep(mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON); // Dev Tools mod
+             result = ModeLoop(skip_title);
+             GameApplyLoopResult(old_main_mode, result);
+             if (result == 0 && LocalizeLanguagePending() && !MenuOptionOpen() &&
+@@ -1184,6 +1192,25 @@
+                 break;
+             }
+ 
++            // Dev Tools mod: the console's warp leaves the map mid-frame, as the developer menu does.
++            if (const int warp = DevConsoleTakeWarp(); warp >= 0 && result == 0) {
++                if (mode == GAME_MODE_EDIT) {
++                    EditSave(); // what EditExit keeps of the town
++                }
++                while (ReadBGSync() != 0) {
++                    ClockSyncV();
++                }
++                SndExit();
++                MGScisioringForce(0);
++                GamePad.KeyLock(0);
++                MGSetBGColor(0.0f, 0.0f, 0.0f, 128.0f);
++                if (warp >= DUNGEON_MAP_BASE) {
++                    selectMapNo = warp - DUNGEON_MAP_BASE;
++                }
++                MapJump(warp, -1);
++                break;
++            }
++
+             GiveOnArrival();
+             InputSetLookOnLeftStick((mode == GAME_MODE_DUNGEON && gameTask == GAME_TASK_EYE_CAMERA) ||
+                                     (mode == GAME_MODE_EDIT && viewMode != 0 && EdInteriorFlag == 0));
+@@ -1191,6 +1218,7 @@
+             GamePad.VibrationEnable(ConfigWords()[kConfigVibrationOff] == 0);
+             GamePad.Step();
+             HotReloadStep();
++            DevConsoleDraw(); // Dev Tools mod
+             MGEndFrame();
+             ++g_frames;
+             PresenceTick();
+diff -ruN a/port/src/app/gameloop.hpp b/port/src/app/gameloop.hpp
+--- a/port/src/app/gameloop.hpp	2026-12-08 07:51:42.642218100 -0600
++++ b/port/src/app/gameloop.hpp	2026-12-08 07:54:39.137138100 -0600
+@@ -113,6 +113,12 @@
+ bool GameSetStory(const char *spec);
+ 
+ /**
++ * Dev Tools mod, the console's story command: gives the game being played what the chapters before
++ * chapter (1-6) give, as --story does for a new game; the story counter is not lowered.
++ */
++void GameApplyStory(int chapter);
++
++/**
+  * Whether the autosave may be written, with game.autosave on; off for headless and --jump runs. A
+  * town that starts without an event writes it, and so does each dungeon floor as it starts.
+  */
+diff -ruN a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
+--- a/port/src/game/gamepad.cpp	2026-12-08 07:51:42.642218100 -0600
++++ b/port/src/game/gamepad.cpp	2026-12-08 07:54:39.137138100 -0600
+@@ -7,6 +7,7 @@
+ #include <memory>
+ #include <print>
+ 
++#include "dev_console.hpp"
+ #include "input/dualsense.hpp"
+ #include "mainselect.hpp"
+ #include "platform/input.hpp"
+@@ -132,6 +133,12 @@
+         status->left_y = data[7];
+         mode = data[1] >> 4;
+     }
++    if (port == 0 && DevConsoleHoldsPad()) { // Dev Tools mod: typing in the console moves nothing
++        status->button = 0;
++        status->right_x = status->right_y = status->left_x = status->left_y = 0x80;
++    } else if (port == 0) {
++        status->button &= ~DevConsolePadMask(); // Dev Tools mod: noclip / fly's up and down keys
++    }
+     return mode;
+ }
+ 
+diff -ruN a/tools/kazarov/include/platform/input.hpp b/tools/kazarov/include/platform/input.hpp
+--- a/tools/kazarov/include/platform/input.hpp	2026-12-08 07:51:42.642218100 -0600
++++ b/tools/kazarov/include/platform/input.hpp	2026-12-08 07:54:39.138653600 -0600
+@@ -193,6 +193,9 @@
+ // longer press pad 0's bound buttons or turn its stick. Capture works as ever.
+ void InputSetMenuMouse(bool on);
+ 
++// Whether the mouse is a menu's pointer now (InputSetMenuMouse).
++bool InputMenuMouseOn();
++
+ void InputSetMenuNavigation(bool on);
+ 
+ // Whether movement keys may also navigate D-pad-only screens (on by default).
+diff -ruN a/tools/kazarov/src/cpp/platform/input.cpp b/tools/kazarov/src/cpp/platform/input.cpp
+--- a/tools/kazarov/src/cpp/platform/input.cpp	2026-12-08 07:51:42.643736400 -0600
++++ b/tools/kazarov/src/cpp/platform/input.cpp	2026-12-08 07:54:39.138653600 -0600
+@@ -1214,6 +1214,8 @@
+     Compose(0);
+ }
+ 
++bool InputMenuMouseOn() { return g_menu_mouse; }
++
+ void InputSetMenuMouse(bool on) {
+     if (on != g_menu_mouse) {
+         g_mouse_look_total = {0, 0, g_mouse_look_total.epoch + 1};
+diff -ruN a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -36,6 +36,7 @@
+ #include "dataread.hpp"
+ #include "dataset.hpp"
+ #include "debugfont.hpp"
++#include "dev_console.hpp"
+ #include "dialog/npc.hpp"
+ #include "dispctrl.hpp"
+ #include "dngstatusdata.hpp"
+@@ -1561,6 +1562,10 @@
+ 
+             break;
+         case ED_MODE_WALK:
++            if (DevConsoleFrozen()) {
++                break; // Dev Tools mod: the console's freeze holds the town still
++            }
++
+             if (loop_counter > 0) {
+                 TownMouseBegin(&MainCamera, pEditGround, MapNo, GameMode);
+                 if (EdCheckViewMode() == 0) {
+@@ -1836,6 +1841,10 @@
+     TownZoomEnd();
+     TownMouseApply(NowCamera, pEditGround, MapNo, GameMode);
+ 
++    // Dev Tools mod: the console's free / orbit camera draws the frame; the game's is put back after it.
++    CCamera *const game_camera = NowCamera;
++    NowCamera = DevConsoleCamera(NowCamera, GameMode == ED_MODE_WALK);
++
+     sceVu0FMATRIX view;
+     sceVu0FVECTOR eye;
+ 
+@@ -1891,6 +1900,7 @@
+             break;
+     }
+ 
++    NowCamera = game_camera; // Dev Tools mod
+     CheckKeyLock();
+ 
+     sceVu0FVECTOR focus_pos;
+diff -ruN a/port/src/game/edit_in.cpp b/port/src/game/edit_in.cpp
+--- a/port/src/game/edit_in.cpp
++++ b/port/src/game/edit_in.cpp
+@@ -25,6 +25,7 @@
+ #include "dataalloc.hpp"
+ #include "dataread.hpp"
+ #include "dataset.hpp"
++#include "dev_console.hpp"
+ #include "dispctrl.hpp"
+ #include "ebattle.hpp"
+ #include "edit.hpp"
+@@ -571,6 +572,10 @@
+         case EdInMode::PAUSE:
+             break;
+         default:
++            if (DevConsoleFrozen()) {
++                break; // Dev Tools mod: the console's freeze holds the room still
++            }
++
+             for (int i = 0; i < obj_anime_num; i++) {
+                 OBJ_ANIME_SEQ *anime = &EdInInfo->obj_anime[i];
+                 const int      completion_flag = anime->completion_flag;
+@@ -597,6 +602,10 @@
+                 break;
+             }
+ 
++            if (DevConsoleFrozen()) {
++                break; // Dev Tools mod
++            }
++
+             if (EdIn_loop_counter > 0) {
+                 MoveCharacter();
+             }
+@@ -805,9 +814,10 @@
+     sceVu0FVECTOR dir;
+     const int     part_count = std::clamp(parts_num, 0, static_cast<int>(InteriorParts.size()));
+     auto          parts = std::make_unique<CMapParts *[]>(static_cast<std::size_t>(part_count));
+-    EdIn_NowCamera->GetCameraMatrix(view);
+-    EdIn_NowCamera->GetPos(eye);
+-    EdIn_NowCamera->GetDir(dir);
++    CCamera *const shown = DevConsoleCamera(EdIn_NowCamera, GameMode == EdInMode::WALK); // Dev Tools mod
++    shown->GetCameraMatrix(view);
++    shown->GetPos(eye);
++    shown->GetDir(dir);
+     MGSetViewMatrix(view, eye);
+ 
+     for (int i = 0; i < part_count; i++) {
+diff -ruN a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -32,6 +32,7 @@
+ #include "collisiondata.hpp"
+ #include "dataalloc.hpp"
+ #include "dataread.hpp"
++#include "dev_console.hpp"
+ #include "dataset.hpp"
+ #include "debugfont.hpp"
+ #include "dispctrl.hpp"
+@@ -2126,7 +2127,10 @@
+ int GameLoop() {
+     switch (BtGameModeFlag) {
+         case BT_GAME_MODE_PLAY:
+-            DunMoveChara();
++            if (!DevConsoleFrozen()) { // Dev Tools mod: the console's freeze holds the dungeon still
++                DunMoveChara();
++            }
++
+             break;
+         case BT_GAME_MODE_BATTLE_MENU:
+             if (BattleMenuCursor() == 0) {
+@@ -2139,9 +2143,14 @@
+     }
+ 
+     switch (BtGameModeFlag) {
+-        case BT_GAME_MODE_PLAY:
++        case BT_GAME_MODE_PLAY: {
++            // Dev Tools mod: the console's free / orbit camera draws the frame; the game's is put back after it.
++            CCameraFollow *const game_camera = NowCamera__3;
++            NowCamera__3 = static_cast<CCameraFollow *>(DevConsoleCamera(game_camera, BtEventMode == 0));
+             DunMainDraw();
++            NowCamera__3 = game_camera;
+             break;
++        }
+         case BT_GAME_MODE_BATTLE_MENU:
+             BattleMenuDraw();
+             break;
+diff -ruN a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -2479,7 +2479,9 @@
+                     dof_level = 1;
+                 }
+ 
+-                EdDrawDOF(dof_level);
++                if (!DevConsoleDepthOfField()) { // Dev Tools mod: the console camera's own, instead
++                    EdDrawDOF(dof_level);
++                }
+                 draw_trace.Finish(GameDrawPhase::DofRecord, dof_start);
+                 draw_trace.Finish(GameDrawPhase::FarDof, far_dof_start);
+             }
+diff -ruN a/port/src/game/edit_in.cpp b/port/src/game/edit_in.cpp
+--- a/port/src/game/edit_in.cpp
++++ b/port/src/game/edit_in.cpp
+@@ -1011,6 +1011,7 @@
+         detail = 3;
+     }
+ 
++    DevConsoleDepthOfField(); // Dev Tools mod: the console camera's, over the room before the characters
+     EdDrawCharacter(EdIn_Chara, detail, 10, EdVillager, marks, 1, event);
+     TexManager.ReloadTexture(GetVif1Packet(), 0x18);
+     sceVu0FVECTOR wind = {0.0f, 0.0f, 0.0f, 0.0f};
+diff -ruN a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -2545,7 +2545,7 @@
+         }
+     }
+ 
+-    if (BtEventMode != 0) {
++    if (!DevConsoleDepthOfField() && BtEventMode != 0) { // Dev Tools mod: the console camera's own, instead
+         sceVu0FVECTOR focus = {200.0f, 500.0f, 0.0f, 0.0f};
+ 
+         DepthOfField(focus, 3, 0x40, 0);
+diff -ruN a/port/src/game/ebattle.cpp b/port/src/game/ebattle.cpp
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -26,6 +26,7 @@
+ #include "fish.hpp"
+ #include "fishing.hpp"
+ #include "gamepad.hpp"
++#include "dev_console.hpp"
+ #include "gameutil.hpp"
+ #include "input/mouse_look.hpp"
+ #include "mainselect.hpp"
+@@ -2451,6 +2452,8 @@
+         chara_fishing = ED_FISHING_INIT;
+     }
+ 
++    DevConsoleFlyMotion(chara); // Dev Tools mod: fly's hover stand in place of the walk / run
+     chara->Step();
++    DevConsoleFlyPose(chara);   // Dev Tools mod: and its floating pose, before the cloth steps
+ 
+     if (viewMode == 0) {
+diff -ruN a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -2805,6 +2805,8 @@
+             CharaMain.motion_type.state.look_at = false;
+         }
+ 
++        DevConsoleFlyMotion(&CharaMain); // Dev Tools mod: fly's hover stand in place of the walk / run
+         CharaMain.Step();
++        DevConsoleFlyPose(&CharaMain);   // Dev Tools mod: and its floating pose, before the cloth steps
+ 
+         if (chara == CHARA_XIAO) {
+diff -ruN a/port/src/game/gameutil.cpp b/port/src/game/gameutil.cpp
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -28,5 +28,6 @@
+ #include "collisionmdt.hpp"
+ #include "dataalloc.hpp"
++#include "dev_console.hpp"
+ #include "frame.hpp"
+ #include "framevu1.hpp"
+ #include "mathutil.hpp"
+@@ -559,6 +560,7 @@
+             list = MotionProc(frame, state, list);
+         }
+         ModAnimationApply(frame, motion, state); // a mod's animation in place of the game's (mod_animation.hpp)
++        DevConsolePoseMotion(frame); // Dev Tools mod: fly's floating pose, before the skin bends
+ 
+         if (state->look_at != 0) {
+             if (state->look_target != nullptr) {
+@@ -584,6 +586,7 @@
+         list2 = MotionProc(frame, state, list2);
+     }
+     ModAnimationApply(frame, motion, state);
++    DevConsolePoseMotion(frame); // Dev Tools mod: fly's floating pose, before the skin bends
+ 
+     if (state->look_at != 0) {
+         if (state->look_target != nullptr) {

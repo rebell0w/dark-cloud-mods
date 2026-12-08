@@ -29,6 +29,10 @@ assert fnv(f'{CHARA}/c04cat.chr/c04cat.img') == '46933437010df2fb'  # the textur
 
 shutil.copyfile(src(CHARA, 'c04cat.chr'), os.path.join(OUT, CHARA, f'{NAME}.chr'))
 shutil.copyfile(src(CHARA, 'c04cat.game.json'), os.path.join(OUT, CHARA, f'{NAME}.game.json'))
+# the copy's motion named as the copy's, so the .mod.gltf's animations (rig_shape.py) play for it
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rig_shape  # noqa: E402
+rig_shape.point_sidecar(os.path.join(OUT, CHARA, f'{NAME}.game.json'), f'{CHARA}/{NAME}.chr/c04cat.mot')
 shutil.copyfile(src(CHARA, 'c04cat.gltf.bin'), os.path.join(OUT, CHARA, f'{NAME}.gltf.bin'))
 bundle = json.load(open(src(CHARA, 'c04cat.gltf'), encoding='utf-8'))
 bundle['buffers'][0]['uri'] = f'{NAME}.gltf.bin'

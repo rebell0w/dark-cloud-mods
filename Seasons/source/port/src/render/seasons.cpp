@@ -322,6 +322,32 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
     }
 }
 
+// Winter: snow lies on whatever faces the sky in Norune, Matataki and Queens: roofs, ledges, fences, treetops. The
+// shader whitens a surface by how much it faces up (mesh.vert and draw_body.glsl, patched by
+// patches/with/Modern Grass & Relief/winter_snow.patch, which builds on that mod's per-pixel normal). The draw's
+// specular carries "up" in the object's own space and the snow's depth: mesh.vert never reads specular otherwise
+// (prog0 draws have their own constants). The towns' ground (e0Nb) keeps the dusting of its season texture, Muska
+// Lacka (e04) gets none, and figures (Toan, villagers) are never named e0N.
+void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::MeshConstants &constants) {
+    constexpr std::uint32_t kMeshSnow = 1u << 24; // mesh.vert kSnow
+    if (texture_name.size() < 4 || texture_name[0] != 'e' || texture_name[1] != '0' || texture_name[2] < '1' ||
+        texture_name[2] > '3' || texture_name[3] == 'b' || SeasonNow() != kWinter) {
+        return;
+    }
+    // model is column-major (model[column][row]): the world height of an object-space normal n is
+    // model[0][1]*n.x + model[1][1]*n.y + model[2][1]*n.z, so that row is the sky's direction in object space.
+    const float up[3] = {model[0][1], model[1][1], model[2][1]};
+    const float length = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (length < 1e-6f) {
+        return;
+    }
+    for (int axis = 0; axis < 3; axis++) {
+        constants.specular[axis] = up[axis] / length;
+    }
+    constants.specular[3] = 1.0f;
+    constants.flags |= kMeshSnow;
+}
+
 } // namespace dc::render
 
 namespace dc::game {
@@ -378,7 +404,7 @@ void SeasonDayLine(CTexture *sheet, int alpha) {
     const CRect_i_  sheet_day(0xDD, 0x62, 0x22, 0x20); // the banner's own "Day" (English sheets only)
     const int       day_width = english ? sheet_day.width : words.width[4];
     const int       digits = day >= 10 ? 2 : 1;
-    const int       width = words.width[season] + dot.width + day_width + 0xC + digits * 0x18;
+    const int       width = words.width[season] + 12 + dot.width + day_width + 0xC + digits * 0x18;
     auto            px = [&](int v) { return static_cast<int>(static_cast<float>(v) * kScale + 0.5f); };
     int             x = 0x140 - px(width) / 2;
     const auto      a = static_cast<std::uint8_t>(std::clamp(alpha, 0, 0x80));
@@ -406,7 +432,9 @@ void SeasonDayLine(CTexture *sheet, int alpha) {
     };
 
     word(season);
+    x += px(6); // the dot sits between words here, not after a digit's own margin
     sprite(dot, 0);
+    x += px(6);
     if (english) {
         sprite(sheet_day, 0);
     } else {
