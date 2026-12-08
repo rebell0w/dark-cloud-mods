@@ -24,6 +24,21 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 | [Shader Packs (Iris-style)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Shader-Packs-Iris-style.zip) | 0.7 | Runs OptiFine/Iris shader packs: lighting, sun shadows, water reflections, sky. |
 | [Shops (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Shops-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change what shops sell. |
 
+## HD and Remastered Textures (big downloads)
+
+These are too big for one file, so each comes in parts (about 1.9 GB each):
+**HD Textures** (~10 GB, every texture redrawn at 4x) and **Remastered Textures** (~4 GB,
+towns and dungeons redrawn with modern detail; needs HD Textures).
+
+1. Open the **[textures download page](https://github.com/rebell0w/dark-cloud-mods/releases/tag/textures)**.
+2. Download **Install-Textures.bat** and every part of the pack you want
+   (e.g. all `HD-Textures-part…` files) into the same folder.
+3. Double-click **Install-Textures.bat**. It checks that no part is missing, finds your
+   Dark Cloud folder (or asks you for it) and unpacks everything into `mods`.
+4. In the Mod Manager turn on **HD Textures** (and **Remastered Textures** below it), then **Build & Play**.
+
+No installer? Each part is a normal zip: right-click → Extract All into your `mods` folder, one by one.
+
 ## Install
 
 1. Download a mod zip (or all of them).
