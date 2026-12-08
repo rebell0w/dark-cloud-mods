@@ -302,7 +302,7 @@
  
  // What a reading left with its camera: the AddAngle delta it makes, the stick's share of that
  // delta, and the pad read it belongs to.
-@@ -270,10 +270,152 @@
+@@ -270,10 +270,157 @@
      int     mask = request.fishing ? 1 : 0xFFFF;
      CBoxVu0 box = CameraBox(*camera);
      int     count = MouseCameraPolys(*ground, box, mask, g_town_polys);
@@ -337,9 +337,9 @@
 +    CameraArm(camera, MouseCameraPolys(*ground, box, 0xFFFF, g_town_polys));
 +}
 +
-+void HouseCameraArm(CCameraFollow *camera, CMapParts *parts, int count) {
++bool HouseCameraArm(CCameraFollow *camera, CMapParts *parts, int count) {
 +    if (!camera->follow_on || CCamera::StopCamera) {
-+        return;
++        return true;
 +    }
 +    CBoxVu0 house;
 +    for (int k = 0; k < 4; ++k) {
@@ -349,11 +349,11 @@
 +    int walls = MouseCameraPolys(parts, count, house, g_town_polys);
 +    CameraArm(camera, walls);
 +    if (walls <= 0) {
-+        return;
++        return true;
 +    }
-+    // A line out through a doorway meets no wall, so the eye also comes in until it is indoors: looking
-+    // round level from there, nearly every way meets the inside of a wall. Outside, the ways away from the
-+    // house meet nothing and the ways back meet the backs of its walls.
++    // A line out through a doorway meets no wall, so the eye must also be indoors: looking round level at
++    // Toan's chest height (the walls are only as tall as he needs), most ways meet the inside of a wall.
++    // Outside, the ways away from the house meet nothing and the ways back meet the backs of its walls.
 +    static std::vector<CCPoly> sides;
 +    sides.clear();
 +    for (int i = 0; i < walls; ++i) {
@@ -361,35 +361,40 @@
 +            sides.push_back(g_town_polys[i]);
 +        }
 +    }
-+    auto indoors = [&](float *eye) {
++    float chest = camera->ref[1];
++    auto  indoors = [&](const float *eye) {
 +        constexpr int kWays = 8;
 +        int           inside = 0;
 +        for (int way = 0; way < kWays; ++way) {
 +            float angle = 2.0f * std::numbers::pi_v<float> * way / kWays;
 +            float dir[3] = {std::sin(angle), 0.0f, std::cos(angle)};
-+            float to[4] = {eye[0] + dir[0] * 2000.0f, eye[1], eye[2] + dir[2] * 2000.0f, 1.0f};
++            float from[4] = {eye[0], chest, eye[2], 1.0f};
++            float to[4] = {eye[0] + dir[0] * 2000.0f, chest, eye[2] + dir[2] * 2000.0f, 1.0f};
 +            float hit[4] = {};
-+            int   i = CheckHit(sides.data(), static_cast<int>(sides.size()), eye, to, hit, 1, 0);
++            int   i = CheckHit(sides.data(), static_cast<int>(sides.size()), from, to, hit, 1, 0);
 +            if (i >= 0 && sides[i].normal[0] * dir[0] + sides[i].normal[2] * dir[2] < 0.0f) {
 +                ++inside;
 +            }
 +        }
-+        return inside >= kWays - 2;
++        return inside >= kWays / 2;
 +    };
 +    float arm[3] = {camera->pos[0] - camera->ref[0], camera->pos[1] - camera->ref[1], camera->pos[2] - camera->ref[2]};
 +    float length = std::hypot(arm[0], arm[1], arm[2]);
-+    if (sides.empty() || !(length > 12.0f)) {
-+        return;
++    if (sides.empty() || !(length > 12.0f) || indoors(camera->pos)) {
++        return true;
 +    }
-+    constexpr int kSteps = 16;
-+    for (int step = 0; step <= kSteps; ++step) {
++    // Bring the eye in along its line until it is indoors. In a doorway all of that line can be outside:
++    // then the caller shows the room's own camera, and Step eases back once the way behind Toan is clear.
++    constexpr int kSteps = 8;
++    for (int step = 1; step <= kSteps; ++step) {
 +        float keep = 1.0f - (1.0f - 12.0f / length) * step / kSteps;
-+        float eye[4] = {camera->ref[0] + arm[0] * keep, camera->ref[1] + arm[1] * keep, camera->ref[2] + arm[2] * keep, 1.0f};
++        float eye[3] = {camera->ref[0] + arm[0] * keep, camera->ref[1] + arm[1] * keep, camera->ref[2] + arm[2] * keep};
 +        if (indoors(eye)) {
 +            std::copy_n(eye, 3, camera->pos);
-+            return;
++            return true;
 +        }
 +    }
++    return false;
 +}
 +
 +// Pulls the eye in front of the first of the count polys in g_town_polys between it and the point it looks at.
@@ -479,8 +484,8 @@
 +/** Modern Camera: the projection scale for the FOV picked in Options, or game_scale when it is "Game". */
 +float CameraProjection(bool first_person, float game_scale);
 +
-+/** Modern Camera: TownCameraArm for a house, against its parts' walls. */
-+void HouseCameraArm(game::CCameraFollow *camera, game::CMapParts *parts, int count);
++/** Modern Camera: TownCameraArm for a house, against its parts' walls; false when the eye cannot be indoors. */
++bool HouseCameraArm(game::CCameraFollow *camera, game::CMapParts *parts, int count);
 +
  } // namespace dc::input
 --- a/port/src/options/rows.cpp
@@ -604,12 +609,15 @@
      }
  
      EdIn_Chara->GetPosition(position);
-@@ -800,6 +808,9 @@
+@@ -800,6 +808,12 @@
      }
  
      EdIn_NowCamera->Step(1);
 +    if (GameMode == EdInMode::WALK && EdIn_NowCamera == &EdIn_MainCamera && fix_camera == 0) {
-+        HouseCameraArm(&EdIn_MainCamera, InteriorParts.data(), std::clamp(parts_num, 0, static_cast<int>(InteriorParts.size()))); // Modern Camera
++        // Modern Camera: the follow camera, or in a doorway (no room behind Toan) the room's own shot.
++        if (!HouseCameraArm(&EdIn_MainCamera, InteriorParts.data(), std::clamp(parts_num, 0, static_cast<int>(InteriorParts.size()))) && camera_num > 0) {
++            SetCameraPos(static_cast<CFrame *>(InteriorParts[0].frame[0]), &EdIn_MainCamera, EdIn_Chara);
++        }
 +    }
      sceVu0FVECTOR eye;
      sceVu0FVECTOR dir;

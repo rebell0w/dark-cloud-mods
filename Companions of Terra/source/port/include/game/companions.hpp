@@ -57,6 +57,18 @@ bool MenuUnlocked();
 void ReunionStep(bool can_start);
 
 /**
+ * The town event program an arrival scene wants played now (the cutscene in the town's event.stb, from the mod's
+ * event.stb.dcs), once; 0 when none. The town loop starts it as it starts its own story events.
+ */
+int TakeSceneEvent();
+
+/**
+ * Told every town frame whether an event script has the screen, so an arrival scene knows when its cutscene is
+ * over (then its closing pages show) or never began (then its pages show without one).
+ */
+void SceneEventState(bool event_running);
+
+/**
  * Whether an arrival scene has the screen, so the town takes no input.
  */
 bool ReunionShowing();
