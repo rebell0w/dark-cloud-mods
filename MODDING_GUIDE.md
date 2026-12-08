@@ -160,8 +160,19 @@ decided by the ground's texture name. A mod changes it with one file, `data\gras
 
 With the **Fishing Overhaul** code mod on, hooked fish fight (a tension bar, runs to steer against, a line that can
 snap), which fish swim at a spot depends on the time of day (and the weather and season with the **Weather** and
-**Seasons** mods on), each spot has a rare legend, and Triangle at a fishing spot opens the Fish Guide. All of it is
-data. A mod changes it with one file, `data\fishing.json`; everything left out stays as it is:
+**Seasons** mods on), each spot has a rare legend, and Triangle at a fishing spot opens the Fish Guide (pages: Fish,
+Tackle, Prizes). Rods bought with fishing points take harder fights, lures change which fish come, and goals (kinds
+caught, legends, catches, one fish, the whole guide) give items, lures, rods or points. All of it is data. A mod
+changes it with one file, `data\fishing.json`; everything left out stays as it is.
+
+**The easy way: the Fishing Editor** (Creation Kit → **Fishing...**, or `pyw ModManager\fishkit.py`). It shows the
+fishing data in pages (Fish; Spots, with each fish's chance at each hour; Tackle; Prizes and Ranks), checks it, and
+saves the whole file into the mod you pick (**New Mod...** makes one that loads after Fishing Overhaul). Its starting
+point is `Fishing Overhaul\defaults\fishing.json`, the mod's built-in data. With the game started from the Mod
+Manager, a save reaches the running game: the guide, tackle and prizes at once, the fish in the water at your next
+visit to the spot. `py ModManager\fishkit.py --check FILE` checks a file by hand.
+
+By hand:
 
 ```json
 {
@@ -197,10 +208,23 @@ data. A mod changes it with one file, `data\fishing.json`; everything left out s
   snow, sand) and `season` (spring, summer, autumn, winter) multiply it (left out: 1; 0: never then). Without the
   Weather or Seasons mod, weather and season don't count.
 - The guide writes its hints (where, bait, when) from this data, so a new fish documents itself.
+- **Rods** (`"rods": [{"name", "price", "line", "reel"}]`, up to 8): bought on the guide's Tackle page with fishing
+  points; the first is everyone's and free. `line` is how much strain the line takes and `reel` how fast it reels in
+  (1 = the first rod's; 0.5-3). **Lures** (`"lures": [{"name", "legend", "size", "points", "fish": {"5": 4}}]`, up
+  to 16): only won as prizes; one on at a time. `legend` multiplies every legend's odds, `size` (0-1) draws bigger
+  fish, `points` multiplies fishing points, `fish` multiplies those fish's odds.
+- **Prizes** (`"prizes": [{"goal", "count", "fish", "item", "lure", "rod", "points"}]`, up to 32): `goal` is `kinds`
+  (that many kinds caught), `legends`, `catches` (fish landed), `fish` (that fish, `count` times) or `all` (the whole
+  guide). Each is given once (the save keeps which): `item` is a game item number (it waits while the bag is full),
+  `lure` and `rod` are places in those lists (from 0), `points` adds fishing points. **Ranks**
+  (`"ranks": [{"name", "kinds"}]`, fewest first) are the title the guide shows for kinds caught. A list you give
+  replaces the whole default list.
 - `"fights": false` brings back the game's own automatic landing.
-- To check: `KZ_FISHING_LOG=1` logs each fish picked for a spot and why, and how each fight starts and ends; `KZ_FISHING_CHECK=1` plays every fish's
-  fight 200 times with a careful and a greedy test angler and prints how often each lands, snaps or escapes. The
-  guide's record is saved in the save slot; turning the mod off leaves the save as it was.
+- To check: `KZ_FISHING_LOG=1` logs each fish picked for a spot and why, how each fight starts and ends, and each
+  prize given; `KZ_FISHING_CHECK=1` plays every fish's fight 200 times with a careful and a greedy test angler and
+  prints how often each lands, snaps or escapes (legends with every rod); `KZ_FISHING_AUTOPILOT=careful` fights in
+  the game as that careful angler; `KZ_FISHING_EXPORT=FILE` writes the whole data the game uses. The guide's record
+  and the tackle are kept in the save slot; turning the mod off leaves the save as it was.
 
 ### 3D models – furniture, characters, anything
 

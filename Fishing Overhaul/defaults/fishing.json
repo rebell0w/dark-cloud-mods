@@ -1,0 +1,1376 @@
+{
+  "fights": true,
+  "fish": {
+    "0": {
+      "bait": {
+        "Bomb Nuts": 0.2,
+        "Evy": 1.0,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.3,
+      "legend": false,
+      "looks_like": 0,
+      "name": "Bobo",
+      "points": [
+        20,
+        50
+      ],
+      "size": [
+        10.0,
+        20.0
+      ]
+    },
+    "1": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 0.5,
+        "Minon": 0.5,
+        "Petite Fish": 1.0,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.2,
+      "legend": false,
+      "looks_like": 1,
+      "name": "Gobbler",
+      "points": [
+        10,
+        30
+      ],
+      "size": [
+        8.0,
+        16.0
+      ]
+    },
+    "10": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 0.5,
+        "Minon": 1.0,
+        "Petite Fish": 0.5,
+        "Potato Cake": 0.5,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.4,
+      "legend": false,
+      "looks_like": 10,
+      "name": "Tarton",
+      "points": [
+        40,
+        80
+      ],
+      "size": [
+        8.0,
+        16.0
+      ]
+    },
+    "11": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Evy": 1.0,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 0.5,
+        "Minon": 0.5,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.2,
+      "legend": false,
+      "looks_like": 11,
+      "name": "Piccoly",
+      "points": [
+        20,
+        40
+      ],
+      "size": [
+        6.0,
+        12.0
+      ]
+    },
+    "12": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Evy": 1.0,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 0.5,
+        "Minon": 0.5,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.15,
+      "legend": false,
+      "looks_like": 12,
+      "name": "Bon",
+      "points": [
+        10,
+        30
+      ],
+      "size": [
+        6.0,
+        12.0
+      ]
+    },
+    "13": {
+      "bait": {
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Petite Fish": 1.0,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.4,
+      "legend": false,
+      "looks_like": 13,
+      "name": "Hamahama",
+      "points": [
+        35,
+        70
+      ],
+      "size": [
+        10.0,
+        20.0
+      ]
+    },
+    "14": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Minon": 0.5,
+        "Potato Cake": 1.0,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.25,
+      "legend": false,
+      "looks_like": 14,
+      "name": "Negie",
+      "points": [
+        15,
+        40
+      ],
+      "size": [
+        8.0,
+        16.0
+      ]
+    },
+    "15": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Minon": 1.0,
+        "Potato Cake": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.3,
+      "legend": false,
+      "looks_like": 15,
+      "name": "Den",
+      "points": [
+        20,
+        40
+      ],
+      "size": [
+        8.0,
+        20.0
+      ]
+    },
+    "16": {
+      "bait": {
+        "Battan": 1.0,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Minon": 0.5,
+        "Petite Fish": 1.0,
+        "Potato Cake": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.3,
+      "legend": false,
+      "looks_like": 16,
+      "name": "Heela",
+      "points": [
+        20,
+        40
+      ],
+      "size": [
+        8.0,
+        14.0
+      ]
+    },
+    "17": {
+      "bait": {
+        "Potato Cake": 0.5
+      },
+      "fight": 0.85,
+      "legend": false,
+      "looks_like": 17,
+      "name": "Baron Garayan",
+      "points": [
+        600,
+        1000
+      ],
+      "size": [
+        10.0,
+        30.0
+      ]
+    },
+    "18": {
+      "bait": {
+        "Petite Fish": 1.0
+      },
+      "fight": 1.25,
+      "legend": true,
+      "looks_like": 1,
+      "name": "Norune Lord",
+      "points": [
+        600,
+        900
+      ],
+      "size": [
+        34.0,
+        48.0
+      ]
+    },
+    "19": {
+      "bait": {
+        "Carrot": 1.0
+      },
+      "fight": 1.25,
+      "legend": true,
+      "looks_like": 4,
+      "name": "Mossback",
+      "points": [
+        700,
+        1000
+      ],
+      "size": [
+        30.0,
+        42.0
+      ]
+    },
+    "2": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 0.5,
+        "Minon": 0.5,
+        "Potato Cake": 1.0,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.15,
+      "legend": false,
+      "looks_like": 2,
+      "name": "Nonky",
+      "points": [
+        8,
+        25
+      ],
+      "size": [
+        8.0,
+        19.0
+      ]
+    },
+    "20": {
+      "bait": {
+        "Throbbing Cherry": 1.0
+      },
+      "fight": 1.25,
+      "legend": true,
+      "looks_like": 2,
+      "name": "Twilight Nonky",
+      "points": [
+        800,
+        1100
+      ],
+      "size": [
+        36.0,
+        52.0
+      ]
+    },
+    "21": {
+      "bait": {
+        "Minon": 1.0
+      },
+      "fight": 1.25,
+      "legend": true,
+      "looks_like": 3,
+      "name": "Old Salt",
+      "points": [
+        900,
+        1300
+      ],
+      "size": [
+        50.0,
+        70.0
+      ]
+    },
+    "22": {
+      "bait": {
+        "Bomb Nuts": 1.0
+      },
+      "fight": 1.25,
+      "legend": true,
+      "looks_like": 16,
+      "name": "Sand Sovereign",
+      "points": [
+        1000,
+        1500
+      ],
+      "size": [
+        30.0,
+        44.0
+      ]
+    },
+    "3": {
+      "bait": {
+        "Bomb Nuts": 0.2,
+        "Evy": 0.5,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Petite Fish": 1.0,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.45,
+      "legend": false,
+      "looks_like": 3,
+      "name": "Kaji",
+      "points": [
+        30,
+        60
+      ],
+      "size": [
+        12.0,
+        24.0
+      ]
+    },
+    "4": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 0.5,
+        "Minon": 0.5,
+        "Petite Fish": 1.0,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.3,
+      "legend": false,
+      "looks_like": 4,
+      "name": "Baku Baku",
+      "points": [
+        10,
+        40
+      ],
+      "size": [
+        8.0,
+        16.0
+      ]
+    },
+    "5": {
+      "bait": {
+        "Poisonous Apple": 1.0
+      },
+      "fight": 0.6,
+      "legend": false,
+      "looks_like": 5,
+      "name": "Mardan Garayan",
+      "points": [
+        200,
+        400
+      ],
+      "size": [
+        10.0,
+        16.0
+      ]
+    },
+    "6": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 1.0,
+        "Minon": 0.5,
+        "Potato Cake": 0.5,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.15,
+      "legend": false,
+      "looks_like": 6,
+      "name": "Gummy",
+      "points": [
+        15,
+        40
+      ],
+      "size": [
+        6.0,
+        12.0
+      ]
+    },
+    "7": {
+      "bait": {
+        "Battan": 0.5,
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.2,
+        "Mellow Banana": 0.2,
+        "Mimi": 0.5,
+        "Minon": 0.5,
+        "Potato Cake": 0.5,
+        "Prickly": 1.0,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.2,
+      "legend": false,
+      "looks_like": 7,
+      "name": "Niler",
+      "points": [
+        20,
+        50
+      ],
+      "size": [
+        6.0,
+        10.0
+      ]
+    },
+    "8": {
+      "bait": {},
+      "fight": 0.05,
+      "legend": false,
+      "looks_like": 8,
+      "name": "Umadakara",
+      "points": [
+        1,
+        2
+      ],
+      "size": [
+        1.0,
+        2.0
+      ]
+    },
+    "9": {
+      "bait": {
+        "Carrot": 1.0
+      },
+      "fight": 0.55,
+      "legend": false,
+      "looks_like": 9,
+      "name": "Umadakara",
+      "points": [
+        100,
+        200
+      ],
+      "size": [
+        8.0,
+        16.0
+      ]
+    }
+  },
+  "lures": [
+    {
+      "fish": {},
+      "legend": 1.0,
+      "name": "Heavy Spoon",
+      "points": 1.0,
+      "size": 0.35
+    },
+    {
+      "fish": {},
+      "legend": 2.5,
+      "name": "Glow Lure",
+      "points": 1.0,
+      "size": 0.0
+    },
+    {
+      "fish": {},
+      "legend": 1.0,
+      "name": "Gold Spinner",
+      "points": 1.5,
+      "size": 0.0
+    },
+    {
+      "fish": {
+        "17": 4.0,
+        "5": 4.0
+      },
+      "legend": 1.0,
+      "name": "Garayan Fly",
+      "points": 1.0,
+      "size": 0.0
+    }
+  ],
+  "prizes": [
+    {
+      "count": 3,
+      "fish": -1,
+      "goal": "kinds",
+      "item": 0,
+      "lure": 0,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 6,
+      "fish": -1,
+      "goal": "kinds",
+      "item": 192,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 10,
+      "fish": -1,
+      "goal": "kinds",
+      "item": 0,
+      "lure": 1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 15,
+      "fish": -1,
+      "goal": "kinds",
+      "item": 180,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 1,
+      "fish": -1,
+      "goal": "legends",
+      "item": 0,
+      "lure": 2,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 1,
+      "fish": 18,
+      "goal": "fish",
+      "item": 180,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 1,
+      "fish": 19,
+      "goal": "fish",
+      "item": 107,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 1,
+      "fish": 20,
+      "goal": "fish",
+      "item": 180,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 1,
+      "fish": 21,
+      "goal": "fish",
+      "item": 107,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 1,
+      "fish": 22,
+      "goal": "fish",
+      "item": 180,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 50,
+      "fish": -1,
+      "goal": "catches",
+      "item": 0,
+      "lure": 3,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 100,
+      "fish": -1,
+      "goal": "catches",
+      "item": 192,
+      "lure": -1,
+      "points": 0,
+      "rod": -1
+    },
+    {
+      "count": 1,
+      "fish": -1,
+      "goal": "all",
+      "item": 107,
+      "lure": -1,
+      "points": 0,
+      "rod": 3
+    }
+  ],
+  "ranks": [
+    {
+      "kinds": 0,
+      "name": "Novice"
+    },
+    {
+      "kinds": 3,
+      "name": "Angler"
+    },
+    {
+      "kinds": 6,
+      "name": "Skilled Angler"
+    },
+    {
+      "kinds": 10,
+      "name": "Expert"
+    },
+    {
+      "kinds": 15,
+      "name": "Master Angler"
+    },
+    {
+      "kinds": 999,
+      "name": "Living Legend"
+    }
+  ],
+  "rods": [
+    {
+      "line": 1.0,
+      "name": "Old Rod",
+      "price": 0,
+      "reel": 1.0
+    },
+    {
+      "line": 1.2,
+      "name": "Oak Rod",
+      "price": 400,
+      "reel": 1.15
+    },
+    {
+      "line": 1.45,
+      "name": "Steel Rod",
+      "price": 1200,
+      "reel": 1.3
+    },
+    {
+      "line": 1.75,
+      "name": "Master's Rod",
+      "price": 3000,
+      "reel": 1.45
+    }
+  ],
+  "spots": {
+    "0": {
+      "count": 4,
+      "fish": [
+        {
+          "fish": 1,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.8,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.8
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 2,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 6,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.6,
+            "summer": 1.0,
+            "winter": 0.5
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.8,
+            "night": 0.6
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 7,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 2.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 18,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 0.4,
+            "morning": 0.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 3.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 3.0
+          },
+          "weight": 4.0
+        }
+      ],
+      "name": "Norune",
+      "rain_bonus": 1
+    },
+    "1": {
+      "count": 5,
+      "fish": [
+        {
+          "fish": 1,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 35.0
+        },
+        {
+          "fish": 4,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.5,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 35.0
+        },
+        {
+          "fish": 9,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.5
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 2.5,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 2.5
+          },
+          "weight": 10.0
+        },
+        {
+          "fish": 10,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 2.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 20.0
+        },
+        {
+          "fish": 19,
+          "season": {
+            "autumn": 2.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 0.0,
+            "morning": 1.0,
+            "night": 0.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 4.0
+        }
+      ],
+      "name": "Matataki",
+      "rain_bonus": 1
+    },
+    "2": {
+      "count": 5,
+      "fish": [
+        {
+          "fish": 2,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.8
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 33.0
+        },
+        {
+          "fish": 4,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 33.0
+        },
+        {
+          "fish": 6,
+          "season": {
+            "autumn": 1.0,
+            "spring": 2.0,
+            "summer": 1.0,
+            "winter": 0.5
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 33.0
+        },
+        {
+          "fish": 5,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 2.5,
+            "morning": 2.0,
+            "night": 1.4
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 2.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 2.0
+          },
+          "weight": 1.6
+        },
+        {
+          "fish": 17,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 2.5,
+            "morning": 2.0,
+            "night": 1.4
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 2.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 2.0
+          },
+          "weight": 0.4
+        },
+        {
+          "fish": 20,
+          "season": {
+            "autumn": 2.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 1.0,
+            "morning": 0.0,
+            "night": 0.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 4.0
+        }
+      ],
+      "name": "Matataki",
+      "rain_bonus": 1
+    },
+    "3": {
+      "count": 5,
+      "fish": [
+        {
+          "fish": 0,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 20.0
+        },
+        {
+          "fish": 3,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.5,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 3.0
+          },
+          "weight": 20.0
+        },
+        {
+          "fish": 11,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.5,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 20.0
+        },
+        {
+          "fish": 12,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.8,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 20.0
+        },
+        {
+          "fish": 13,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 2.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 20.0
+        },
+        {
+          "fish": 21,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 1.0,
+            "morning": 0.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 0.3,
+            "rain": 2.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 4.0
+          },
+          "weight": 4.0
+        }
+      ],
+      "name": "Queens",
+      "rain_bonus": 1
+    },
+    "4": {
+      "count": 4,
+      "fish": [
+        {
+          "fish": 14,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 2.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 40.0
+        },
+        {
+          "fish": 15,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.5,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 30.0
+        },
+        {
+          "fish": 16,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 2.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 30.0
+        },
+        {
+          "fish": 5,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 2.5,
+            "morning": 2.0,
+            "night": 1.4
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 1.6
+        },
+        {
+          "fish": 17,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 2.5,
+            "morning": 2.0,
+            "night": 1.4
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 0.4
+        },
+        {
+          "fish": 22,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 2.0,
+            "winter": 0.5
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 0.0,
+            "morning": 0.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 3.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 4.0
+        }
+      ],
+      "name": "Muska Lacka",
+      "rain_bonus": 0
+    }
+  }
+}

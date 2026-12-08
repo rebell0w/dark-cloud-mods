@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "battlemenu/internal.hpp"
 #include "data/data_read.hpp"
 #include "ebattle.hpp"
 #include "edit.hpp"
@@ -28,6 +29,7 @@
 #include "gamepad.hpp"
 #include "localize/localize.hpp"
 #include "menu_draw.hpp"
+#include "dngstatusdata.hpp"
 #include "savedata.hpp"
 #include "ui/framework.hpp"
 
@@ -86,10 +88,47 @@ struct Spot {
     std::vector<Spawn> fish;
 };
 
+struct Rod {
+    std::string name;
+    int         price = 0;   // fishing points
+    float       line = 1.0f; // how much strain the line takes (the first rod's is 1)
+    float       reel = 1.0f; // how fast it reels in
+};
+
+struct Lure {
+    std::string                        name;
+    float                              legend = 1.0f; // a legend's odds times this
+    float                              size = 0.0f;   // 0..1: how far toward its largest size a fish grows
+    float                              points = 1.0f; // fishing points times this
+    std::vector<std::pair<int, float>> fish;          // these fish's odds times this
+};
+
+// A goal and what reaching it gives, once (the save keeps which were given).
+struct Prize {
+    std::string goal = "kinds"; // kinds, legends, catches, fish, all
+    int         count = 1;
+    int         fish = -1; // goal "fish": this one
+    int         item = 0;  // a game item number
+    int         lure = -1;
+    int         rod = -1;
+    int         points = 0; // fishing points
+};
+
+struct Rank {
+    std::string name;
+    int         kinds = 0; // kinds of fish caught to reach it (more than the guide has: all of them)
+};
+
+constexpr int kMaxRods = 8, kMaxLures = 16, kMaxPrizes = 32;
+
 struct Data {
     bool                  fights = true;
     std::vector<FishDef>  fish;
     std::vector<Spot>     spots;
+    std::vector<Rod>      rods;
+    std::vector<Lure>     lures;
+    std::vector<Prize>    prizes;
+    std::vector<Rank>     ranks;
     std::uint64_t         generation = ~0ull;
 };
 
@@ -122,6 +161,17 @@ FishDef Legend(const char *name, const FishDef &like, float usual, float largest
     f.fight = 1.25f; // tested: a careful angler lands a usual one nearly always, a record one about two times in three
     f.legend = true;
     return f;
+}
+
+Prize Pz(const char *goal, int count, int item, int lure = -1, int rod = -1, int fish = -1) {
+    Prize p;
+    p.goal = goal;
+    p.count = count;
+    p.item = item;
+    p.lure = lure;
+    p.rod = rod;
+    p.fish = fish;
+    return p;
 }
 
 Spawn Sp(int fish, float weight, std::array<float, 4> time = {1, 1, 1, 1}, std::array<float, 5> weather = {1, 1, 1, 1, 1},
@@ -186,6 +236,30 @@ Data Defaults() {
                        {Sp(14, 40, kAny, {1, 1, 1, 1, 2}), Sp(15, 30, {1.5f, 1, 1, 1}), Sp(16, 30, {1, 1, 2, 1}),
                         Sp(5, 1.6f, kRareHours), Sp(17, 0.4f, kRareHours),
                         Sp(22, 4, {0, 0, 1, 0}, {1, 1, 1, 1, 3}, {1, 2, 1, .5f})}});
+
+    // Tackle: rods are bought with fishing points at the guide; lures come from prizes.
+    d.rods = {{"Old Rod", 0, 1.0f, 1.0f}, {"Oak Rod", 400, 1.2f, 1.15f}, {"Steel Rod", 1200, 1.45f, 1.3f},
+              {"Master's Rod", 3000, 1.75f, 1.45f}};
+    d.lures = {{"Heavy Spoon", 1.0f, 0.35f, 1.0f, {}},
+               {"Glow Lure", 2.5f, 0.0f, 1.0f, {}},
+               {"Gold Spinner", 1.0f, 0.0f, 1.5f, {}},
+               {"Garayan Fly", 1.0f, 0.0f, 1.0f, {{5, 4.0f}, {17, 4.0f}}}};
+    d.prizes = {
+        Pz("kinds", 3, 0, 0),                    // Heavy Spoon
+        Pz("kinds", 6, ITEM_GOLD_BULLION),
+        Pz("kinds", 10, 0, 1),                   // Glow Lure
+        Pz("kinds", 15, ITEM_FRUIT_OF_EDEN),
+        Pz("legends", 1, 0, 2),                  // Gold Spinner
+        Pz("fish", 1, ITEM_FRUIT_OF_EDEN, -1, -1, 18),    // Norune Lord
+        Pz("fish", 1, ITEM_ATTACH_SUN, -1, -1, 19),       // Mossback
+        Pz("fish", 1, ITEM_FRUIT_OF_EDEN, -1, -1, 20),    // Twilight Nonky
+        Pz("fish", 1, ITEM_ATTACH_SUN, -1, -1, 21),       // Old Salt
+        Pz("fish", 1, ITEM_FRUIT_OF_EDEN, -1, -1, 22),    // Sand Sovereign
+        Pz("catches", 50, 0, 3),                 // Garayan Fly
+        Pz("catches", 100, ITEM_GOLD_BULLION),
+        Pz("all", 1, ITEM_ATTACH_SUN, -1, 3),    // Master's Rod
+    };
+    d.ranks = {{"Novice", 0}, {"Angler", 3}, {"Skilled Angler", 6}, {"Expert", 10}, {"Master Angler", 15}, {"Living Legend", 999}};
     return d;
 }
 
@@ -250,6 +324,138 @@ Spawn ReadSpawn(const Json &j) {
     return s;
 }
 
+int Int(const Json &j, const char *key, int fallback) {
+    return j.contains(key) && j[key].is_number() ? j[key].get<int>() : fallback;
+}
+
+float Num(const Json &j, const char *key, float fallback) {
+    return j.contains(key) && j[key].is_number() ? j[key].get<float>() : fallback;
+}
+
+// "rods", "lures", "prizes", "ranks": a list in the file takes the place of the default one.
+void ReadTackle(const Json &doc, Data &data) {
+    if (doc.contains("rods") && doc["rods"].is_array() && !doc["rods"].empty()) {
+        data.rods.clear();
+        for (const Json &j : doc["rods"]) {
+            if (j.is_object() && data.rods.size() < kMaxRods) {
+                data.rods.push_back({j.value("name", std::string("Rod")), std::clamp(Int(j, "price", 0), 0, 9999),
+                                     std::clamp(Num(j, "line", 1.0f), 0.5f, 3.0f), std::clamp(Num(j, "reel", 1.0f), 0.5f, 3.0f)});
+            }
+        }
+        if (!data.rods.empty()) {
+            data.rods[0].price = 0; // everyone starts with the first
+        }
+    }
+    if (doc.contains("lures") && doc["lures"].is_array()) {
+        data.lures.clear();
+        for (const Json &j : doc["lures"]) {
+            if (!j.is_object() || data.lures.size() >= kMaxLures) {
+                continue;
+            }
+            Lure l;
+            l.name = j.value("name", std::string("Lure"));
+            l.legend = std::clamp(Num(j, "legend", 1.0f), 0.0f, 20.0f);
+            l.size = std::clamp(Num(j, "size", 0.0f), 0.0f, 1.0f);
+            l.points = std::clamp(Num(j, "points", 1.0f), 0.0f, 10.0f);
+            for (const auto &[key, value] : j.value("fish", Json::object()).items()) {
+                if (value.is_number()) {
+                    l.fish.emplace_back(std::atoi(key.c_str()), std::clamp(value.get<float>(), 0.0f, 50.0f));
+                }
+            }
+            data.lures.push_back(std::move(l));
+        }
+    }
+    if (doc.contains("prizes") && doc["prizes"].is_array()) {
+        data.prizes.clear();
+        for (const Json &j : doc["prizes"]) {
+            if (!j.is_object() || data.prizes.size() >= kMaxPrizes) {
+                continue;
+            }
+            Prize p;
+            p.goal = j.value("goal", p.goal);
+            p.count = std::max(1, Int(j, "count", 1));
+            p.fish = Int(j, "fish", -1);
+            p.item = std::max(0, Int(j, "item", 0));
+            p.lure = Int(j, "lure", -1);
+            p.rod = Int(j, "rod", -1);
+            p.points = std::clamp(Int(j, "points", 0), 0, 9999);
+            data.prizes.push_back(std::move(p));
+        }
+    }
+    if (doc.contains("ranks") && doc["ranks"].is_array() && !doc["ranks"].empty()) {
+        data.ranks.clear();
+        for (const Json &j : doc["ranks"]) {
+            if (j.is_object()) {
+                data.ranks.push_back({j.value("name", std::string("?")), std::max(0, Int(j, "kinds", 0))});
+            }
+        }
+    }
+}
+
+// The data as fishing.json writes it: KZ_FISHING_EXPORT=<file> writes what the game uses, whole, when it is read.
+// The Mod Manager's fishing editor starts from that (mods\Fishing Overhaul\defaults\fishing.json).
+double Round(float v) { // 0.2f writes as 0.2, not 0.20000000298
+    return std::round(static_cast<double>(v) * 10000.0) / 10000.0;
+}
+
+template <std::size_t N>
+Json Keyed(const std::array<float, N> &values, const std::array<const char *, N> &keys, bool skip_zero) {
+    Json out = Json::object();
+    for (std::size_t i = 0; i < N; i++) {
+        if (!skip_zero || values[i] != 0.0f) {
+            out[keys[i]] = Round(values[i]);
+        }
+    }
+    return out;
+}
+
+Json ToJson(const Data &d) {
+    Json doc = Json::object();
+    doc["fights"] = d.fights;
+    doc["fish"] = Json::object();
+    for (std::size_t id = 0; id < d.fish.size(); id++) {
+        const FishDef &f = d.fish[id];
+        if (f.model < 0) {
+            continue;
+        }
+        doc["fish"][std::to_string(id)] = {{"name", f.name}, {"looks_like", f.model}, {"size", {Round(f.usual), Round(f.largest)}},
+                                           {"points", {f.points_min, f.points_max}}, {"bait", Keyed(f.bait, kBaitNames, true)},
+                                           {"fight", Round(f.fight)}, {"legend", f.legend}};
+    }
+    doc["spots"] = Json::object();
+    for (std::size_t n = 0; n < d.spots.size(); n++) {
+        const Spot &spot = d.spots[n];
+        Json        fish = Json::array();
+        for (const Spawn &s : spot.fish) {
+            fish.push_back({{"fish", s.fish}, {"weight", Round(s.weight)}, {"time", Keyed(s.time, kTimes, false)},
+                            {"weather", Keyed(s.weather, kWeathers, false)}, {"season", Keyed(s.season, kSeasons, false)}});
+        }
+        doc["spots"][std::to_string(n)] = {{"name", spot.name}, {"count", spot.count}, {"rain_bonus", spot.rain_bonus}, {"fish", fish}};
+    }
+    doc["rods"] = Json::array();
+    for (const Rod &r : d.rods) {
+        doc["rods"].push_back({{"name", r.name}, {"price", r.price}, {"line", Round(r.line)}, {"reel", Round(r.reel)}});
+    }
+    doc["lures"] = Json::array();
+    for (const Lure &l : d.lures) {
+        Json fish = Json::object();
+        for (const auto &[id, times] : l.fish) {
+            fish[std::to_string(id)] = Round(times);
+        }
+        doc["lures"].push_back({{"name", l.name}, {"legend", Round(l.legend)}, {"size", Round(l.size)}, {"points", Round(l.points)}, {"fish", fish}});
+    }
+    doc["prizes"] = Json::array();
+    for (const Prize &p : d.prizes) {
+        doc["prizes"].push_back({{"goal", p.goal}, {"count", p.count}, {"fish", p.fish}, {"item", p.item}, {"lure", p.lure},
+                                 {"rod", p.rod}, {"points", p.points}});
+    }
+    doc["ranks"] = Json::array();
+    for (const Rank &r : d.ranks) {
+        doc["ranks"].push_back({{"name", r.name}, {"kinds", r.kinds}});
+    }
+    return doc;
+}
+
 const Data &FishData() {
     static Data data;
     if (data.generation == dc::data::DataReadGeneration()) {
@@ -296,7 +502,9 @@ const Data &FishData() {
                     }
                 }
             }
-            std::fprintf(stderr, "fishing: fishing.json read (%zu fish, %zu spots)\n", data.fish.size(), data.spots.size());
+            ReadTackle(doc, data);
+            std::fprintf(stderr, "fishing: fishing.json read (%zu fish, %zu spots, %zu rods, %zu lures, %zu prizes)\n",
+                         data.fish.size(), data.spots.size(), data.rods.size(), data.lures.size(), data.prizes.size());
         } catch (const std::exception &error) {
             std::fprintf(stderr, "fishing: fishing.json not used: %s\n", error.what());
         }
@@ -307,6 +515,14 @@ const Data &FishData() {
             return s.fish < 0 || s.fish >= static_cast<int>(data.fish.size()) || data.fish[s.fish].model < 0;
         });
     }
+    if (const char *path = std::getenv("KZ_FISHING_EXPORT"); path != nullptr && *path != '\0') {
+        if (std::FILE *out = std::fopen(path, "wb"); out != nullptr) {
+            const std::string text = ToJson(data).dump(2) + "\n";
+            std::fwrite(text.data(), 1, text.size(), out);
+            std::fclose(out);
+            std::fprintf(stderr, "fishing: wrote %s\n", path);
+        }
+    }
     return data;
 }
 
@@ -316,8 +532,10 @@ int TimeNow() {
     return SaveData != nullptr ? std::clamp(EdGetTime(SaveData->GetNowTime()), 0, 3) : 0;
 }
 
+float LureOdds(int fish); // the lure on (below)
+
 float Odds(const Spawn &s) {
-    float w = s.weight * s.time[TimeNow()];
+    float w = s.weight * s.time[TimeNow()] * LureOdds(s.fish);
     if (const int weather = FishingWeather(); weather >= 0 && weather < 5) {
         w *= s.weather[weather];
     }
@@ -365,6 +583,84 @@ int Caught(int id) {
     return r != nullptr && id >= 0 && id < kMaxFish ? r->fish[id].caught : 0;
 }
 
+// Tackle: the rods and lures you have, and the prizes given. 32 bytes just before the guide's record.
+struct TackleRecord {
+    char          tag[4];
+    std::uint8_t  rod;         // the rod in use
+    std::uint8_t  rods_owned;  // a bit per rod (the first is always yours)
+    std::uint8_t  lure;        // the lure on, plus one (0: none)
+    std::uint8_t  unused;
+    std::uint16_t lures_owned; // a bit per lure
+    std::uint16_t unused2;
+    std::uint32_t prizes;      // a bit per prize given
+    std::uint8_t  spare[16];
+};
+static_assert(sizeof(TackleRecord) == 32);
+constexpr char kTackleTag[4] = {'F', 'O', 'T', '1'};
+
+TackleRecord *Tackle(bool create) {
+    if (SaveData == nullptr) {
+        return nullptr;
+    }
+    auto *t = reinterpret_cast<TackleRecord *>(SaveData->FishingGuideBytes() - sizeof(TackleRecord));
+    if (std::memcmp(t->tag, kTackleTag, sizeof(kTackleTag)) == 0) {
+        return t;
+    }
+    if (!create) {
+        return nullptr;
+    }
+    std::memset(static_cast<void *>(t), 0, sizeof(TackleRecord));
+    std::memcpy(t->tag, kTackleTag, sizeof(kTackleTag));
+    t->rods_owned = 1;
+    return t;
+}
+
+bool HasRod(int i) {
+    const TackleRecord *t = Tackle(false);
+    return i == 0 || (t != nullptr && i >= 0 && i < 8 && (t->rods_owned >> i & 1) != 0);
+}
+
+bool HasLure(int i) {
+    const TackleRecord *t = Tackle(false);
+    return t != nullptr && i >= 0 && i < 16 && (t->lures_owned >> i & 1) != 0;
+}
+
+int RodIndex() {
+    const TackleRecord *t = Tackle(false);
+    const int           n = static_cast<int>(FishData().rods.size());
+    return t != nullptr && t->rod < n && HasRod(t->rod) ? t->rod : 0;
+}
+
+const Rod &RodNow() {
+    static const Rod plain{"", 0, 1.0f, 1.0f};
+    const Data &d = FishData();
+    return d.rods.empty() ? plain : d.rods[RodIndex()];
+}
+
+int LureIndex() {
+    const TackleRecord *t = Tackle(false);
+    const int           i = t != nullptr ? t->lure - 1 : -1;
+    return i >= 0 && i < static_cast<int>(FishData().lures.size()) && HasLure(i) ? i : -1;
+}
+
+const Lure *LureNow() {
+    const int i = LureIndex();
+    return i >= 0 ? &FishData().lures[i] : nullptr;
+}
+
+float LureOdds(int fish) {
+    const Lure *l = LureNow();
+    if (l == nullptr) {
+        return 1.0f;
+    }
+    const Data &d = FishData();
+    float       m = fish >= 0 && fish < static_cast<int>(d.fish.size()) && d.fish[fish].legend ? l->legend : 1.0f;
+    for (const auto &[id, times] : l->fish) {
+        m *= id == fish ? times : 1.0f;
+    }
+    return m;
+}
+
 // ---------------------------------------------------------------- the fight
 
 enum FightEnd { kFighting = 0, kLanded = 1, kSnapped = -1, kEscaped = -2 };
@@ -381,6 +677,8 @@ struct Fight {
     int           over = 0; // frames at breaking point
     float         pull = 0.0f;
     std::uint32_t rng = 1;
+    float         line_strength = 1.0f; // the rod's
+    float         reel_speed = 1.0f;
 };
 constexpr float kEscape = 1.6f;
 constexpr int   kSnapFrames = 18;
@@ -416,10 +714,10 @@ FightEnd FightStep(Fight &f, bool reel, float steer) {
     }
     f.pull = pull;
     if (reel) {
-        f.tension += 0.026f * pull - 0.0025f;
-        f.line -= 0.003f / (0.7f + f.strength) * std::max(0.0f, 1.0f - 1.1f * pull); // big fish come in slowly
+        f.tension += 0.026f * pull / f.line_strength - 0.0025f;
+        f.line -= 0.003f * f.reel_speed / (0.7f + f.strength) * std::max(0.0f, 1.0f - 1.1f * pull); // big fish come in slowly
     } else { // the line runs out against the drag: a hard run still strains it
-        f.tension += (0.75f * pull - f.tension) * 0.04f;
+        f.tension += (0.75f * pull / f.line_strength - f.tension) * 0.04f;
         f.line += 0.004f * pull;
     }
     f.tension = std::clamp(f.tension, 0.0f, 1.0f);
@@ -430,7 +728,7 @@ FightEnd FightStep(Fight &f, bool reel, float steer) {
     }
     f.stamina = std::clamp(f.stamina, 0.0f, 1.0f);
     if (f.tension >= 0.999f) {
-        if (++f.over >= kSnapFrames) {
+        if (++f.over >= static_cast<int>(kSnapFrames * f.line_strength)) {
             return kSnapped;
         }
     } else {
@@ -460,6 +758,12 @@ int      g_banner_id = -1;
 int      g_banner_frames = 0;
 int      g_banner_cm = 0;
 bool     g_banner_new = false;
+int      g_tab = 0; // the guide's page: 0 fish, 1 tackle, 2 prizes
+int      g_tackle_sel = 0;
+int      g_prize_sel = 0;
+int      g_prize_top = 0;
+std::vector<std::string> g_toasts; // prizes and purchases, shown one at a time at the top
+int      g_toast_frames = 0;
 
 int SlotOf(const CFish *fish) {
     if (fish == nullptr || Fish == nullptr) {
@@ -523,6 +827,30 @@ void SelfCheck() {
                          def.name.c_str(), size, StrengthOf(def, size), landed[0] / 2, frames / 200.0f / 60.0f, landed[1] / 2,
                          snapped[1] / 2);
         }
+        if (!def.legend) {
+            continue;
+        }
+        // A record legend with each rod: a better rod must land it more often, greedy or careful.
+        std::string line;
+        for (const Rod &rod : d.rods) {
+            int landed[2] = {};
+            for (int run = 0; run < 200; run++) {
+                for (int greedy = 0; greedy < 2; greedy++) {
+                    Fight f;
+                    f.strength = StrengthOf(def, def.largest);
+                    f.line_strength = rod.line;
+                    f.reel_speed = rod.reel;
+                    f.rng = 0x85ebca6bu * static_cast<std::uint32_t>(run + 1) + static_cast<std::uint32_t>(id);
+                    FightEnd end = kFighting;
+                    for (int t = 0; t < 60 * 180 && end == kFighting; t++) {
+                        end = FightStep(f, greedy != 0 || f.tension < 0.72f, greedy != 0 ? 0.0f : -static_cast<float>(f.run_dir));
+                    }
+                    landed[greedy] += end == kLanded;
+                }
+            }
+            line += std::format("  {} {}%/{}%", rod.name, landed[0] / 2, landed[1] / 2);
+        }
+        std::fprintf(stderr, "fishing check: %-16s largest, careful/greedy by rod:%s\n", def.name.c_str(), line.c_str());
     }
 }
 
@@ -609,11 +937,317 @@ std::string Baits(const FishDef &f) {
     return out;
 }
 
+// ---------------------------------------------------------------- prizes and ranks
+
+int KindsCaught() {
+    int n = 0;
+    for (const int id : GuideList()) {
+        n += Caught(id) > 0;
+    }
+    return n;
+}
+
+int LegendsCaught() {
+    const Data &d = FishData();
+    int         n = 0;
+    for (const int id : GuideList()) {
+        n += d.fish[id].legend && Caught(id) > 0;
+    }
+    return n;
+}
+
+int AllCatches() {
+    const GuideRecord *r = Rec(false);
+    int                n = 0;
+    for (int id = 0; r != nullptr && id < kMaxFish; id++) {
+        n += r->fish[id].caught;
+    }
+    return n;
+}
+
+// How far a prize's goal has got: {now, needed}.
+std::pair<int, int> Progress(const Prize &p) {
+    const int all = std::max(1, static_cast<int>(GuideList().size()));
+    if (p.goal == "legends") {
+        return {LegendsCaught(), p.count};
+    }
+    if (p.goal == "catches") {
+        return {AllCatches(), p.count};
+    }
+    if (p.goal == "fish") {
+        return {Caught(p.fish), p.count};
+    }
+    if (p.goal == "all") {
+        return {KindsCaught(), all};
+    }
+    return {KindsCaught(), std::min(p.count, all)};
+}
+
+std::string FishName(int id) {
+    const Data &d = FishData();
+    if (id < 0 || id >= static_cast<int>(d.fish.size())) {
+        return "?";
+    }
+    if (Caught(id) > 0) {
+        return d.fish[id].name;
+    }
+    return d.fish[id].legend ? LocalizeFormat(LocalizeText("fishing.guide.legend_of", "the legend of %1"), {Where(id)}) : "???";
+}
+
+std::string PrizeText(const Prize &p) {
+    const Data              &d = FishData();
+    std::vector<std::string> parts;
+    if (p.item > 0) {
+        parts.push_back(dc::battlemenu::detail::DecodeItemNamePort(p.item, std::format("item {}", p.item)));
+    }
+    if (p.lure >= 0 && p.lure < static_cast<int>(d.lures.size())) {
+        parts.push_back(d.lures[p.lure].name);
+    }
+    if (p.rod >= 0 && p.rod < static_cast<int>(d.rods.size())) {
+        parts.push_back(d.rods[p.rod].name);
+    }
+    if (p.points > 0) {
+        parts.push_back(std::format("{} FP", p.points));
+    }
+    return Join(parts, " + ");
+}
+
+std::string GoalText(const Prize &p) {
+    const std::string n = std::to_string(p.count);
+    if (p.goal == "legends") {
+        return p.count == 1 ? LocalizeText("fishing.goal.legend", "Catch a legend")
+                            : LocalizeFormat(LocalizeText("fishing.goal.legends", "Catch %1 legends"), {n});
+    }
+    if (p.goal == "catches") {
+        return LocalizeFormat(LocalizeText("fishing.goal.catches", "Land %1 fish"), {n});
+    }
+    if (p.goal == "fish") {
+        return LocalizeFormat(LocalizeText("fishing.goal.fish", "Catch %1"), {FishName(p.fish)});
+    }
+    if (p.goal == "all") {
+        return LocalizeText("fishing.goal.all", "Fill the fish guide");
+    }
+    return p.count == 1 ? LocalizeText("fishing.goal.kind", "Catch your first fish")
+                        : LocalizeFormat(LocalizeText("fishing.goal.kinds", "Catch %1 kinds of fish"), {n});
+}
+
+bool PrizeGiven(int i) {
+    const TackleRecord *t = Tackle(false);
+    return t != nullptr && i >= 0 && i < kMaxPrizes && (t->prizes >> i & 1) != 0;
+}
+
+// Gives every prize whose goal is reached and was not given yet. An item needs room in the bag: without it the
+// prize waits for the next catch or the next look at the guide.
+void GivePrizes() {
+    const Data   &d = FishData();
+    TackleRecord *t = d.prizes.empty() ? nullptr : Tackle(true);
+    if (t == nullptr) {
+        return;
+    }
+    bool full = false;
+    for (int i = 0; i < static_cast<int>(d.prizes.size()) && i < kMaxPrizes; i++) {
+        const Prize &p = d.prizes[i];
+        const auto [now, need] = Progress(p);
+        if (PrizeGiven(i) || now < need) {
+            continue;
+        }
+        if (p.item > 0) {
+            CDngStatusData *status = SaveData->GetDngStatus();
+            if (status == nullptr || status->CheckItemGet(p.item) != 0) {
+                full = true;
+                continue;
+            }
+            status->GetItem(p.item, 0);
+        }
+        if (p.lure >= 0 && p.lure < kMaxLures) {
+            t->lures_owned = static_cast<std::uint16_t>(t->lures_owned | (1u << p.lure));
+        }
+        if (p.rod >= 0 && p.rod < kMaxRods) {
+            t->rods_owned = static_cast<std::uint8_t>(t->rods_owned | (1u << p.rod));
+        }
+        if (p.points > 0) {
+            SaveData->AddFishingPoint(p.points);
+        }
+        t->prizes |= 1u << i;
+        g_toasts.push_back(LocalizeFormat(LocalizeText("fishing.prize.got", "Prize!  %1"), {PrizeText(p)}));
+        if (std::getenv("KZ_FISHING_LOG") != nullptr) {
+            std::fprintf(stderr, "fishing: prize %d given: %s (%s)\n", i, PrizeText(p).c_str(), GoalText(p).c_str());
+        }
+    }
+    if (full) {
+        g_toasts.push_back(LocalizeText("fishing.prize.full", "Your bag is full: a prize waits for you"));
+    }
+}
+
+std::string RankName() {
+    const int   kinds = KindsCaught(), all = static_cast<int>(GuideList().size());
+    std::string name;
+    for (const Rank &r : FishData().ranks) { // in order, lowest first
+        if (kinds >= std::min(r.kinds, all)) {
+            name = r.name;
+        }
+    }
+    return name;
+}
+
+std::string Percent(float times) {
+    const int change = static_cast<int>(std::lround((times - 1.0f) * 100.0f));
+    return change == 0 ? LocalizeText("fishing.tackle.normal", "Normal") : std::format("{:+}%", change);
+}
+
+std::string Times(float times) {
+    return std::format("{}x", std::round(times * 10.0f) / 10.0f);
+}
+
 void PutText(const std::string &text, int x, int y, u32 colour = ui::ColorWhite, float scale = 0.7f, int alpha = 0x80) {
     ui::Label(text, colour, ui::Alignment::Left, true, scale).Draw(x, y, alpha);
 }
 
 // ---------------------------------------------------------------- drawing
+
+int TackleRows() {
+    const Data &d = FishData();
+    return static_cast<int>(d.rods.size() + d.lures.size());
+}
+
+void DrawTackle(int kX, int top) {
+    const Data &d = FishData();
+    const int   rods = static_cast<int>(d.rods.size()), rows = TackleRows();
+    g_tackle_sel = std::clamp(g_tackle_sel, 0, std::max(0, rows - 1));
+    int  y = top;
+    auto row = [&](int i, const std::string &name, const std::string &state, bool yours) {
+        const bool sel = i == g_tackle_sel;
+        PutText(name, kX + 20, y, sel ? ui::ColorYellow : ui::ColorWhite, 0.68f, yours || sel ? 0x80 : 0x58);
+        PutText(state, kX + 150, y + 2, ui::ColorWhite, 0.58f, 0x68);
+        y += 21;
+    };
+    PutText(LocalizeText("fishing.tackle.rods", "Rods"), kX + 4, y, ui::ColorGold, 0.66f);
+    y += 22;
+    for (int i = 0; i < rods; i++) {
+        row(i, d.rods[i].name,
+            i == RodIndex() ? LocalizeText("fishing.tackle.state_using", "In use")
+            : HasRod(i)     ? LocalizeText("fishing.tackle.state_yours", "Yours")
+                            : std::format("{} FP", d.rods[i].price),
+            HasRod(i));
+    }
+    y += 8;
+    PutText(LocalizeText("fishing.tackle.lures", "Lures"), kX + 4, y, ui::ColorGold, 0.66f);
+    y += 22;
+    for (int i = 0; i < static_cast<int>(d.lures.size()); i++) {
+        row(rods + i, HasLure(i) ? d.lures[i].name : "???",
+            i == LureIndex() ? LocalizeText("fishing.tackle.state_on", "On")
+            : HasLure(i)     ? LocalizeText("fishing.tackle.state_yours", "Yours")
+                             : std::string(),
+            HasLure(i));
+    }
+
+    // The one picked.
+    const int dx = kX + 250;
+    int       dy = top;
+    auto      line = [&](const std::string &text, u32 colour = ui::ColorWhite, int alpha = 0x80) {
+        PutText(text, dx, dy, colour, 0.64f, alpha);
+        dy += 22;
+    };
+    if (g_tackle_sel < rods) {
+        const Rod &r = d.rods[g_tackle_sel];
+        PutText(r.name, dx, dy, ui::ColorGold, 0.86f);
+        dy += 32;
+        line(LocalizeFormat(LocalizeText("fishing.tackle.line", "Line strength:  %1"), {Percent(r.line)}));
+        line(LocalizeFormat(LocalizeText("fishing.tackle.reel", "Reel speed:  %1"), {Percent(r.reel)}));
+        dy += 10;
+        if (g_tackle_sel == RodIndex()) {
+            line(LocalizeText("fishing.tackle.using", "You are fishing with it."), ui::ColorYellow);
+        } else if (HasRod(g_tackle_sel)) {
+            line(LocalizeText("fishing.tackle.use", "{cross} Fish with this rod"), ui::ColorYellow);
+        } else {
+            const bool afford = SaveData != nullptr && SaveData->GetFishingPoint() >= r.price;
+            line(LocalizeFormat(LocalizeText("fishing.tackle.buy", "{cross} Buy for %1 FP"), {std::to_string(r.price)}),
+                 ui::ColorYellow, afford ? 0x80 : 0x50);
+            if (!afford) {
+                line(LocalizeText("fishing.tackle.earn", "Catch fish to earn fishing points."), ui::ColorWhite, 0x68);
+            }
+        }
+        return;
+    }
+    const int   i = g_tackle_sel - rods;
+    const Lure &l = d.lures[i];
+    if (!HasLure(i)) {
+        PutText("???", dx, dy, ui::ColorGold, 0.86f);
+        dy += 32;
+        for (const Prize &p : d.prizes) {
+            if (p.lure == i) {
+                line(LocalizeText("fishing.tackle.from_prize", "A prize for:"), ui::ColorYellow);
+                line(GoalText(p));
+                break;
+            }
+        }
+        return;
+    }
+    PutText(l.name, dx, dy, ui::ColorGold, 0.86f);
+    dy += 32;
+    if (std::abs(l.legend - 1.0f) > 0.01f) {
+        line(LocalizeFormat(LocalizeText("fishing.tackle.lure_legend", "Legends come %1 as often"), {Times(l.legend)}));
+    }
+    if (l.size > 0.0f) {
+        line(LocalizeText("fishing.tackle.lure_size", "Draws bigger fish"));
+    }
+    if (std::abs(l.points - 1.0f) > 0.01f) {
+        line(LocalizeFormat(LocalizeText("fishing.tackle.lure_points", "Fishing points %1"), {Times(l.points)}));
+    }
+    for (const auto &[id, times] : l.fish) {
+        line(LocalizeFormat(LocalizeText("fishing.tackle.lure_fish", "%1 come %2 as often"), {FishName(id), Times(times)}));
+    }
+    dy += 10;
+    line(i == LureIndex() ? LocalizeText("fishing.tackle.lure_off", "{cross} Take it off")
+                          : LocalizeText("fishing.tackle.lure_on", "{cross} Put it on"),
+         ui::ColorYellow);
+    line(LocalizeText("fishing.tackle.lure_when", "The fish answer it from your next visit here."), ui::ColorWhite, 0x68);
+}
+
+void DrawPrizes(int kX, int top) {
+    const Data   &d = FishData();
+    const int     n = static_cast<int>(d.prizes.size());
+    constexpr int kRows = 13, kRowH = 21;
+    g_prize_sel = std::clamp(g_prize_sel, 0, std::max(0, n - 1));
+    g_prize_top = std::clamp(g_prize_top, std::max(0, g_prize_sel - kRows + 1), g_prize_sel);
+    PutText(LocalizeText("fishing.prizes.goal", "Goal"), kX + 10, top, ui::ColorGold, 0.62f);
+    PutText(LocalizeText("fishing.prizes.prize", "Prize"), kX + 330, top, ui::ColorGold, 0.62f);
+    top += 22;
+    for (int row = 0; row < kRows && g_prize_top + row < n; row++) {
+        const int    i = g_prize_top + row;
+        const Prize &p = d.prizes[i];
+        const bool   given = PrizeGiven(i), sel = i == g_prize_sel;
+        const auto [now, need] = Progress(p);
+        const int y = top + row * kRowH;
+        const u32 colour = sel ? ui::ColorYellow : given ? ui::ColorGold : ui::ColorWhite;
+        PutText(GoalText(p), kX + 10, y, colour, 0.64f, given || sel ? 0x80 : 0x68);
+        ui::Label(given ? LocalizeText("fishing.prizes.done", "Done") : std::format("{}/{}", std::min(now, need), need), colour,
+                  ui::Alignment::Right, true, 0.6f)
+            .Draw(kX + 310, y + 1, given || sel ? 0x80 : 0x68);
+        PutText(PrizeText(p), kX + 330, y + 1, colour, 0.6f, given || sel ? 0x80 : 0x68);
+    }
+    if (g_prize_top + kRows < n) {
+        PutText("{down}", kX + 150, top + kRows * kRowH, ui::ColorWhite, 0.6f);
+    }
+}
+
+void DrawGuide();
+
+void DrawToasts() {
+    // Only while the angler stands ready or waits for a bite: the game's catch messages are over then.
+    if (g_toasts.empty() || (chara_fishing != ED_FISHING_STAND && chara_fishing != ED_FISHING_WAIT_BITE)) {
+        return;
+    }
+    if (g_toast_frames <= 0) {
+        g_toast_frames = 200;
+    }
+    const int y = g_guide ? 384 : 40; // over the guide: below its lists, clear of its pages
+    ui::TrackerWindow::DrawDark(120, y, 400, 34, std::min(0xC0, g_toast_frames * 6));
+    ui::Label(g_toasts.front(), ui::ColorGold, ui::Alignment::Center, true, 0.72f).Draw(320, y + 8, std::min(0x80, g_toast_frames * 4));
+    if (--g_toast_frames <= 0) {
+        g_toasts.erase(g_toasts.begin());
+    }
+}
 
 void DrawGuide() {
     const Data            &d = FishData();
@@ -622,18 +1256,35 @@ void DrawGuide() {
         return;
     }
     g_guide_sel = std::clamp(g_guide_sel, 0, static_cast<int>(list.size()) - 1);
-    constexpr int kRows = 14, kRowH = 21, kX = 44, kY = 34;
+    constexpr int kRows = 13, kRowH = 21, kX = 44, kY = 34, kTop = kY + 56;
     g_guide_top = std::clamp(g_guide_top, std::max(0, g_guide_sel - kRows + 1), g_guide_sel);
 
     ui::TrackerWindow::DrawDark(kX - 14, kY - 10, 580, 420, 0xD0);
-    int caught = 0;
-    for (const int id : list) {
-        caught += Caught(id) > 0;
-    }
     PutText(LocalizeText("fishing.guide.title", "FISH GUIDE"), kX, kY, ui::ColorGold, 0.9f);
-    PutText(LocalizeFormat(LocalizeText("fishing.guide.count", "Caught %1 of %2"),
-                        {std::to_string(caught), std::to_string(list.size())}),
-         kX + 360, kY + 4, ui::ColorWhite, 0.66f);
+    ui::Label(LocalizeFormat(LocalizeText("fishing.guide.rank", "%1   %2 FP"),
+                             {RankName(), std::to_string(SaveData != nullptr ? SaveData->GetFishingPoint() : 0)}),
+              ui::ColorWhite, ui::Alignment::Right, true, 0.66f)
+        .Draw(kX + 560, kY + 4, 0x80);
+    // The pages: {left} Fish  Tackle  Prizes {right}
+    const std::array<std::string, 3> tabs = {LocalizeText("fishing.tab.fish", "Fish"), LocalizeText("fishing.tab.tackle", "Tackle"),
+                                             LocalizeText("fishing.tab.prizes", "Prizes")};
+    PutText("{left}", kX + 2, kY + 26, ui::ColorWhite, 0.6f, 0x70);
+    for (int i = 0; i < 3; i++) {
+        PutText(tabs[i], kX + 30 + i * 90, kY + 26, i == g_tab ? ui::ColorYellow : ui::ColorWhite, 0.72f, i == g_tab ? 0x80 : 0x50);
+    }
+    PutText("{right}", kX + 300, kY + 26, ui::ColorWhite, 0.6f, 0x70);
+    if (g_tab != 0) {
+        g_tab == 1 ? DrawTackle(kX, kTop) : DrawPrizes(kX, kTop);
+        ui::Label(g_tab == 1 ? LocalizeText("fishing.tackle.controls", "{up} {down} Select   {cross} Choose   {left} {right} Page   {circle} Close")
+                             : LocalizeText("fishing.prizes.controls", "{up} {down} Select   {left} {right} Page   {circle} Close"),
+                  ui::ColorWhite, ui::Alignment::Center, true, 0.66f)
+            .Draw(320, kY + 396, 0x80);
+        return;
+    }
+    ui::Label(LocalizeFormat(LocalizeText("fishing.guide.count", "Caught %1 of %2"),
+                             {std::to_string(KindsCaught()), std::to_string(list.size())}),
+              ui::ColorWhite, ui::Alignment::Right, true, 0.62f)
+        .Draw(kX + 560, kY + 28, 0x80);
 
     for (int row = 0; row < kRows && g_guide_top + row < static_cast<int>(list.size()); row++) {
         const int      i = g_guide_top + row, id = list[i];
@@ -644,13 +1295,13 @@ void DrawGuide() {
             name += "  *";
         }
         const u32 colour = i == g_guide_sel ? ui::ColorYellow : (f.legend ? ui::ColorGold : ui::ColorWhite);
-        PutText(name, kX + 10, kY + 34 + row * kRowH, colour, 0.7f, known || i == g_guide_sel ? 0x80 : 0x58);
+        PutText(name, kX + 10, kTop + row * kRowH, colour, 0.7f, known || i == g_guide_sel ? 0x80 : 0x58);
     }
     if (g_guide_top > 0) {
-        PutText("{up}", kX + 150, kY + 22, ui::ColorWhite, 0.6f);
+        PutText("{up}", kX + 150, kTop - 14, ui::ColorWhite, 0.6f);
     }
     if (g_guide_top + kRows < static_cast<int>(list.size())) {
-        PutText("{down}", kX + 150, kY + 34 + kRows * kRowH, ui::ColorWhite, 0.6f);
+        PutText("{down}", kX + 150, kTop + kRows * kRowH, ui::ColorWhite, 0.6f);
     }
 
     // The selected fish. Unknown: only where it swims; an unknown legend also its rumour (when and what bait).
@@ -659,7 +1310,7 @@ void DrawGuide() {
     const int      n = Caught(id);
     const GuideRecord  *rec = Rec(false);
     const int      dx = kX + 200;
-    int            y = kY + 34;
+    int            y = kTop;
     auto           field = [&](const char *key, const char *label, const std::string &value) {
         if (value.empty()) {
             return;
@@ -696,7 +1347,7 @@ void DrawGuide() {
         const char *fight = f.fight < 0.25f ? "Gentle" : f.fight < 0.45f ? "Lively" : f.fight < 0.7f ? "Strong" : "Fierce";
         field("fight", "Fight", LocalizeText(std::string("fishing.fight.") + fight, fight));
     }
-    ui::Label(LocalizeText("fishing.guide.controls", "{up} / {down} Select   {triangle} / {circle} Close"), ui::ColorWhite,
+    ui::Label(LocalizeText("fishing.guide.controls", "{up} {down} Select   {left} {right} Page   {circle} Close"), ui::ColorWhite,
               ui::Alignment::Center, true, 0.66f)
         .Draw(320, kY + 396, 0x80);
 }
@@ -816,29 +1467,85 @@ void FishingSetUpFish(CFish *fish, int slot) {
     fish->info.min_fp = f.points_min;
     fish->info.max_fp = f.points_max;
     std::ranges::copy(f.bait, fish->info.food_affinity);
+    const Lure *lure = LureNow();
+    if (lure != nullptr) {
+        fish->info.min_fp = static_cast<int>(std::lround(f.points_min * lure->points));
+        fish->info.max_fp = static_cast<int>(std::lround(f.points_max * lure->points));
+    }
     fish->SetScale();
+    if (lure != nullptr && lure->size > 0.0f) { // a heavier lure: the fish that take it are bigger
+        fish->size += lure->size * (fish->info.max_size - fish->size);
+        fish->angle_model_scale = fish->size / fish->info.model_size;
+        fish->model_scale = fish->size / 25.0f; // as CFish::SetScale
+    }
+    // Held up after the catch, a legend at full size would hide the game's message: it is shown at most this big.
+    fish->angle_model_scale = std::min(fish->angle_model_scale, 1.6f);
 }
 
 // ebattle.cpp, ED_FISHING_STAND: triangle opens and closes the fish guide; true while it is open (the angler waits).
+namespace {
+// The tackle page's cross: buy or use a rod, put a lure on or take it off.
+void TackleChoose() {
+    const Data   &d = FishData();
+    TackleRecord *t = Tackle(true);
+    const int     rods = static_cast<int>(d.rods.size());
+    if (t == nullptr) {
+        return;
+    }
+    if (g_tackle_sel < rods) {
+        const int i = g_tackle_sel;
+        if (!HasRod(i)) {
+            const int fp = SaveData->GetFishingPoint();
+            if (fp < d.rods[i].price) {
+                ComMenuSePlay(MENU_SOUND_REFUSE);
+                return;
+            }
+            SaveData->SetFishingPoint(fp - d.rods[i].price);
+            t->rods_owned = static_cast<std::uint8_t>(t->rods_owned | (1u << i));
+            g_toasts.push_back(LocalizeFormat(LocalizeText("fishing.tackle.bought", "You bought the %1!"), {d.rods[i].name}));
+        }
+        t->rod = static_cast<std::uint8_t>(i);
+        ComMenuSePlay(MENU_SOUND_CONFIRM);
+        return;
+    }
+    const int i = g_tackle_sel - rods;
+    if (!HasLure(i)) {
+        ComMenuSePlay(MENU_SOUND_REFUSE);
+        return;
+    }
+    t->lure = static_cast<std::uint8_t>(LureIndex() == i ? 0 : i + 1);
+    ComMenuSePlay(MENU_SOUND_CONFIRM);
+}
+} // namespace
+
 bool FishingGuideStand() {
     g_stand_frame = g_frame;
     if (!g_guide) {
         if (GamePad.Down(PAD_TRIANGLE) != 0 && !GuideList().empty()) {
             g_guide = true;
             ComMenuSePlay(MENU_SOUND_CONFIRM);
+            GivePrizes(); // one that waited for room in the bag
         }
         return g_guide;
     }
-    const int count = static_cast<int>(GuideList().size());
+    const int count = g_tab == 0 ? static_cast<int>(GuideList().size())
+                      : g_tab == 1 ? TackleRows()
+                                   : static_cast<int>(FishData().prizes.size());
+    int      &sel = g_tab == 0 ? g_guide_sel : g_tab == 1 ? g_tackle_sel : g_prize_sel;
     if (GamePad.Down(PAD_TRIANGLE | PAD_CIRCLE) != 0) {
         g_guide = false;
         ComMenuSePlay(MENU_SOUND_REFUSE);
+    } else if (GamePad.Down(PAD_LEFT | PAD_RIGHT) != 0) {
+        g_tab = (g_tab + (GamePad.Down(PAD_LEFT) != 0 ? 2 : 1)) % 3;
+        ComMenuSePlay(MENU_SOUND_CURSOR);
     } else if (GamePad.Down(PAD_UP) != 0 && count > 0) {
-        g_guide_sel = (g_guide_sel + count - 1) % count;
+        sel = (sel + count - 1) % count;
         ComMenuSePlay(MENU_SOUND_CURSOR);
     } else if (GamePad.Down(PAD_DOWN) != 0 && count > 0) {
-        g_guide_sel = (g_guide_sel + 1) % count;
+        sel = (sel + 1) % count;
         ComMenuSePlay(MENU_SOUND_CURSOR);
+    } else if (GamePad.Down(PAD_CROSS) != 0 && g_tab == 1) {
+        TackleChoose();
     }
     return true;
 }
@@ -864,6 +1571,8 @@ int FishingFightStep(bool start, float *pull) {
         }
         g_fight = Fight{};
         g_fight.rng = static_cast<std::uint32_t>(std::rand()) | 1u;
+        g_fight.line_strength = RodNow().line;
+        g_fight.reel_speed = RodNow().reel;
         g_fight.strength = g_fight_id >= 0 && g_fight_id < static_cast<int>(d.fish.size()) && fish != nullptr
                                ? StrengthOf(d.fish[g_fight_id], fish->size)
                                : 0.3f;
@@ -879,7 +1588,15 @@ int FishingFightStep(bool start, float *pull) {
     if (!g_fighting) {
         return 0;
     }
-    const FightEnd end = FightStep(g_fight, GamePad.On(PAD_CROSS) != 0, GamePad.GetLXf());
+    bool  reel = GamePad.On(PAD_CROSS) != 0;
+    float steer = GamePad.GetLXf();
+    // KZ_FISHING_AUTOPILOT=careful plays the fight as KZ_FISHING_CHECK's careful angler: to try a fish in the game.
+    static const char *autopilot = std::getenv("KZ_FISHING_AUTOPILOT");
+    if (autopilot != nullptr && autopilot[0] == 'c') {
+        reel = g_fight.tension < 0.72f;
+        steer = -static_cast<float>(g_fight.run_dir);
+    }
+    const FightEnd end = FightStep(g_fight, reel, steer);
     *pull = g_fight.pull;
     ++g_fight_frames;
     if (end == kFighting) {
@@ -916,6 +1633,7 @@ void FishingCaught(int size_cm) {
     g_banner_cm = size_cm;
     const Data &d = FishData();
     g_banner_frames = id < static_cast<int>(d.fish.size()) && (d.fish[id].legend || g_banner_new) ? 300 : 0;
+    GivePrizes();
 }
 
 // editloop.cpp, the town's 2D pass: the guide, the fight, and what just happened.
@@ -926,10 +1644,13 @@ void FishingOverhaulDraw() {
         g_fighting = false;
         g_banner_frames = 0;
         g_end_frames = 0;
+        g_toasts.clear();
+        g_toast_frames = 0;
         return;
     }
     if (g_guide && g_frame - g_stand_frame <= 2) {
         DrawGuide();
+        DrawToasts();
         return;
     }
     g_guide = false;
@@ -956,6 +1677,7 @@ void FishingOverhaulDraw() {
              184, 388, f.legend ? ui::ColorGold : ui::ColorYellow, 0.8f, alpha);
         PutText(std::format("{}cm", g_banner_cm), 184, 412, ui::ColorWhite, 0.7f, alpha);
     }
+    DrawToasts();
     if (chara_fishing == ED_FISHING_STAND && g_frame - g_stand_frame <= 2 && !GuideList().empty()) {
         ui::Label(LocalizeText("fishing.guide.hint", "{triangle} Fish Guide"), ui::ColorWhite, ui::Alignment::Right, true, 0.62f)
             .Draw(622, 422, 0x70);

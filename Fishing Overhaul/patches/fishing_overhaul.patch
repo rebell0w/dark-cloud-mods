@@ -4,7 +4,7 @@
  
      /**
 +     * Fishing Overhaul mod: its fish guide's record (192 bytes) in the slot's spare bytes, which retail never reads
-+     * or writes, just before the last 64 (Companions of Terra's).
++     * or writes, just before the last 64 (Companions of Terra's). Its tackle (32 bytes) is just before this.
 +     */
 +    char *FishingGuideBytes() { return unk_12F9C + sizeof(unk_12F9C) - 64 - 192; }
 +
