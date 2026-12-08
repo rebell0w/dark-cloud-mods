@@ -1,3 +1,5 @@
+diff --git a/port/src/game/battlemenu.cpp b/port/src/game/battlemenu.cpp
+index 622865b9..c8bfc52e 100644
 --- a/port/src/game/battlemenu.cpp
 +++ b/port/src/game/battlemenu.cpp
 @@ -19,6 +19,7 @@
@@ -8,7 +10,7 @@
  #include "eastking.hpp"
  #include "gamepad.hpp"
  #include "itemdata.hpp"
-@@ -7589,6 +7590,12 @@
+@@ -7589,6 +7590,12 @@ int MenuMoveKey() {
                      if (GamePad.Down(PAD_CROSS) != 0) {
                          decided = 1;
  
@@ -21,6 +23,8 @@
                          if (MenuMove.cursor == 0) {
                              stay = 0;
  
+diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
+index f0d0e889..addd07a3 100644
 --- a/port/src/game/dun/movechara.cpp
 +++ b/port/src/game/dun/movechara.cpp
 @@ -1,6 +1,7 @@
@@ -31,7 +35,8 @@
  
  #include <libvu0.h>
  
-@@ -1663,4 +1664,6 @@
+@@ -1662,7 +1663,10 @@ void DunMoveChara() {
+                     break;
                  case BT_REQUEST_ENTRANCE_WINDOW:
                      BtEventInfo.request = BT_REQUEST_NONE;
 -                    InitDunEnterMenu(0x17, selectMapNo, app::GameTakeResumeFloor());
@@ -40,7 +45,9 @@
 +                        InitDunEnterMenu(0x17, selectMapNo, floor >= 0 ? floor : resume);
 +                    }
                      BtGameModeFlag = BT_GAME_MODE_ENTRANCE_MENU;
-@@ -2034,7 +2037,7 @@
+                     break;
+                 case BT_REQUEST_ESCAPE_WINDOW:
+@@ -2034,7 +2038,7 @@ void DunMoveChara() {
                          break;
                  }
  
