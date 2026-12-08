@@ -10,8 +10,12 @@ Blender into Level 0 (flat wallpapered walls, carpet, a low tiled ceiling).
   textures/dun/mpd_pack/*-<new tag>.*            the pack's baked textures under the copy's path hash
   dun/mpd_pack/btw_main.mpd.assets/*.mod.gltf    the remodelled rooms (drawn in place of the temple's)
 
-Rounded corners and round pillars are squared, in the rooms and the same way in the copied map's collision (the
-edited collision members are read as they are; the camera volumes stay the temple's). Otherwise collision, camera
+Rounded corners and round pillars are squared, in the rooms and the same way in the copied map's collision and
+camera volumes (edited pack members are read as they are; squared volumes keep the camera out of squared corners).
+The temple's fittings go: sconces, carvings and lanterns, which raised to the ceiling would stretch into wedges and
+cones; a vase or statue you bump into becomes a plain pillar where its collision is. The temple's rooms 4 up come
+down to the corridors' 0 (rooms, collision, camera volumes, and in the game the item spots), so no room has a ramp
+in or out; the stairs and the sunken fountain room keep their heights. Otherwise collision, camera
 volumes and the gate's markers stay the temple's, so the rooms keep their walls where they were:
 each visual mesh keeps its walls (raised or cut to the ceiling, so rooms close) and floors, loses its overhangs,
 ceilings and crenels, and gets a flat ceiling over its floor (a stairway up, a tall shaft over its top step).
@@ -19,7 +23,9 @@ Materials say what each surface is, by game texture name (the Backrooms code swa
 d04b02 carpet, d04b03 ceiling, d04b05 the baseboard along the walls' feet. UVs are in world units, periods
 dividing a map cell's 160 units, so textures run on across cells whatever their 90 degree turn. Everything is cut
 into a 10 unit grid and aged by its vertex colours: shade where walls meet floor and ceiling, damp patches in the
-carpet, water stains on the tiles, grime on the paper.
+carpet, water stains on the tiles, grime on the paper, light pooled under the panels, and the odd dead panel (grey,
+no glow, no pool under it). Each floor piece also gets three odd objects from the towns' houses (tools/props.py),
+of which the game shows at most one per cell.
 """
 import itertools
 import json
@@ -28,6 +34,7 @@ import os
 import shutil
 import struct
 import sys
+import zlib
 
 import bmesh
 import bpy
@@ -46,6 +53,10 @@ GRID = 10.0         # floors, ceilings and walls cut this fine for their baked s
 MATS = {'wall': 'd04b01', 'floor': 'd04b02', 'ceiling': 'd04b03', 'base': 'd04b05'}
 STAIRS_UP, STAIRS_DOWN = 'd04o01', 'd04o02'
 SKIP_TEXTURES = ('d04b04',)  # its upright faces are the crenellated wall tops (alpha cut-outs); its level ones floor
+LEVEL_TOP = 4.5     # floors up to this high (the temple's raised rooms and the ramps up to them) come down to 0
+KEEP_LEVELS = (STAIRS_UP, STAIRS_DOWN, 'd04o03')  # the stairs and the sunken fountain room keep their heights
+DECOR = 11.5        # a separate upright part this small across is a fitting (sconce, lantern, vase, statue), not a wall
+DEAD_EVERY = 7      # about one ceiling panel in this many is dead
 
 SRC_MAP, NEW_MAP = 'd04main_a', 'btw_main'
 
@@ -114,6 +125,13 @@ def copy_textures(data, mod_data):
                 shutil.copyfile(os.path.join(folder, png), os.path.join(out, png.replace(old, new)))
         copied += 1
     print(f'btw: {copied} texture document(s) copied')
+
+
+def level(z, keep):
+    """A height with the rooms' floors made level: the temple's rooms 4 up (and the steps and ramps up to them)
+    come down to the corridors' 0, so no room has a ramp in or out. The game's item spots there come down too
+    (BackroomsFloorHeight). keep: a piece that keeps its heights (KEEP_LEVELS)."""
+    return 0.0 if not keep and 0.0 < z <= LEVEL_TOP else z
 
 
 def fit_center(pts):
@@ -218,8 +236,9 @@ def gltf_triangles(path):
     return out
 
 
-def square_collision(assets, pack_path, names):
-    """Squares the rooms' collision (the *_a.mds members) inside the copied map pack, point for point."""
+def square_collision(assets, pack_path, names, suffix):
+    """Squares and levels (level) the rooms' collision (suffix _a) or camera volumes (_v, which keep the camera out
+    of the walls) inside the copied map pack, point for point."""
     with open(pack_path, 'rb') as f:
         pack = bytearray(f.read())
     members, at = {}, 0
@@ -230,18 +249,20 @@ def square_collision(assets, pack_path, names):
         at += step
     moved = missing = 0
     for name in sorted(set(names)):
-        if name + '_a.mds' not in members:
+        if name + suffix + '.mds' not in members:
             continue
-        lo, hi = members[name + '_a.mds']
-        for tris in gltf_triangles(os.path.join(assets, name + '_a.gltf')).values():
+        lo, hi = members[name + suffix + '.mds']
+        seen = set()  # a point's every copy in the member moves at once (some volumes are drawn twice)
+        keep = name.startswith(KEEP_LEVELS)
+        for tris in gltf_triangles(os.path.join(assets, name + suffix + '.gltf')).values():
             square = square_map([[(x, z, y) for x, y, z in t] for t in tris])
-            seen = set()
             for p in (p for t in tris for p in t):
-                q = square.get((round(p[0], 2), round(p[2], 2)))
-                if q is None or p in seen:
+                q = square.get((round(p[0], 2), round(p[2], 2)), (p[0], p[2]))
+                y = level(p[1], keep)
+                if (q == (p[0], p[2]) and y == p[1]) or p in seen:
                     continue
                 seen.add(p)
-                old, new = struct.pack('<3f', *p), struct.pack('<3f', q[0], p[1], q[1])
+                old, new = struct.pack('<3f', *p), struct.pack('<3f', q[0], y, q[1])
                 i, found = pack.find(old, lo, hi), False
                 while i >= 0:
                     pack[i:i + 12] = new
@@ -251,7 +272,8 @@ def square_collision(assets, pack_path, names):
                 missing += not found
     with open(pack_path, 'wb') as f:
         f.write(pack)
-    print(f'btw: {moved} collision point(s) squared' + (f', {missing} not found in the pack' if missing else ''))
+    what = 'collision' if suffix == '_a' else 'camera volume'
+    print(f'btw: {moved} {what} point(s) squared or levelled' + (f', {missing} not found in the pack' if missing else ''))
 
 
 def shading_first(glb):
@@ -306,7 +328,125 @@ def piece_setup(name, world):
     # one flat ceiling per piece; a stairway up gets a tall shaft over its top step
     top = highest + CEIL if up else CEIL
     walls = BVHTree.FromPolygons(wall_verts, [list(p) for p in wall_polys]) if wall_polys else None
-    return {'stairs': stairs, 'up': up, 'floor': floor, 'top': top, 'walls': walls}
+    salt = zlib.crc32(name.rsplit('_', 1)[0].encode())  # picks the dead panels; a room's parts agree
+    return {'stairs': stairs, 'up': up, 'floor': floor, 'top': top, 'walls': walls, 'salt': salt}
+
+
+def tri_key(t):
+    """A triangle's identity across the piece's passes: its squared world points."""
+    return tuple(sorted((round(p[0], 2), round(p[1], 2), round(p[2], 2)) for p in t))
+
+
+def collision_walls(path, keep):
+    """The upright faces of a room's collision, squared and levelled like the room: [(x0, y0, x1, y1, z low,
+    z high)], Blender world units. keep: as level's."""
+    tris = [[(x, -z, level(y, keep)) for x, y, z in t] for ts in gltf_triangles(path).values() for t in ts]
+    square = square_map(tris)
+    out = []
+    for t in tris:
+        t = [(*square.get((round(x, 2), round(y, 2)), (x, y)), z) for x, y, z in t]
+        a, b, c = (Vector(p) for p in t)
+        n = (b - a).cross(c - a)
+        if n.length < 1e-6 or abs(n.normalized().z) > 0.7:
+            continue
+        xs, ys = [p[0] for p in t], [p[1] for p in t]
+        out.append((min(xs), min(ys), max(xs), max(ys), min(p[2] for p in t), max(p[2] for p in t)))
+    return out
+
+
+def fittings(world, coll, floor, stairs):
+    """The temple's fittings among a piece's upright faces: separate parts under DECOR across. Raised to the
+    ceiling they would stretch into wedges, cones and floating cubes. Boxed in means collision faces on all four
+    sides of it, running beside it, at its height. One the collision doesn't box in goes if it's detailed or hangs
+    off the floor (sconces, carvings, lanterns over nothing); a plain one on the floor stays (a corner block). A
+    detailed one it does box in (a vase, a statue) is a plain square pillar instead, from the floor to the ceiling
+    where its collision box stands, so it still shows where you can't walk; a plain one (a block by the stairs)
+    stays as it is. world: squared triangles, Blender world points; coll: collision_walls; floor, stairs: the
+    piece's (a stairway's floor is its landing, so nothing there counts as standing on it).
+    Returns (keys of the triangles to drop, [(x0, y0, x1, y1, z low) per pillar])."""
+    key = lambda p: (round(p[0], 2), round(p[1], 2), round(p[2], 2))
+    parent = {}
+
+    def find(k):
+        while parent.setdefault(k, k) != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    upright, level = [], []
+    for t in world:
+        a, b, c = (Vector(p) for p in t)
+        n = (b - a).cross(c - a)
+        if n.length > 1e-6 and abs(n.normalized().z) > 0.7:
+            level.append(t)
+        elif n.length > 1e-6:
+            upright.append(t)
+            ks = [key(p) for p in t]
+            for k in ks[1:]:
+                parent[find(k)] = find(ks[0])
+    parts = {}
+    for t in upright:
+        parts.setdefault(find(key(t[0])), []).append(t)
+    drop, boxes, gone = set(), [], set()
+    for part in parts.values():
+        pts = [p for t in part for p in t]
+        lo = [min(p[i] for p in pts) for i in range(3)]
+        hi = [max(p[i] for p in pts) for i in range(3)]
+        if max(hi[0] - lo[0], hi[1] - lo[1]) >= DECOR:
+            continue
+        cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+        sides = ([], [], [], [])  # collision faces left, below, right, above it (x or y of each)
+        for x0, y0, x1, y1, zl, zh in coll:
+            if not (zl < hi[2] + 1 and lo[2] - 1 < zh):
+                continue
+            if x1 - x0 < 0.5 and y0 < hi[1] and y1 > lo[1]:  # runs along y, beside it
+                x = (x0 + x1) / 2
+                if lo[0] - 3 <= x < cx:
+                    sides[0].append(x)
+                elif cx < x <= hi[0] + 3:
+                    sides[2].append(x)
+            elif y1 - y0 < 0.5 and x0 < hi[0] and x1 > lo[0]:  # runs along x, beside it
+                y = (y0 + y1) / 2
+                if lo[1] - 3 <= y < cy:
+                    sides[1].append(y)
+                elif cy < y <= hi[1] + 3:
+                    sides[3].append(y)
+        boxed = all(sides)
+        plain = len(part) <= 8
+        if plain and (boxed or (lo[2] <= floor + 1 and not stairs)):
+            continue  # a plain block with its own collision, or on a room's floor (not a stairway's landing)
+        drop.update(tri_key(t) for t in part)
+        gone.update(key(p) for t in part for p in t)
+        if boxed and not plain:  # the pillar stands where the collision box does (its outline: some are stacked)
+            boxes.append([min(sides[0]), min(sides[1]), max(sides[2]), max(sides[3]), lo[2]])
+    drop.update(tri_key(t) for t in level if all(key(p) in gone for p in t))  # a dropped fitting's top and bottom
+    # a statue's parts (base, body, arms) make one pillar
+    merged = True
+    while merged:
+        merged = False
+        for i, j in itertools.combinations(range(len(boxes)), 2):
+            a, b = boxes[i], boxes[j]
+            if a[0] <= b[2] + 1 and b[0] <= a[2] + 1 and a[1] <= b[3] + 1 and b[1] <= a[3] + 1:
+                boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]), min(a[4], b[4])]
+                del boxes[j]
+                merged = True
+                break
+    return drop, [tuple(b) for b in boxes]
+
+
+def pillar(box, floor, top):
+    """A plain square pillar's sides as remodel triangles (outward, floor up to the ceiling)."""
+    x0, y0, x1, y1, z0 = box
+    z0 = min(z0, floor)
+    out = []
+    for (ax, ay), (bx, by), (nx, ny) in (((x0, y0), (x1, y0), (0, -1)), ((x1, y0), (x1, y1), (1, 0)),
+                                         ((x1, y1), (x0, y1), (0, 1)), ((x0, y1), (x0, y0), (-1, 0))):
+        quad = [Vector((ax, ay, z0)), Vector((bx, by, z0)), Vector((bx, by, top)), Vector((ax, ay, top))]
+        for t in (quad[:3], [quad[0], quad[2], quad[3]]):
+            if (t[1] - t[0]).cross(t[2] - t[0]).dot(Vector((nx, ny, 0))) < 0:
+                t = [t[0], t[2], t[1]]
+            out.append(('wall', t, z0))
+    return out
 
 
 def noise(u, v, scale):
@@ -322,15 +462,45 @@ PANELS = ((1, 0), (3, 2))  # make_textures.py's lit ceiling tiles, cells of the 
 PANEL_HALF = 8.0           # half a panel's lit diffuser, world units
 
 
-def panel_light(role, p, top):
-    """How much the fluorescent panels overhead light this point: on the ceiling a glow round each panel (1 on
-    it), elsewhere pools under them (about 1 straight under a panel, summed over the panels near by)."""
+def dead(k, m, i, salt):
+    """Whether panel i of the ceiling tile period (k, m) is dead; salt (one per room piece) picks which."""
+    return ((k * 73856093) ^ (m * 19349663) ^ (i * 83492791) ^ salt) % DEAD_EVERY == 0
+
+
+def on_dead_panel(p, salt):
+    """Whether this ceiling point is on a dead panel's diffuser."""
+    gx, gz = p.x, -p.y
+    k, m = math.floor(gx / CEIL_PERIOD), math.floor(gz / CEIL_PERIOD)
+    cell = CEIL_PERIOD / 4
+    return any(dead(k, m, i, salt) and abs(gx - k * CEIL_PERIOD - (cx + 0.5) * cell) <= PANEL_HALF + 0.01
+               and abs(gz - m * CEIL_PERIOD - (cy + 0.5) * cell) <= PANEL_HALF + 0.01
+               for i, (cx, cy) in enumerate(PANELS))
+
+
+def panel_edges(lo, hi, axis):
+    """Where panel diffusers start and end along Blender x (axis 0) or y (1), between lo and hi: cuts there keep a
+    dead panel's darkness on the panel."""
+    cell = CEIL_PERIOD / 4
+    offsets = sorted({(c[axis] + 0.5) * cell + s * PANEL_HALF for c in PANELS for s in (-1, 1)})
+    sign = 1 if axis == 0 else -1  # Blender y is -glTF z
+    out = []
+    for k in range(math.floor(min(sign * lo, sign * hi) / CEIL_PERIOD) - 1,
+                   math.floor(max(sign * lo, sign * hi) / CEIL_PERIOD) + 2):
+        out += [sign * (k * CEIL_PERIOD + o) for o in offsets]
+    return [v for v in out if lo < v < hi]
+
+
+def panel_light(role, p, top, salt):
+    """How much the fluorescent panels overhead light this point: on the ceiling a glow round each lit panel (1 on
+    it), elsewhere pools under them (about 1 straight under a panel, summed over the lit panels near by)."""
     gx, gz = p.x, -p.y  # the ceiling's UVs run in glTF x and z
     cell = CEIL_PERIOD / 4
     total = 0.0
     for k in range(math.floor(gx / CEIL_PERIOD) - 1, math.floor(gx / CEIL_PERIOD) + 2):
         for m in range(math.floor(gz / CEIL_PERIOD) - 1, math.floor(gz / CEIL_PERIOD) + 2):
-            for cx, cy in PANELS:
+            for i, (cx, cy) in enumerate(PANELS):
+                if dead(k, m, i, salt):
+                    continue
                 px, pz = k * CEIL_PERIOD + (cx + 0.5) * cell, m * CEIL_PERIOD + (cy + 0.5) * cell
                 d = math.hypot(max(abs(gx - px) - PANEL_HALF, 0.0), max(abs(gz - pz) - PANEL_HALF, 0.0))
                 if role == 'ceiling':
@@ -352,7 +522,7 @@ def shade(role, p, zf, piece):
         k *= 1.0 - 0.22 * math.exp(-max(top - p.z, 0.0) / 4.0)
         if role == 'wall':
             k *= 1.0 - 0.14 * noise(p.x + p.y, p.z, 1 / 23.0)
-        k *= 0.84 + 0.28 * min(panel_light(role, p, top), 1.3)
+        k *= 0.84 + 0.28 * min(panel_light(role, p, top, piece['salt']), 1.3)
         return (k, k * 0.98, k * 0.92, 1.0)
     walls = piece['walls']
     d = 40.0
@@ -362,11 +532,13 @@ def shade(role, p, zf, piece):
             d = hit[3]
     if role == 'floor':
         k = (1.0 - 0.35 * math.exp(-d / 4.0)) * (1.0 - 0.24 * noise(p.x, p.y, 1 / 31.0))
-        k *= 0.76 + 0.40 * min(panel_light(role, p, top), 1.3)
+        k *= 0.76 + 0.40 * min(panel_light(role, p, top, piece['salt']), 1.3)
         return (k, k * 0.96, k * 0.86, 1.0)
     k = (1.0 - 0.25 * math.exp(-d / 4.0)) * (1.0 - 0.16 * noise(p.x + 17.0, p.y - 5.0, 1 / 27.0))
-    glow = panel_light(role, p, top)
+    glow = panel_light(role, p, top, piece['salt'])
     k *= 1.0 + 0.9 * glow
+    if on_dead_panel(p, piece['salt']):
+        k *= 0.42  # a dead tube: the diffuser grey
     return (k, k * (0.95 + 0.05 * glow), k * (0.82 + 0.18 * glow), 1.0)
 
 
@@ -385,7 +557,8 @@ def remodel(ob, square, piece):
     for lt in me.loop_triangles:
         tex = names[lt.material_index] if lt.material_index < len(names) else ''
         a, b, c = (to_world @ me.vertices[i].co for i in lt.vertices)
-        a, b, c = (Vector((*square.get((round(p.x, 2), round(p.y, 2)), (p.x, p.y)), p.z)) for p in (a, b, c))
+        a, b, c = (Vector((*square.get((round(p.x, 2), round(p.y, 2)), (p.x, p.y)), level(p.z, piece['keep'])))
+                   for p in (a, b, c))
         n = (b - a).cross(c - a)
         if n.length < 1e-6:
             continue
@@ -396,10 +569,10 @@ def remodel(ob, square, piece):
         if abs(n.z) > 0.7:
             if n.z < 0:
                 b, c = c, b
-            if max(a.z, b.z, c.z) < FLOOR_TOP or piece['up']:
+            if (max(a.z, b.z, c.z) < FLOOR_TOP or piece['up']) and tri_key((a, b, c)) not in piece['drop']:
                 tris.append(('floor', [a, b, c], 0.0))
                 tris.append(('ceiling', [Vector((p.x, p.y, top)) for p in (a, c, b)], 0.0))
-        elif not tex.startswith(SKIP_TEXTURES):
+        elif not tex.startswith(SKIP_TEXTURES) and tri_key((a, b, c)) not in piece['drop']:
             authored = sum((turn @ corner_normals[li].vector for li in lt.loops), Vector())
             if authored.length > 1e-6 and n.dot(authored) < 0:
                 b, c = c, b
@@ -407,6 +580,7 @@ def remodel(ob, square, piece):
             if (corners[1] - corners[0]).cross(corners[2] - corners[0]).length > 1e-4:
                 low = min(p.z for p in corners)
                 tris.append(('wall', corners, low if low < FLOOR_TOP else piece['floor']))
+    tris += [t for box in piece.pop('pillars', ()) for t in pillar(box, piece['floor'], top)]  # once a piece
 
     bm = bmesh.new()
     zf_layer = bm.faces.layers.float.new('zf')
@@ -422,6 +596,8 @@ def remodel(ob, square, piece):
         hi = [max(v.co[i] for v in bm.verts) for i in range(2)]
         planes = [((k * GRID, 0, 0), (1, 0, 0)) for k in range(math.floor(lo[0] / GRID) + 1, math.ceil(hi[0] / GRID))]
         planes += [((0, k * GRID, 0), (0, 1, 0)) for k in range(math.floor(lo[1] / GRID) + 1, math.ceil(hi[1] / GRID))]
+        planes += [((x, 0, 0), (1, 0, 0)) for x in panel_edges(lo[0], hi[0], 0)]
+        planes += [((0, y, 0), (0, 1, 0)) for y in panel_edges(lo[1], hi[1], 1)]
         if not piece['stairs']:
             for zf in sorted({round(f[zf_layer], 2) for f in bm.faces if f.material_index == 0}):
                 planes += [((0, 0, zf + BASE), (0, 0, 1)), ((0, 0, zf + 12.0), (0, 0, 1))]
@@ -482,9 +658,13 @@ def main():
     mod_data = os.path.join(mod_dir, 'data')
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(mod_dir))), 'ModManager'))
     import modelkit
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import props
 
     assets, models = copy_pack(data, mod_data)
     copy_textures(data, mod_data)
+    lib = props.library(data, mod_data)
+    placed = {}  # piece model: its odd objects [(slot, pose)]
     rel_assets = f'dun/mpd_pack/{NEW_MAP}.mpd.assets'
     temp = os.path.join(bpy.app.tempdir or os.path.dirname(os.path.abspath(__file__)), 'btw_room.glb')
     done, rooms = 0, []
@@ -497,26 +677,46 @@ def main():
         bpy.ops.import_scene.gltf(filepath=os.path.join(assets, name + '.gltf'))
         bpy.context.view_layer.update()  # world matrices of nested nodes (the gates' doors) are stale until then
         meshes = [ob for ob in bpy.context.scene.objects if ob.type == 'MESH']
+        keep = name.startswith(KEEP_LEVELS)
         world = []
         for ob in meshes:
             ob.data.calc_loop_triangles()
-            world += [[tuple(ob.matrix_world @ ob.data.vertices[i].co) for i in lt.vertices]
-                      for lt in ob.data.loop_triangles]
+            for lt in ob.data.loop_triangles:
+                pts = [ob.matrix_world @ ob.data.vertices[i].co for i in lt.vertices]
+                world.append([(p.x, p.y, level(p.z, keep)) for p in pts])
         square = square_map(world)
         squared = [[(*square.get((round(x, 2), round(y, 2)), (x, y)), z) for x, y, z in t] for t in world]
         piece = piece_setup(name, squared)
+        piece['keep'] = keep
+        coll = os.path.join(assets, name.rsplit('_', 1)[0] + '_a.gltf')
+        piece['drop'], piece['pillars'] = fittings(squared, collision_walls(coll, keep) if os.path.exists(coll) else [],
+                                                   piece['floor'], piece['stairs'])
+        fitted = (f', floor {piece["floor"]}, {len(piece["drop"])} fitting face(s) dropped, '
+                  f'{len(piece["pillars"])} pillar(s)')
         count = sum(remodel(ob, square, piece) for ob in meshes)
+        if not keep and not piece['stairs']:
+            floor_slot = list(MATS).index('floor')
+            floor = [ob.matrix_world @ poly.center for ob in meshes for poly in ob.data.polygons
+                     if poly.material_index == floor_slot and abs((ob.matrix_world @ poly.center).z - piece['floor']) < 1.0]
+            items = props.slots(name, piece, lib, floor)
+            for slot, prop, pose, mode in items:
+                props.add_slot(slot, prop, pose, piece)
+            if items:
+                placed[name] = [(slot, pose) for slot, _, pose, _ in items]
+                fitted += ', objects ' + ' '.join(f'{prop["name"]}/{mode}' for _, prop, _, mode in items)
         bpy.ops.export_scene.gltf(filepath=temp, export_format='GLB', export_yup=True, export_apply=False,
                                   export_texcoords=True, export_normals=True, export_materials='EXPORT',
                                   export_vertex_color='ACTIVE', export_image_format='NONE', export_animations=False, export_skins=False,
                                   export_morph=False, export_extras=False)
         shading_first(temp)
         modelkit.install(mod_data, mod_dir, f'{rel_assets}/{name}.gltf', temp)
-        print(f'btw: {name}: {count} faces, {len(square)} point(s) squared')
+        print(f'btw: {name}: {count} faces, {len(square)} point(s) squared' + fitted)
         done += 1
         rooms.append(name.rsplit('_', 1)[0])  # d04g01_0 draws d04g01, whose collision is d04g01_a
     print(f'btw: {done} room pieces remodelled')
-    square_collision(assets, os.path.join(mod_data, 'dun', 'mpd_pack', NEW_MAP + '.mpd'), rooms)
+    for suffix in ('_a', '_v'):
+        square_collision(assets, os.path.join(mod_data, 'dun', 'mpd_pack', NEW_MAP + '.mpd'), rooms, suffix)
+    props.write_additions(mod_data, NEW_MAP + '.mpd', assets, placed)
 
 
 main()

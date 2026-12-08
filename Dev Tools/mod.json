@@ -1,6 +1,6 @@
 {
   "name": "Dev Tools",
-  "version": "0.3",
+  "version": "0.4",
   "author": "Claude",
-  "description": "Testing aids for mod authors. Open a dungeon's floor list down to any floor, so you can test deep floors without playing down to them: Mod Manager > Settings > Dev Tools (or the game option --reach DUNGEON:FLOOR). Give yourself Atla with --atla TOWN:ATLA,... (0 = Norune; e.g. --atla 0:96,97,98 for the Companions of Terra dog). Set DC_AUTOSAVE=1 to keep the floor autosave on in --jump and headless test runs. What it gives is saved with the game, so test on a copy of your save. Needs a rebuild (Build & Play)."
+  "description": "Testing aids for mod authors. Start a test game at any chapter: Mod Manager > Settings > Dev Tools > 'Start a test game in' (or the game options --jump PLACE --story CHAPTER): a new game set to that chapter's story progress, party and earlier dungeons, started right in that town or dungeon with its floors open. Open a dungeon's floor list down to any floor in your own save (--reach DUNGEON:FLOOR). Give yourself Atla with --atla TOWN:ATLA,... (0 = Norune; e.g. --atla 0:96,97,98 for the Companions of Terra dog). Set DC_AUTOSAVE=1 to keep the floor autosave on in --jump and headless test runs. What --reach and --atla give is saved with the game, so test on a copy of your save. Needs a rebuild (Build & Play)."
 }

@@ -75,3 +75,63 @@
      } else {
 +        NowDngMap->DrawRaster(CharaFrame);
          NowDngMap->DrawFireFreeStyle(CharaFrame, NowCamera__3);
+@@ -2578,1 +2578,1 @@
+-        if (infoMap != 0 && NowDngMap->map_type == 1) {
++        if (infoMap != 0 && NowDngMap->map_type == 1 && !BackroomsBigFixedMap()) { // Beyond the Walls: no mini-map
+--- a/port/src/game/dungeonparts.cpp
++++ b/port/src/game/dungeonparts.cpp
+@@ -1810,3 +1810,5 @@
+ }
+ 
++float BackroomsFloorHeight(float y); // Beyond the Walls (backrooms.cpp)
++
+ int SearchiDoPutArea(MAPPARTS *cells, int x, int y, int width, int height, float *pos) {
+@@ -1896,3 +1898,3 @@
+     pos[0] = min_x + ScaledRand(span_x);
+-    pos[1] = quad[0][1];
++    pos[1] = BackroomsFloorHeight(quad[0][1]); // Beyond the Walls: the rooms' floors are level
+     pos[2] = min_z + ScaledRand(span_z);
+--- a/port/src/game/dungeonmap.cpp
++++ b/port/src/game/dungeonmap.cpp
+@@ -343,1 +343,3 @@
++void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed); // Beyond the Walls (backrooms.cpp)
++
+ void CDungeonMap::DrawMap(CCameraFollow *camera, CFrameVu1 * /*player*/) {
+@@ -477,1 +479,2 @@
++            BackroomsCellProps(part.frame, 6, col + row * kMapWidth, this->map_seed); // Beyond the Walls: odd objects
+             part.Draw();
+@@ -3239,1 +3242,4 @@
++bool BackroomsBigFixedMap(); // Beyond the Walls (backrooms.cpp)
++int  BackroomsLevelSeed();
++
+ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+@@ -3244,7 +3250,14 @@
+     int near_dist;
+ 
++    // Beyond the Walls: a Backrooms level is laid out the same on every visit, and as big as the grid takes.
++    const bool  backrooms = BackroomsBigFixedMap();
++    const float room_span = backrooms ? 4.0f : 2.0f; // rooms 3-6 cells a side there, else 3-4
++    if (backrooms) {
++        room_max = 16; // rooms[16]
++    }
++
+     // A floor that is built for the first time picks the seed it is built from.
+     if (first_build != 0) {
+-        this->map_seed = static_cast<int>(static_cast<float>(rand()) / 100000.0f);
++        this->map_seed = backrooms ? BackroomsLevelSeed() : static_cast<int>(static_cast<float>(rand()) / 100000.0f);
+         srand(this->map_seed);
+     }
+@@ -3297,4 +3297,4 @@
+         while (done == 0) {
+-            w = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
+-            h = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            w = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            h = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
+             x = static_cast<int>((static_cast<float>(16 - w) * static_cast<float>(rand())) / 2147483648.0f);
+@@ -3327,4 +3327,4 @@
+         while (done == 0) {
+-            w = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
+-            h = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            w = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            h = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
+             x = static_cast<int>((static_cast<float>(16 - w) * static_cast<float>(rand())) / 2147483648.0f);

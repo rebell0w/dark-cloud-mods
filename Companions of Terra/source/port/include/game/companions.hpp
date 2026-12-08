@@ -106,15 +106,16 @@ struct Look {
     int         walk;
     int         run;
     bool        flies; // follows at shoulder height on its wings, landing when the player stands still
+    bool        hops;  // bounds along in hops (the hare)
 };
 
 /**
- * The look of a companion: the dog (with its bandana once Inseparable) or the owl.
+ * The look of a companion: the dog (with its bandana once Inseparable), the owl or the hare.
  */
 Look LookOf(int index);
 
 /**
- * The town a companion lives in (MapNo: 0 Norune, 1 Matataki), or -1 for one with no home yet.
+ * The town a companion lives in (MapNo: 0 Norune, 1 Matataki, 14 Brownboo), or -1 for one with no home yet.
  */
 int HomeTown(int index);
 
@@ -123,6 +124,38 @@ int HomeTown(int index);
  * its room is explored. About one chest in three, two in three once Loyal; the same chests each time.
  */
 bool OwlMarksChest(const float *pos);
+
+/**
+ * The hare's ability on Gilda dropped in a dungeon: the amount with its share added (15%, 30% once Loyal).
+ */
+int HareGilda(int gold);
+
+/**
+ * The hare's ability on rare drops: percentage points added to a monster's rare-item roll (and three times
+ * as many to its element-attachment roll). 0 without the hare, 2, or 4 once Loyal.
+ */
+int HareLuck();
+
+/**
+ * Whether the wild Moon Hare waits on this dungeon's floors: the Brownboo keeper has asked Toan to look for
+ * it in Wise Owl Forest and it has not been found yet.
+ */
+bool HareInForest(int map_no);
+
+/**
+ * How far from where Toan starts a floor the wild hare waits, at least.
+ */
+float HareWaitAway();
+
+/**
+ * Toan has reached the wild hare: it bounds off home to Brownboo, and the dungeon says so.
+ */
+void HareFound();
+
+/**
+ * Draws the dungeon's companion notice (the hare found), if one is showing; once per dungeon frame.
+ */
+void DungeonNoticeDraw();
 
 /**
  * The dungeon moved from floor from_floor to to_floor (both counted from zero): a floor taken in turn

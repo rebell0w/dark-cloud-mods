@@ -73,8 +73,8 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
              if (water <= 0.0f) {
 diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
 --- a/port/src/game/dun/gameloop.cpp	2026-12-07 13:59:23.000253200 -0600
-+++ b/port/src/game/dun/gameloop.cpp	2026-12-07 16:51:04.286762800 -0600
-@@ -318,6 +318,153 @@
++++ b/port/src/game/dun/gameloop.cpp	2026-12-08 07:09:32.178670400 -0600
+@@ -318,6 +318,291 @@
  
  } // namespace
  
@@ -87,9 +87,14 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
 +    int         walk;
 +    int         run;
 +    bool        flies;
++    bool        hops;
 +};
 +bool        Loyal(const char *id);
 +void        FloorPicked();
++bool        HareInForest(int map_no);
++void        HareFound();
++void        DungeonNoticeDraw();
++float       HareWaitAway();
 +int         ActiveIndex();
 +const char *Id(int index);
 +Look        LookOf(int index);
@@ -111,6 +116,21 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
 +constexpr float kDogFollow = 18.0f;  // how far behind the player it settles
 +constexpr float kDogSnap = 120.0f;   // farther than this (a warp, a new floor) and it reappears behind
 +constexpr float kFlyHeight = 9.0f;
++constexpr float kBound = 1.8f;       // a hopper's bound: how high
++constexpr float kBoundLength = 7.0f; // and how far
++float           companionHop = 0.0f; // a hopper's distance along its bounds
++
++// The wild Moon Hare, waiting on a Wise Owl Forest floor once the Brownboo keeper has asked after it. Toan
++// walking up to it finds it; it bounds away out of sight, home to Brownboo.
++CDataAlloc2<1> WildHareBuffer(-1);
++CCharacter     WildHare;
++bool           wildHareLoaded = false;
++int            wildHareState = 0; // 0 not placed yet, 1 waiting, 2 bounding away, 3 gone
++int            wildHareFrames = 0;
++float          wildHareHop = 0.0f;
++
++constexpr int   kWildHareTextureBlock = 69; // free beside the follower's 68
++constexpr float kWildHareReach = 22.0f;     // Toan this close finds it
 +
 +bool CompanionDogShown() {
 +    return companionDogLoaded && BtEventMode == 0 && NowDngMap->map_type == 1 && BtActStatus.player_visible != 0 &&
@@ -168,6 +188,10 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
 +        at[2] += dz / distance * step;
 +        CompanionDog.SetRotation(0.0f, std::atan2(dx, dz), 0.0f);
 +        motion = step > 1.6f ? companionLook.run : companionLook.walk;
++        if (companionLook.hops) {
++            companionHop += step;
++            at[1] += kBound * std::abs(std::sin(3.1416f * companionHop / kBoundLength));
++        }
 +    }
 +    CompanionDog.SetPosition(at);
 +
@@ -223,20 +247,135 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
 +    std::println("companions: {} follows on this floor", companions::Id(companionIndex));
 +}
 +
++bool WildHareShown() {
++    return wildHareLoaded && (wildHareState == 1 || wildHareState == 2) && BtEventMode == 0 && NowDngMap->map_type == 1 &&
++           BtActStatus.player_visible != 0 && EdEventInfo.player_draw != 0;
++}
++
++void WildHareSetMotion(int motion) {
++    if (WildHare.motion_no != motion) {
++        WildHare.motion_no = motion;
++        WildHare.motion_flags = 0;
++        WildHare.motion_speed = -1.0f;
++    }
++}
++
++void WildHareStep() {
++    if (!wildHareLoaded || wildHareState == 3 || BtEventMode != 0 || BtActStatus.player_visible == 0 || NowDngMap->map_type != 1) {
++        return;
++    }
++
++    sceVu0FVECTOR player;
++    sceVu0CopyVector(player, CharaFrame->position);
++
++    // Placed once the floor is under way, on open ground away from Toan, chests and Atla.
++    if (wildHareState == 0) {
++        sceVu0FVECTOR spot = {0.0f, 0.0f, 0.0f, 1.0f};
++        for (int attempt = 0; attempt < 24; attempt++) {
++            SearchiDoPutArea(NowDngMap->cells, 0, 0, 20, 20, spot);
++            const float dx = spot[0] - player[0];
++            const float dz = spot[2] - player[2];
++            if (std::sqrt(dx * dx + dz * dz) >= companions::HareWaitAway() && NowDngMap->CheckTreasureBox(spot, 20.0f) != 0 &&
++                NowDngMap->CheckAtra(spot, 20.0f) != 0) {
++                spot[1] = player[1];
++                spot[3] = 1.0f;
++                WildHare.SetPosition(spot);
++                WildHare.SetRotation(0.0f, static_cast<float>(attempt) * 0.9f, 0.0f);
++                wildHareState = 1;
++                std::println("companions: the wild hare waits at {:.0f} {:.0f}", spot[0], spot[2]);
++                break;
++            }
++        }
++        if (wildHareState == 0) {
++            wildHareState = 3; // no room for it on this floor; it waits on another
++        }
++        WildHare.Step();
++        return;
++    }
++
++    const float dx = WildHare.pos[0] - player[0];
++    const float dz = WildHare.pos[2] - player[2];
++    const float distance = std::max(std::sqrt(dx * dx + dz * dz), 0.01f);
++
++    if (wildHareState == 1) {
++        WildHareSetMotion(wildHareFrames++ % 400 < 300 ? 0 : 1);
++        if (distance < kWildHareReach) {
++            companions::HareFound();
++            wildHareState = 2;
++            wildHareFrames = 0;
++            WildHare.SetRotation(0.0f, std::atan2(dx, dz), 0.0f);
++        }
++    } else {
++        // Bounding away from Toan, out of sight after a few seconds.
++        const float step = 2.0f;
++        wildHareHop += step;
++        sceVu0FVECTOR at = {WildHare.pos[0] + dx / distance * step, player[1] + kBound * std::abs(std::sin(3.1416f * wildHareHop / kBoundLength)),
++                            WildHare.pos[2] + dz / distance * step, 1.0f};
++        WildHare.SetPosition(at);
++        WildHare.SetRotation(0.0f, std::atan2(dx, dz), 0.0f);
++        WildHareSetMotion(4);
++        if (++wildHareFrames > 100) {
++            wildHareState = 3;
++        }
++    }
++    WildHare.Step();
++}
++
++void WildHareDraw() {
++    if (!WildHareShown()) {
++        return;
++    }
++    TexManager.ReloadTexture(Vif1Packet, kWildHareTextureBlock);
++    WildHare.Draw();
++}
++
++void WildHareLoad() {
++    wildHareLoaded = false;
++    wildHareState = 0;
++    wildHareFrames = 0;
++    wildHareHop = 0.0f;
++    if (!companions::HareInForest(selectMapNo)) {
++        return;
++    }
++
++    const companions::Look look = companions::LookOf(2);
++    WildHareBuffer.used = 0;
++    WildHare.Initialize();
++    LoadFile(const_cast<char *>(look.model), read_buffer, nullptr);
++    wait_now_loading_vsync();
++    WildHare.LoadPackData2(read_buffer, "info.cfg", &WildHareBuffer, kWildHareTextureBlock, &WildHareBuffer, 0);
++    if (WildHare.frame == nullptr) {
++        std::println("companions: the wild hare's model failed to load");
++        return;
++    }
++
++    CFrameAttr attr;
++    attr.clip_enable = false;
++    attr.fog_enable = true;
++    WildHare.frame->SetAttr(attr, 1, 4);
++    WildHare.SetScale(look.scale, look.scale, look.scale);
++    WildHare.motion_no = 0;
++    WildHare.motion_flags = 0;
++    WildHare.motion_speed = -1.0f;
++    wildHareLoaded = true;
++    std::println("companions: the wild hare is somewhere on this floor");
++}
++
 +} // namespace
 +
  /* The effect that plays as the player escapes the dungeon. */
  CCharacter EscapeEffect;
  
-@@ -1324,6 +1471,7 @@
+@@ -1324,6 +1609,8 @@
      SetDataBuffer(&MotionData, 10000);
      SetDataBuffer(&CharaModelBuffer, 0x33450);
      SetDataBuffer(&MasekiModelBuffer, 0xFDE8);
 +    SetDataBuffer(&CompanionModelBuffer, 0x10000);
++    SetDataBuffer(&WildHareBuffer, 0x10000);
      SetDataBuffer(&TextureData, 0xB3B0);
      SetDataBuffer(&BtSystemScriptFileBuffer, 0x88B8);
      SetDataBuffer(&BtMesBuffer, 0x2904);
-@@ -1870,6 +2018,7 @@
+@@ -1870,6 +2157,7 @@
                  }
  
                  BtEventInfo.entrance_result = nullptr;
@@ -244,27 +383,38 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                  static_cast<CDngStatusData *>(UserStatus)->SetNowFloor(floor);
                  BtGameModeFlag = BT_GAME_MODE_PLAY;
              }
-@@ -2296,6 +2445,7 @@
+@@ -2296,6 +2584,8 @@
      }
  
      NowDngMap->DrawNPCDraw();
 +    CompanionDogDraw();
++    WildHareDraw();
      mainItemModel.Draw();
      TexManager.ReloadTexture(Vif1Packet, 6);
      DrawWaterLing();
-@@ -2929,6 +3079,7 @@
+@@ -2592,6 +2882,7 @@
+         topStatusInfo(rogoY3, itemNowSel, UserStatus->cur_floor);
+         BtStatusErrDraw(rogoY3);
+         gfx::SetUiAnchor({});
++        companions::DungeonNoticeDraw(); // Companions of Terra
+ 
+         for (CHitValue &value : HitValue) {
+             value.Draw();
+@@ -2929,6 +3220,8 @@
      StepWaterLing();
      NowDngMap->StepTrapCircle();
      Trap_Circle.Step();
 +    CompanionDogStep();
++    WildHareStep();
  
      if (EscapeFlag != 0) {
          EscapeEffect.Step();
-@@ -3751,6 +3902,7 @@
+@@ -3751,6 +4044,8 @@
      std::string   steal_model_name = std::format("kara0{}.mds", selectMapNo + 1);
      unsigned int *steal_model_data = GetPackFile(read_buffer, steal_model_name.data(), nullptr);
      StealModel = static_cast<CFrameVu1 *>(LoadMDSFile(steal_model_data, &MainModelBuffer, 0, nullptr, nullptr));
 +    CompanionDogLoad();
++    WildHareLoad();
  
      MasekiModelBuffer.used = 0;
      LoadFile("dun/effect/maseki_ex.chr", read_buffer, nullptr);
@@ -497,6 +647,51 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
      return out;
  }
  
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/monstorunit.cpp b/port/src/game/monstorunit.cpp
+--- a/port/src/game/monstorunit.cpp	2026-12-08 07:07:34.767370500 -0600
++++ b/port/src/game/monstorunit.cpp	2026-12-08 07:08:37.341732800 -0600
+@@ -1024,6 +1024,11 @@
+     }
+ }
+ 
++namespace companions {
++int HareGilda(int gold); // Companions of Terra, companions.cpp
++int HareLuck();
++} // namespace companions
++
+ int CMonstorUnit::SelectAttachi() {
+     auto chance = static_cast<int>(100.0f * static_cast<float>(rand()) / 2147483648.0f);
+ 
+@@ -1044,7 +1049,8 @@
+ 
+     int item = -1;
+ 
+-    if (chance < 30 && changed) {
++    // Companions of Terra: the hare tips it toward the rarer element attachment.
++    if (chance < 30 + 3 * companions::HareLuck() && changed) {
+         item = best + ITEM_ATTACH_START;
+ 
+         if (item < ITEM_ATTACH_START || item >= ITEM_ATTACH_ELEMENT_END) {
+@@ -2239,7 +2245,9 @@
+                         if (monster[current_monster].kind != MONSTER_KIND_NO_LOCK_ON && monster[current_monster].drops_items != 0) {
+                             std::println("************ item = {} ************ ", monster[current_monster].drop_item);
+ 
+-                            if (monster[current_monster].drop_item == -1 && monster[current_monster].rare_item != -1 && (100.0f * static_cast<float>(rand()) / 2147483648.0f) < 10.0f) {
++                            // Companions of Terra: the hare adds a little luck to the rare item's 10%.
++                            if (monster[current_monster].drop_item == -1 && monster[current_monster].rare_item != -1 &&
++                                (100.0f * static_cast<float>(rand()) / 2147483648.0f) < 10.0f + static_cast<float>(companions::HareLuck())) {
+                                 monster[current_monster].drop_item = monster[current_monster].rare_item;
+                             }
+ 
+@@ -2278,7 +2286,7 @@
+ 
+                                 chara[index][0].GetPosition(money_position);
+                                 money_position[1] -= monster[current_monster].ground_distance;
+-                                RandomItem->Set(money_position, 1, money, -1);
++                                RandomItem->Set(money_position, 1, companions::HareGilda(money), -1); // Companions of Terra
+                             }
+                         }
+                     }
 diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/randomitem.cpp b/port/src/game/randomitem.cpp
 --- a/port/src/game/randomitem.cpp	2026-12-07 12:35:06.653782300 -0600
 +++ b/port/src/game/randomitem.cpp	2026-12-07 15:46:59.341203100 -0600

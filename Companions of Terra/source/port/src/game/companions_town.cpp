@@ -1,6 +1,6 @@
 // Companions of Terra: companions in town. Each lives in its own town on a time-of-day routine (the dog
-// around Toan's house in Norune, the owl around the Wise Owl shop in Matataki), and the one with the party
-// follows the player through any town. They never collide or block anything.
+// around Toan's house in Norune, the owl around the Wise Owl shop in Matataki, the hare by its burrow in
+// Brownboo), and the one with the party follows the player through any town. They never collide or block anything.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -44,6 +44,9 @@ constexpr float kGreetReach = 70.0f; // a Loyal companion at home comes to Toan 
 constexpr int   kSitAfter = 240;     // frames a Loyal follower stands still before resting
 constexpr float kFlyHeight = 9.0f;   // how high a flier follows above the ground
 constexpr float kHopHeight = 10.0f;  // the top of a flier's arc between two spots at home
+constexpr float kBound = 1.8f;       // a hopper's bound: how high
+constexpr float kBoundLength = 7.0f; // and how far
+constexpr int   kBrownboo = 14;      // MapNo of Brownboo Village, which has no Georama
 
 /** One companion in town: the one living here, or the one with the party. */
 struct TownPet {
@@ -67,6 +70,7 @@ struct TownPet {
     int   still = 0;      // frames the follower has stood still
     bool  greeted = false; // a Loyal companion has come to greet Toan this visit
     float lift = 0.0f;    // a flying follower's height above the ground
+    float hop = 0.0f;     // a hopper's distance along its bounds
 };
 
 TownPet s_home;  // the companion who lives in this town, at home
@@ -80,9 +84,32 @@ struct Routine {
     bool  roof;     // the owl: asleep on the shop's roof
 };
 
+// The hare's home in Brownboo: the grassy bank by the water south-west of the entrance boardwalk, measured in
+// game (x, y, z). The first is its burrow up the bank, where it sleeps out the day; it roams between the others
+// at dawn, dusk and night. The bank rises evenly, so straight hops between them stay on the grass.
+constexpr std::array<std::array<float, 3>, 7> kBurrowSpots = {{
+    {-216.3f, 9.0f, -178.0f},
+    {-201.1f, 1.3f, -155.0f},
+    {-197.6f, 1.3f, -160.8f},
+    {-206.2f, 4.6f, -168.6f},
+    {-212.3f, 5.5f, -166.9f},
+    {-220.9f, 6.6f, -158.3f},
+    {-209.3f, 4.5f, -164.6f},
+}};
+
 // The dog: morning walks around the house, the day plays outside, evening sits by it, night sleeps there.
 // The owl keeps owl hours: asleep on the shop's roof through the day, out and about from evening to morning.
 Routine RoutineFor(int index, int period) {
+    if (index == 2) {
+        switch (period) {
+            case ED_TIME_DAY:
+                return {0.0f, 0.7f, 0, 0, false};
+            case ED_TIME_MORNING:
+                return {0.0f, 0.7f, 200, 500, false};
+            default:
+                return {0.0f, 0.8f, 90, 300, false};
+        }
+    }
     if (index == 1) {
         switch (period) {
             case ED_TIME_MORNING:
@@ -127,9 +154,14 @@ CMapParts *Home(const TownPet &pet) {
     return pEditGround != nullptr ? pEditGround->GetPartsObject(HomePart(pet.index)) : nullptr;
 }
 
+// The hare's home is its spots in Brownboo; the others' is their georama part.
+bool HasHome(const TownPet &pet) {
+    return pet.index == 2 ? MapNo == kBrownboo && !kBurrowSpots.empty() : Home(pet) != nullptr;
+}
+
 bool AtHome(const TownPet &pet) {
     return pet.index >= 0 && Unlocked(pet.index) && ActiveIndex() != pet.index && MapNo == HomeTown(pet.index) &&
-           Home(pet) != nullptr;
+           HasHome(pet);
 }
 
 bool Shown(const TownPet &pet) {
@@ -172,6 +204,30 @@ bool MoveToward(TownPet &pet, const float *goal, float speed) {
 // A trip between two spots at home: walking for the dog, an arc through the air for the owl (from its
 // starting height to the goal's, which may be a roof). Returns true once there.
 bool Travel(TownPet &pet, const float *goal, float speed) {
+    if (pet.look.hops) {
+        // Bound by bound from its starting height to the goal's (Brownboo has no georama ground to follow).
+        const float dx = goal[0] - pet.chara.pos[0];
+        const float dz = goal[2] - pet.chara.pos[2];
+        const float distance = std::sqrt(dx * dx + dz * dz);
+        if (pet.journey <= 0.0f) {
+            pet.journey = std::max(distance, 1.0f);
+            pet.from_y = pet.chara.pos[1];
+            pet.hop = 0.0f;
+        }
+        if (distance <= speed) {
+            sceVu0FVECTOR at = {goal[0], goal[1], goal[2], 1.0f};
+            pet.chara.SetPosition(at);
+            pet.journey = 0.0f;
+            return true;
+        }
+        pet.hop += speed;
+        const float   progress = std::clamp(1.0f - (distance - speed) / pet.journey, 0.0f, 1.0f);
+        sceVu0FVECTOR next = {pet.chara.pos[0] + dx / distance * speed, 0.0f, pet.chara.pos[2] + dz / distance * speed, 1.0f};
+        next[1] = pet.from_y + (goal[1] - pet.from_y) * progress + kBound * std::abs(std::sin(3.1416f * pet.hop / kBoundLength));
+        pet.chara.SetPosition(next);
+        pet.chara.SetRotation(0.0f, std::atan2(dx, dz), 0.0f);
+        return false;
+    }
     if (!pet.look.flies) {
         return MoveToward(pet, goal, speed);
     }
@@ -260,7 +316,30 @@ bool RoofSpot(const TownPet &pet, sceVu0FVECTOR out) {
     return true;
 }
 
+// The hare's next spot: its burrow (the first) to sleep out the day, else one of the others, a new one each time.
+bool BurrowSpot(const Routine &routine, sceVu0FVECTOR out, const float *near) {
+    if (kBurrowSpots.empty()) {
+        return false;
+    }
+    std::size_t pick = 0;
+    if (routine.wait_max != 0 && kBurrowSpots.size() > 1) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            pick = 1 + static_cast<std::size_t>(std::rand()) % (kBurrowSpots.size() - 1);
+            if (near == nullptr || std::abs(kBurrowSpots[pick][0] - near[0]) + std::abs(kBurrowSpots[pick][2] - near[2]) > 4.0f) {
+                break;
+            }
+        }
+    }
+    out[0] = kBurrowSpots[pick][0];
+    out[1] = kBurrowSpots[pick][1];
+    out[2] = kBurrowSpots[pick][2];
+    return true;
+}
+
 bool PickSpot(const TownPet &pet, const Routine &routine, sceVu0FVECTOR out, const float *near) {
+    if (pet.index == 2) {
+        return BurrowSpot(routine, out, near);
+    }
     return routine.roof ? RoofSpot(pet, out) : PickHomeSpot(pet, out, routine.radius, near);
 }
 
@@ -305,6 +384,12 @@ void FollowStep(TownPet &pet, bool walking) {
     // Close the gap faster the further behind it falls, so it keeps up with a running player.
     const float step = std::min(excess, std::max(0.8f, excess * 0.12f));
     MoveToward(pet, player, step);
+    if (pet.look.hops) {
+        pet.hop += step;
+        sceVu0FVECTOR at = {pet.chara.pos[0], pet.chara.pos[1] + kBound * std::abs(std::sin(3.1416f * pet.hop / kBoundLength)),
+                            pet.chara.pos[2], 1.0f};
+        pet.chara.SetPosition(at);
+    }
     SetMotion(pet, step > 1.4f ? pet.look.run : pet.look.walk);
 }
 
@@ -419,9 +504,10 @@ std::string Text(const std::string &key, const char *english) {
     return LocalizeText("companions.town." + key, english);
 }
 
-// A line in the companion's own voice: "dog.petted", "owl.petted".
-std::string Says(const TownPet &pet, const char *what, const char *dog, const char *owl) {
-    return LocalizeFormat(Text(std::string(Id(pet.index)) + "." + what, pet.index == 1 ? owl : dog), {Name(pet.index)});
+// A line in the companion's own voice: "dog.petted", "owl.petted", "hare.petted".
+std::string Says(const TownPet &pet, const char *what, const char *dog, const char *owl, const char *hare) {
+    const char *english = pet.index == 2 ? hare : pet.index == 1 ? owl : dog;
+    return LocalizeFormat(Text(std::string(Id(pet.index)) + "." + what, english), {Name(pet.index)});
 }
 
 std::array<std::string, kMenuRows> MenuRows(const TownPet &pet) {
@@ -438,14 +524,16 @@ void ShowMessage(std::string text) {
 }
 
 // Takes one of the companion's foods from the backpack: Bread, Cheese or Premium Chicken for the dog, a
-// Battan, a Minon (bait bugs) or Premium Chicken for the owl. False when there is none.
+// Battan, a Minon (bait bugs) or Premium Chicken for the owl, a Carrot, a Potato Cake or Bread for the hare.
+// False when there is none.
 bool TakeFood(int index) {
     CDngStatusData *status = SaveData != nullptr ? SaveData->GetDngStatus() : nullptr;
     if (status == nullptr) {
         return false;
     }
-    const std::array<int, 3> food = index == 1 ? std::array<int, 3>{ITEM_BATTAN, ITEM_MINON, ITEM_PREMIUM_CHICKEN}
-                                               : std::array<int, 3>{ITEM_BREAD, ITEM_CHEESE, ITEM_PREMIUM_CHICKEN};
+    const std::array<int, 3> food = index == 2   ? std::array<int, 3>{ITEM_CARROT, ITEM_POTATO_CAKE, ITEM_BREAD}
+                                    : index == 1 ? std::array<int, 3>{ITEM_BATTAN, ITEM_MINON, ITEM_PREMIUM_CHICKEN}
+                                                 : std::array<int, 3>{ITEM_BREAD, ITEM_CHEESE, ITEM_PREMIUM_CHICKEN};
     return std::ranges::any_of(food, [status](int item) { return status->LostItem(item) >= 0; });
 }
 
@@ -539,6 +627,7 @@ void TownLoad() {
 }
 
 void TownStep() {
+    { static int n = 0; if (MapNo == kBrownboo && Chara != nullptr && n++ % 30 == 0) { sceVu0FVECTOR p; Chara->GetPosition(p); std::println("companions: TEST toan at {:.1f} {:.1f} {:.1f} mode {}", p[0], p[1], p[2], GameMode); } } // TEMPORARY TEST
     Refresh(s_home, Resident());
     Refresh(s_party, ActiveIndex());
 
@@ -608,23 +697,29 @@ void TownInput(bool can_act) {
             if (choice == 0) {
                 companions::Pet(index); // a bond point once a day; petting again is still welcome
                 SetMotion(pet, pet.look.rest);
-                ShowMessage(Says(pet, "petted", "%1 rolls over, tail thumping the ground.", "%1 closes its eyes and leans into your hand."));
+                ShowMessage(Says(pet, "petted", "%1 rolls over, tail thumping the ground.", "%1 closes its eyes and leans into your hand.",
+                                 "%1 flattens its long ears and leans into your hand."));
             } else if (choice == 1) {
                 if (FedToday(index)) {
-                    ShowMessage(Says(pet, "not_hungry", "%1 has eaten today and isn't hungry.", "%1 has eaten today and only blinks at you."));
+                    ShowMessage(Says(pet, "not_hungry", "%1 has eaten today and isn't hungry.", "%1 has eaten today and only blinks at you.",
+                                     "%1 has eaten today and only twitches its nose at you."));
                 } else if (TakeFood(index)) {
                     Feed(index);
                     SetMotion(pet, pet.look.rest);
-                    ShowMessage(Says(pet, "fed", "%1 gobbles it up and licks the bowl clean.", "%1 snaps it up and fluffs out its feathers."));
+                    ShowMessage(Says(pet, "fed", "%1 gobbles it up and licks the bowl clean.", "%1 snaps it up and fluffs out its feathers.",
+                                     "%1 nibbles it down to the last crumb, whiskers twitching."));
                 } else {
                     ShowMessage(Says(pet, "no_food", "Nothing %1 would eat. Bread, Cheese or Premium Chicken would do.",
-                                     "Nothing %1 would eat. A Battan, a Minon or Premium Chicken would do."));
+                                     "Nothing %1 would eat. A Battan, a Minon or Premium Chicken would do.",
+                                     "Nothing %1 would eat. A Carrot, a Potato Cake or Bread would do."));
                 }
             } else if (choice == 2) {
                 const bool sending_home = &pet == &s_party;
                 SetWithParty(index, !sending_home);
-                ShowMessage(sending_home ? Says(pet, "went_home", "%1 trots off toward home.", "%1 flies off toward its tree.")
-                                         : Says(pet, "came_along", "%1 bounds to your side, ready to go.", "%1 hops onto your shoulder, ready to go."));
+                ShowMessage(sending_home ? Says(pet, "went_home", "%1 trots off toward home.", "%1 flies off toward its tree.",
+                                                "%1 bounds off toward its burrow.")
+                                         : Says(pet, "came_along", "%1 bounds to your side, ready to go.", "%1 hops onto your shoulder, ready to go.",
+                                                "%1 hops to your side, ready to go."));
             } else {
                 s_release = 10;
             }

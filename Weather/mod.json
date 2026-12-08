@@ -1,0 +1,6 @@
+{
+  "name": "Weather",
+  "version": "0.2",
+  "author": "Claude",
+  "description": "Code mod. Dynamic weather and a livelier sky in the towns, changing every ten minutes of play. Every town sky gets two layers of drifting, shaded clouds over the painted sky, lit by the time of day (warm at dawn and dusk, dim at night). Norune, Matataki and Queens get spells of light rain and thunderstorms: the clouds thicken into a grey or dark storm deck, rain falls in 3D around Toan (it goes behind houses), splashes ring the ground at his feet, and storms bring slanted heavy rain, lightning bolts in the sky, flashes and the game's own thunder. Muska Lacka gets sandstorms: the sky turns to sandy haze, sand gusts blow along the ground and dust clouds roll through. Yellow Drops on the moon, the Dark Heaven Castle, interiors and dungeons stay as they are. The sun's lens flare hides in heavy weather. Needs a rebuild (Build & Play). To look at one: environment variable KZ_WEATHER=rain, storm, sand or clear (KZ_WEATHER_LOG=1 logs the camera)."
+}

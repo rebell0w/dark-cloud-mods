@@ -1,4 +1,4 @@
-// Seasons mod: a calendar that runs on the save's play time, and season versions of the towns' textures.
+// Seasons mod: a calendar that runs on the save's Adventure Days, and season versions of the towns' textures.
 // Spring is the game's own look. Summer deepens the greens, autumn turns them orange and red, winter covers
 // them with snow (and dusts the ground). Only Norune, Matataki, Queens and Muska Lacka change (textures/gedit/
 // e01-e04): Yellow Drops on the moon, interiors and every dungeon (the Dark Heaven Castle too) stay as they are.
@@ -19,8 +19,15 @@
 #include "data/data_read.hpp"
 #include "editloop.hpp"
 #include "gfx/gfx.hpp"
+#include "language.h"
+#include "mainselect.hpp"
+#include "mglib.hpp"
 #include "platform/png_image.hpp"
+#include "rect.hpp"
+#include "render/draw2d.hpp"
 #include "savedata.hpp"
+#include "snd.hpp"
+#include "texture.hpp"
 
 namespace dc::render {
 
@@ -28,7 +35,7 @@ namespace {
 
 using Json = nlohmann::json;
 
-constexpr int kFramesPerSeason = 60 * 60 * 60; // one hour of play (play time counts 60 a second)
+constexpr int kDaysPerSeason = 10; // Adventure Days; a town day is 3-6 minutes, a dungeon floor an hour of it
 
 enum Season { kSpring, kSummer, kAutumn, kWinter };
 
@@ -135,9 +142,31 @@ float Foliage(float h, float s) {
     return Smooth(0.10f, 0.22f, s) * Smooth(48, 68, h) * (1 - Smooth(160, 185, h));
 }
 
+// Autumn on bare earth: a fallen leaf in about a third of the cells of a 20 x 20 grid over the picture (whole cells,
+// so it still tiles and every mip level has the same leaves). u, v: 0..1 across the picture. True with its colour.
+bool FallenLeaf(float u, float v, float out[3]) {
+    constexpr float kCells = 20.0f;
+    const float     gx = u * kCells, gy = v * kCells;
+    const int       cx = static_cast<int>(gx), cy = static_cast<int>(gy);
+    if (Lattice(cx, cy + 4099) >= 0.35f) {
+        return false;
+    }
+    const float angle = 6.2831853f * Lattice(cx + 5, cy + 9);
+    const float dx = gx - cx - (0.3f + 0.4f * Lattice(cx + 17, cy)), dy = gy - cy - (0.3f + 0.4f * Lattice(cx, cy + 31));
+    const float a = dx * std::cos(angle) + dy * std::sin(angle), b = dy * std::cos(angle) - dx * std::sin(angle);
+    const float r = a * a / (0.2f * 0.2f) + b * b / (0.1f * 0.1f); // an oval leaf, inside its cell
+    if (r >= 1.0f) {
+        return false;
+    }
+    const float t = Lattice(cx + 3, cy + 7); // rust red to gold
+    FromHsv(8 + 34 * t, 0.78f, (0.48f + 0.3f * t) * (0.85f + 0.15f * (1 - r)), out);
+    return true;
+}
+
 // One level of a picture (rgba, w x h, renderer alpha) in place. `ground`: an e0Nb texture. `desert`: Muska Lacka,
-// whose palms and agaves stay as they are all year (only the sand gets a winter dusting).
-void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool ground, bool desert) {
+// whose palms and agaves stay as they are all year (only the sand gets a winter dusting). `earth`: the packed earth
+// of Norune's house mounds (e01t03), which turns as a whole: drier in summer, fallen leaves in autumn, snow in winter.
+void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool ground, bool desert, bool earth) {
     const std::size_t count = static_cast<std::size_t>(w) * h;
     double            sum = 0;
     std::size_t       solid = 0;
@@ -156,8 +185,14 @@ void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool groun
             float         hue, sat, val;
             ToHsv(c, hue, sat, val);
             const float leaf = desert ? 0.0f : Foliage(hue, sat);
-            float       amount = leaf;
-            if (season == kSummer) {
+            float       amount = earth ? 1.0f : leaf;
+            if (earth && season == kSummer) {
+                FromHsv(hue - 5, sat * 0.72f, std::min(1.0f, val * 1.1f), out); // sun-baked: paler, drier
+            } else if (earth && season == kAutumn) {
+                if (!FallenLeaf((x + 0.5f) / w, (y + 0.5f) / h, out)) {
+                    FromHsv(hue - 6, std::min(1.0f, sat * 1.1f), val * 0.92f, out); // damp, a little darker
+                }
+            } else if (season == kSummer) {
                 FromHsv(hue + 6, std::min(1.0f, sat * 1.25f), val * 0.86f, out); // deeper, lusher green
             } else if (season == kAutumn) {
                 const float n = Noise(x * patch, y * patch);
@@ -170,7 +205,9 @@ void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool groun
                 for (int i = 0; i < 3; i++) {
                     out[i] = snow[i] * shade;
                 }
-                if (!ground) { // evergreens keep their green under patches of snow; walls, roofs and trunks frost over
+                if (earth) { // the mound under snow, thinner where the wind takes it
+                    amount = 0.6f + 0.35f * Noise(x * patch * 2, y * patch * 2);
+                } else if (!ground) { // evergreens keep their green under patches of snow; walls, roofs and trunks frost over
                     const float n = Noise(x * patch * 2, y * patch * 2);
                     amount = std::max(leaf * (0.25f + 0.4f * n), 0.14f + 0.2f * n);
                 } else { // a dusting on paths and soil too, thicker in drifts
@@ -200,7 +237,7 @@ gfx::TextureHandle Make(const std::string &name, const Source &source, int seaso
         } else if (w != std::max(1, width >> levels.size()) || h != std::max(1, height >> levels.size())) {
             break; // an HD level 0 over old-size mips: the HD levels are enough
         }
-        Paint(rgba, w, h, season, name[3] == 'b', name[2] == '4');
+        Paint(rgba, w, h, season, name[3] == 'b', name[2] == '4', name == "e01t03");
         levels.push_back(std::move(rgba));
     }
     if (levels.empty()) {
@@ -236,13 +273,18 @@ int SeasonNow() {
     if (dc::game::SaveData == nullptr) {
         return kSpring;
     }
-    return dc::game::SaveData->GetPlayTime() / kFramesPerSeason % 4;
+    return dc::game::SaveData->GetDay() / kDaysPerSeason % 4;
 }
 
 void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) {
     if (texture_name.size() < 4 || texture_name[0] != 'e' || texture_name[1] != '0' || texture_name[2] < '1' ||
         texture_name[2] > '4') {
         return;
+    }
+    // KZ_SEASON_BANNER=1 shows the "Adventure Day" banner over and over, to look at the season line under it.
+    static const bool banner = std::getenv("KZ_SEASON_BANNER") != nullptr;
+    if (banner && dc::game::draw_day_flag == 0) {
+        dc::game::EdStartDrawDay();
     }
     if (g_generation != dc::data::DataReadGeneration()) { // first use, or a live reload changed the data
         g_generation = dc::data::DataReadGeneration();
@@ -281,3 +323,100 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
 }
 
 } // namespace dc::render
+
+namespace dc::game {
+
+// Seasons mod: "Summer • Day 3" under the "Adventure Day" banner, in its lettering. The season names come
+// from data/textures/seasons/season_words.png (rows of 32 texels, made by tools/season_words.py); the dot,
+// digits and "Day" from the banner's own sheet.
+void SeasonDayLine(CTexture *sheet, int alpha) {
+    struct Words {
+        gfx::TextureHandle texture = gfx::kNullTexture;
+        int                width[5] = {}; // logical texels of each row: Spring, Summer, Autumn, Winter, Day
+    };
+    static const Words words = [] {
+        Words w;
+        std::vector<std::uint8_t> bytes, rgba;
+        int                       width = 0, height = 0;
+        if (!dc::data::DataReadReadFile("textures/seasons/season_words.png", bytes) ||
+            !dc::platform::PngDecodeRgba(bytes, width, height, rgba) || width < 256 || height < 5 * width / 8) {
+            std::fprintf(stderr, "seasons: textures/seasons/season_words.png missing, no season under the day\n");
+            return w;
+        }
+        const int scale = width / 256, row = 32 * scale;
+        for (int r = 0; r < 5; r++) {
+            for (int y = r * row; y < (r + 1) * row; y++) {
+                for (int x = width - 1; x >= 0; x--) {
+                    if (rgba[(static_cast<std::size_t>(y) * width + x) * 4 + 3] > 8) {
+                        w.width[r] = std::max(w.width[r], x / scale + 1);
+                        break;
+                    }
+                }
+            }
+        }
+        gfx::TextureDesc desc;
+        desc.width = static_cast<std::uint32_t>(width);
+        desc.height = static_cast<std::uint32_t>(height);
+        desc.logical_width = 256;
+        desc.logical_height = static_cast<std::uint32_t>(height / scale);
+        w.texture = gfx::CreateTexture(desc);
+        if (w.texture != gfx::kNullTexture) {
+            gfx::UpdateTextureNow(w.texture, 0, 0, 0, desc.width, desc.height, rgba.data());
+        }
+        return w;
+    }();
+    if (words.texture == gfx::kNullTexture || SaveData == nullptr || alpha <= 0) {
+        return;
+    }
+
+    constexpr float kScale = 0.8f; // a little smaller than the banner: it reads as its subtitle
+    constexpr int   kTop = 0x106;  // under the banner's bar (0xFC)
+    const int       season = dc::render::SeasonNow();
+    const int       day = SaveData->GetDay() % dc::render::kDaysPerSeason + 1;
+    const bool      english = LanguageCode == LANG_ENGLISH_US || LanguageCode == LANG_ENGLISH_UK;
+    const CRect_i_  dot(0x64, 0x40, 0x10, 0x18);
+    const CRect_i_  sheet_day(0xDD, 0x62, 0x22, 0x20); // the banner's own "Day" (English sheets only)
+    const int       day_width = english ? sheet_day.width : words.width[4];
+    const int       digits = day >= 10 ? 2 : 1;
+    const int       width = words.width[season] + dot.width + day_width + 0xC + digits * 0x18;
+    auto            px = [&](int v) { return static_cast<int>(static_cast<float>(v) * kScale + 0.5f); };
+    int             x = 0x140 - px(width) / 2;
+    const auto      a = static_cast<std::uint8_t>(std::clamp(alpha, 0, 0x80));
+
+    auto word = [&](int row) { // a row of season_words.png at x
+        const float x0 = static_cast<float>(x), x1 = x0 + static_cast<float>(px(words.width[row]));
+        const float y0 = static_cast<float>(kTop) * render::draw2d::RowScale();
+        const float y1 = static_cast<float>(kTop + px(0x20)) * render::draw2d::RowScale();
+        const float v0 = static_cast<float>(row * 32), v1 = v0 + 32.0f, u1 = static_cast<float>(words.width[row]);
+        const gfx::Vertex2D quad[4] = {
+            render::draw2d::Vertex(x0, y0, 0.0f, 0.0f, v0, 0x80, 0x80, 0x80, a),
+            render::draw2d::Vertex(x1, y0, 0.0f, u1, v0, 0x80, 0x80, 0x80, a),
+            render::draw2d::Vertex(x1, y1, 0.0f, u1, v1, 0x80, 0x80, 0x80, a),
+            render::draw2d::Vertex(x0, y1, 0.0f, 0.0f, v1, 0x80, 0x80, 0x80, a),
+        };
+        gfx::TextureBinding binding;
+        binding.texture = words.texture;
+        gfx::Draw2D(gfx::Primitive::Quads, quad, binding, render::draw2d::SpriteState());
+        render::draw2d::RestoreTestZbuf();
+        x += px(words.width[row]);
+    };
+    auto sprite = [&](const CRect_i_ &texel, int y) { // a cell of the banner's sheet at x
+        set2DSprite(GetVif1Packet(), sheet, CRect_i_(x, kTop + px(y), px(texel.width), px(texel.height)), texel, a);
+        x += px(texel.width);
+    };
+
+    word(season);
+    sprite(dot, 0);
+    if (english) {
+        sprite(sheet_day, 0);
+    } else {
+        word(4);
+    }
+    x += px(0xC);
+    for (int n = digits - 1; n >= 0; n--) {
+        const int v = n == 1 ? day / 10 : day % 10;
+        sprite(CRect_i_(0x18 * (v % 5), 0x20 * (v / 5), 0x18, 0x20), -2);
+    }
+}
+
+} // namespace dc::game

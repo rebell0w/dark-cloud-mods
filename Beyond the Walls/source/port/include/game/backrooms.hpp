@@ -31,6 +31,33 @@ void BackroomsLighting();
  */
 bool BackroomsSkipFire();
 
+/**
+ * The height an item spot (a treasure box, an atla) from the base dungeon's tables is placed at. The Backrooms'
+ * floors are level (tools/make_rooms.py brings the temple's rooms 4 up down to 0), so spots in them come down too;
+ * elsewhere it's y as it is.
+ */
+float BackroomsFloorHeight(float y);
+
+/**
+ * True while a Backrooms level is built or played. Its layout comes from the level number, so each level is the same
+ * on every visit, it has up to 16 rooms of 3-6 cells a side (the grid's limit), and the mini-map is off.
+ */
+bool BackroomsBigFixedMap();
+
+/**
+ * The seed a Backrooms level is built from: fixed per level (BTW_SEED=N, for testing, builds every level from N).
+ */
+int BackroomsLevelSeed();
+
+class CFrame;
+
+/**
+ * Before a Backrooms cell draws its part: shows at most one of the odd objects (furniture, doors and the like from
+ * the towns) that tools/make_rooms.py added to the part's models as objects named btwp<n>, picked from the level's
+ * seed and the cell, so a level keeps its objects; about one cell in four has one. Elsewhere nothing happens.
+ */
+void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed);
+
 } // namespace dc::game
 
 namespace dc::render {

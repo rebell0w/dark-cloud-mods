@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cstdlib> // TEMPORARY TEST
 #include <iterator>
 #include <print>
 #include <string>
@@ -54,7 +55,7 @@ struct Record {
     u8   reunion;      // the reunion scene has played
     u8   active;       // roster index + 1 of the companion with the party, 0 for none
     u8   met;          // bit per roster index: its arrival scene has played (the dog's is `reunion`)
-    u8   reserved;
+    u8   quest;        // errands under way: kHareAsked, kHareFound
     char dog_name[16]; // null-terminated
     u8   bond[8];      // bond points per roster index; never go down
     u8   pet_day[8];   // DayStamp() of the last petting that earned a point, 0 for never
@@ -65,6 +66,12 @@ struct Record {
 static_assert(sizeof(Record) <= 64);
 
 constexpr std::array<char, 4> kTag = {'C', 'o', 'T', '1'};
+
+// Record::quest bits: the Brownboo keeper has asked Toan to find the hare; Toan has found it in the forest.
+constexpr u8 kHareAsked = 1;
+constexpr u8 kHareFound = 2;
+
+constexpr int kBrownboo = 14; // MapNo of Brownboo Village (gedit/s04)
 constexpr int                 kSpareBytes = 548;
 
 Record *GetRecord(bool create) {
@@ -93,7 +100,7 @@ struct Companion {
     const char *ability;
 };
 
-// shortcut: the dog and the owl can join so far; the others come with their own regions (roadmap step 7).
+// shortcut: the dog, the owl and the hare can join so far; the others come with their own regions (roadmap step 7).
 constexpr std::array<Companion, 8> kRoster = {{
     {"dog", "dog", "Childhood Dog", "Toan's house, Norune", "Picks up dropped items from further away."},
     {"owl", "owl", "Woodland Owl", "Tree beside the Wise Owl shop, Matataki", "Spots hidden treasure chests on the map."},
@@ -177,8 +184,26 @@ constexpr std::array<const char *, 8> kDogNames = {"Pochi", "Biscuit", "Shiro", 
 
 enum Page : int { kBark, kRun, kRenee, kName, kUnlocked, kFairyKing, kPageCount };
 enum OwlPage : int { kHoot, kLands, kElder, kJoined, kOwlPageCount };
+enum HareAskPage : int { kRustle, kKeeper, kErrand, kHareAskCount };
+enum HareJoinPage : int { kWaiting, kThanks, kHareJoined, kHareJoinCount };
 
-int s_scene = 0;     // whose scene: 0 the dog's reunion, 1 the owl's arrival
+// The scenes: 0 the dog's reunion, 1 the owl's arrival, 2 the keeper's errand, 3 the hare's arrival.
+enum Scene : int { kDogScene, kOwlScene, kHareAskScene, kHareJoinScene };
+
+int PageCount(int scene) {
+    switch (scene) {
+        case kOwlScene:
+            return kOwlPageCount;
+        case kHareAskScene:
+            return kHareAskCount;
+        case kHareJoinScene:
+            return kHareJoinCount;
+        default:
+            return kPageCount;
+    }
+}
+
+int s_scene = 0;     // whose scene (Scene)
 int s_page = -1;     // -1 while the scene is not showing
 int s_frames = 0;    // frames on the current page
 int s_release = 0;   // frames the town stays locked after the scene, so its last press is not reused
@@ -207,6 +232,32 @@ void FinishOwl() {
     s_release = 10;
 }
 
+void FinishHareAsk() {
+    Record *record = GetRecord(true);
+    if (record != nullptr) {
+        record->quest |= kHareAsked;
+        std::println("companions: the keeper asks after the hare");
+    }
+    s_page = -1;
+    s_release = 10;
+}
+
+void FinishHareJoin() {
+    Record *record = GetRecord(true);
+    if (record != nullptr) {
+        record->met |= 1u << 2;
+        std::println("companions: the hare has joined");
+    }
+    s_page = -1;
+    s_release = 10;
+}
+
+// ---- Dungeon notice ---------------------------------------------------------------------------
+
+std::string s_notice;
+int         s_notice_frames = 0;
+constexpr int kNoticeFrames = 330;
+
 // ---- Journal page -----------------------------------------------------------------------------
 
 int        s_selected = 0;
@@ -219,6 +270,30 @@ constexpr int kListSpacing = 22;
 constexpr const char *kJournalControls = "{up} / {down} Select   {cross} Accompany / Send home   {circle} Return";
 
 } // namespace
+
+// TEMPORARY TEST (testhare.py): sets the record up for the HARE_TEST mode once per run.
+std::string HareTest() {
+    const char *mode = std::getenv("HARE_TEST");
+    return mode != nullptr ? mode : "";
+}
+
+void HareTestSetup() {
+    static bool done = false;
+    const std::string mode = HareTest();
+    if (done || mode.empty()) {
+        return;
+    }
+    Record *r = GetRecord(true);
+    if (r == nullptr) {
+        return;
+    }
+    done = true;
+    r->reunion = 1;
+    if (mode == "join") r->quest = kHareAsked | kHareFound;
+    if (mode == "forest" || mode == "found") r->quest = kHareAsked;
+    if (mode == "follow") { r->quest = kHareAsked | kHareFound; r->met |= 4; r->active = 3; }
+    std::println("companions: TEST hare mode {}", mode);
+}
 
 bool Recovered(int index) {
     bool any = false;
@@ -272,6 +347,7 @@ const char *Id(int index) {
 }
 
 int ActiveIndex() {
+    HareTestSetup(); // TEMPORARY TEST
     const Record *record = GetRecord(false);
     if (record == nullptr || record->active == 0 || record->active > kRoster.size() || !Unlocked(record->active - 1)) {
         return -1;
@@ -280,6 +356,7 @@ int ActiveIndex() {
 }
 
 bool MenuUnlocked() {
+    HareTestSetup(); // TEMPORARY TEST
     const Record *record = GetRecord(false);
     return record != nullptr && record->reunion != 0;
 }
@@ -301,10 +378,23 @@ void ReunionStep(bool can_start) {
             s_name = 0;
             std::println("companions: the dog's reunion begins");
         } else if (can_start && s_release == 0 && MapNo == 1 && MenuUnlocked() && !Unlocked(1) && Recovered(1)) {
-            s_scene = 1;
+            s_scene = kOwlScene;
             s_page = kHoot;
             s_frames = 0;
             std::println("companions: the owl's arrival begins");
+        } else if (can_start && s_release == 0 && MapNo == kBrownboo && MenuUnlocked() && !Unlocked(2)) {
+            const Record *record = GetRecord(false);
+            if ((record->quest & kHareAsked) == 0) {
+                s_scene = kHareAskScene;
+                s_page = kRustle;
+                s_frames = 0;
+                std::println("companions: the keeper's errand begins");
+            } else if ((record->quest & kHareFound) != 0) {
+                s_scene = kHareJoinScene;
+                s_page = kWaiting;
+                s_frames = 0;
+                std::println("companions: the hare's arrival begins");
+            }
         }
         return;
     }
@@ -329,12 +419,21 @@ void ReunionStep(bool can_start) {
     if (GamePad.Down(PAD_CROSS)) {
         ComMenuSePlay(MENU_SOUND_CONFIRM);
         s_frames = 0;
-        if (s_scene == 1) {
-            if (++s_page >= kOwlPageCount) {
-                FinishOwl();
+        if (++s_page >= PageCount(s_scene)) {
+            switch (s_scene) {
+                case kOwlScene:
+                    FinishOwl();
+                    break;
+                case kHareAskScene:
+                    FinishHareAsk();
+                    break;
+                case kHareJoinScene:
+                    FinishHareJoin();
+                    break;
+                default:
+                    FinishReunion();
+                    break;
             }
-        } else if (++s_page >= kPageCount) {
-            FinishReunion();
         }
     }
 }
@@ -352,9 +451,16 @@ void ReunionDraw() {
     const ui::Rect box(64, 300, 512, 124);
     constexpr float kBody = 0.9f;
 
-    if (s_scene == 1 && s_page == kJoined) {
-        ui::TrackerWindow::DrawStoneBanner(ui::Rect(120, 170, 400, 40), alpha, 0x80,
-                                           Text("owl.joined", "The Woodland Owl has joined your Companions"));
+    std::string banner;
+    if (s_scene == kOwlScene && s_page == kJoined) {
+        banner = Text("owl.joined", "The Woodland Owl has joined your Companions");
+    } else if (s_scene == kHareAskScene && s_page == kErrand) {
+        banner = Text("hare.errand", "Errand: find the Moon Hare in Wise Owl Forest");
+    } else if (s_scene == kHareJoinScene && s_page == kHareJoined) {
+        banner = Text("hare.joined", "The Moon Hare has joined your Companions");
+    }
+    if (!banner.empty()) {
+        ui::TrackerWindow::DrawStoneBanner(ui::Rect(100, 170, 440, 40), alpha, 0x80, banner);
         ui::Label(Text("next", "{cross} Next"), ui::ColorWhite, ui::Alignment::Center).Draw(320, 228, alpha);
         return;
     }
@@ -369,14 +475,28 @@ void ReunionDraw() {
 
     std::string speaker;
     std::string body;
-    switch (s_scene == 1 ? -1 - s_page : s_page) {
-        case -1 - kHoot:
+    switch (s_scene * 100 + s_page) {
+        case kHareAskScene * 100 + kRustle:
+            body = Text("hare.rustle", "A Brownboo hurries over from the Moon Fruit chamber, holding a half-eaten fruit. Our ancestors came down from the moon, it says, and so did one hare.");
+            break;
+        case kHareAskScene * 100 + kKeeper:
+            speaker = Text("speaker.keeper", "Moon Fruit Keeper");
+            body = Text("hare.keeper", "Human! Have you seen a hare with a moon on its brow? It ate my Moon Fruits for years, then fled to Wise Owl Forest when the monsters came. Please bring it home!");
+            break;
+        case kHareJoinScene * 100 + kWaiting:
+            body = Text("hare.waiting", "A silver hare sits up among the Moon Fruits, ears high. It is the one you found in the forest, home at last.");
+            break;
+        case kHareJoinScene * 100 + kThanks:
+            speaker = Text("speaker.keeper", "Moon Fruit Keeper");
+            body = Text("hare.thanks", "You found it! It came home by itself, and look, it follows you. Take it along: Moon Hares bring luck, more Gilda and now and then something rare.");
+            break;
+        case kOwlScene * 100 + kHoot:
             body = Text("owl.hoot", "Hoo... hoo...\nA soft call drifts down from beside the Wise Owl shop.");
             break;
-        case -1 - kLands:
+        case kOwlScene * 100 + kLands:
             body = Text("owl.lands", "A small brown owl glides down and lands on your arm. Its wing, hurt when you found it in the forest, has mended, and its nest is safe in Matataki.");
             break;
-        case -1 - kElder:
+        case kOwlScene * 100 + kElder:
             speaker = Text("speaker.moustache", "Mr. Moustache");
             body = Text("owl.elder", "Hoo-hoo! That one has been watching for you. Sharp eyes, too: take it along and it will spy out treasure chests you have not found yet.");
             break;
@@ -412,7 +532,7 @@ void ReunionDraw() {
         rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
     }
 
-    if (s_scene == 0 && s_page == kName) {
+    if (s_scene == kDogScene && s_page == kName) {
         const std::string choice = std::string("<   ") + kDogNames[s_name] + "   >";
         ui::Label(choice, ui::ColorYellow, ui::Alignment::Center, true, 1.0f).Draw(320, y + 8, alpha);
         ui::Label(Text("name_controls", "{left} / {right} Choose   {cross} Confirm"), ui::ColorWhite, ui::Alignment::Center, true, 0.8f)
@@ -439,6 +559,11 @@ bool Inseparable(const char *id) {
 }
 
 Look LookOf(int index) {
+    if (index == 2) {
+        // Xiao's rig under a name of its own (c04hare.mod.gltf: long ears, a puff of a tail, silver with a gold
+        // crescent). Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run; it hops as it goes.
+        return {"gedit/e01/chara/c04hare.chr", 0.95f, 0, 1, 2, 4, false, true};
+    }
     if (index == 1) {
         // Mr. Moustache's rig under a name of its own (c04owl.mod.gltf: tawny, no moustache, brows or glasses).
         // Motions: 0 idle, 1 take off, 2 flapping flight.
@@ -450,7 +575,55 @@ Look LookOf(int index) {
 }
 
 int HomeTown(int index) {
-    return index == 0 ? 0 : index == 1 ? 1 : -1;
+    return index == 0 ? 0 : index == 1 ? 1 : index == 2 ? kBrownboo : -1;
+}
+
+int HareGilda(int gold) {
+    if (gold <= 0 || !Active("hare")) {
+        return gold;
+    }
+    std::println("companions: TEST hare Gilda {} -> {}", gold, gold + std::max(1, gold * (Loyal("hare") ? 30 : 15) / 100)); // TEMPORARY TEST
+    return gold + std::max(1, gold * (Loyal("hare") ? 30 : 15) / 100);
+}
+
+int HareLuck() {
+    return !Active("hare") ? 0 : Loyal("hare") ? 4 : 2;
+}
+
+bool HareInForest(int map_no) {
+    HareTestSetup(); // TEMPORARY TEST
+    const Record *record = GetRecord(false);
+    return map_no == 1 && record != nullptr && MenuUnlocked() && (record->quest & kHareAsked) != 0 &&
+           (record->quest & kHareFound) == 0;
+}
+
+float HareWaitAway() {
+    return HareTest() == "found" ? 0.0f : HareTest() == "forest" ? 30.0f : 80.0f; // TEMPORARY TEST
+}
+
+void HareFound() {
+    Record *record = GetRecord(false);
+    if (record == nullptr || (record->quest & kHareFound) != 0) {
+        return;
+    }
+    record->quest |= kHareFound;
+    s_notice = Text("hare.found", "The Moon Hare! It sniffs your hand, then bounds off home to Brownboo.");
+    s_notice_frames = 0;
+    std::println("companions: the hare is found");
+}
+
+void DungeonNoticeDraw() {
+    if (s_notice.empty()) {
+        return;
+    }
+    if (++s_notice_frames > kNoticeFrames) {
+        s_notice.clear();
+        return;
+    }
+    const int fade = std::min(s_notice_frames, kNoticeFrames - s_notice_frames);
+    const int alpha = std::clamp(fade * 0x80 / 12, 0, 0x80);
+    ui::PaperWindow::Draw(ui::Rect(72, 316, 496, 70), alpha);
+    ui::Label(s_notice, ui::ColorWhite, ui::Alignment::Center, true, 0.86f).Draw(320, 338, alpha);
 }
 
 bool OwlMarksChest(const float *pos) {
@@ -693,6 +866,25 @@ void AppendStrings(std::vector<std::pair<std::string, std::string>> &out) {
         {"companions.speaker.moustache", "Mr. Moustache"},
     }};
     for (const auto &[key, english] : town) {
+        out.emplace_back(key, english);
+    }
+    const std::array<std::pair<const char *, const char *>, 14> hare = {{
+        {"companions.hare.errand", "Errand: find the Moon Hare in Wise Owl Forest"},
+        {"companions.hare.joined", "The Moon Hare has joined your Companions"},
+        {"companions.hare.rustle", "A Brownboo hurries over from the Moon Fruit chamber, holding a half-eaten fruit. Our ancestors came down from the moon, it says, and so did one hare."},
+        {"companions.speaker.keeper", "Moon Fruit Keeper"},
+        {"companions.hare.keeper", "Human! Have you seen a hare with a moon on its brow? It ate my Moon Fruits for years, then fled to Wise Owl Forest when the monsters came. Please bring it home!"},
+        {"companions.hare.waiting", "A silver hare sits up among the Moon Fruits, ears high. It is the one you found in the forest, home at last."},
+        {"companions.hare.thanks", "You found it! It came home by itself, and look, it follows you. Take it along: Moon Hares bring luck, more Gilda and now and then something rare."},
+        {"companions.hare.found", "The Moon Hare! It sniffs your hand, then bounds off home to Brownboo."},
+        {"companions.town.hare.fed", "%1 nibbles it down to the last crumb, whiskers twitching."},
+        {"companions.town.hare.no_food", "Nothing %1 would eat. A Carrot, a Potato Cake or Bread would do."},
+        {"companions.town.hare.not_hungry", "%1 has eaten today and only twitches its nose at you."},
+        {"companions.town.hare.petted", "%1 flattens its long ears and leans into your hand."},
+        {"companions.town.hare.went_home", "%1 bounds off toward its burrow."},
+        {"companions.town.hare.came_along", "%1 hops to your side, ready to go."},
+    }};
+    for (const auto &[key, english] : hare) {
         out.emplace_back(key, english);
     }
     for (const Companion &companion : kRoster) {

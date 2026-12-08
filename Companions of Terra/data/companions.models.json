@@ -55,6 +55,34 @@
     "kind": "weights",
     "size": 19712
   },
+  "gedit/e01/chara/c04hare.chr/c04cat.bbp": {
+    "bundle": "gedit/e01/chara/c04hare.gltf",
+    "crc32": 3724973943,
+    "index": 0,
+    "kind": "bind_poses",
+    "size": 2368
+  },
+  "gedit/e01/chara/c04hare.chr/c04cat.mds": {
+    "bundle": "gedit/e01/chara/c04hare.gltf",
+    "crc32": 1242731556,
+    "index": 0,
+    "kind": "model",
+    "size": 58000
+  },
+  "gedit/e01/chara/c04hare.chr/c04cat.mot": {
+    "bundle": "gedit/e01/chara/c04hare.gltf",
+    "crc32": 913567168,
+    "index": 0,
+    "kind": "animations",
+    "size": 125920
+  },
+  "gedit/e01/chara/c04hare.chr/c04cat.wgt": {
+    "bundle": "gedit/e01/chara/c04hare.gltf",
+    "crc32": 378675273,
+    "index": 0,
+    "kind": "weights",
+    "size": 19712
+  },
   "gedit/e02/chara/c04owl.chr/p32a.bbp": {
     "bundle": "gedit/e02/chara/c04owl.gltf",
     "crc32": 2260396289,

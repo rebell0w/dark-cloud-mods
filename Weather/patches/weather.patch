@@ -1,0 +1,30 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -95,6 +95,9 @@
+ using namespace dc::dialog;
+ using namespace dc::input;
+ using namespace dc::render;
++
++bool WeatherDraw(int town); // Weather mod, render/weather.cpp: rain, storms, sand; false while the sun is hidden
++void WeatherSky(int town);  // Weather mod: clouds over the painted sky, overcast, lightning
+ 
+ // The bodies are retail's, which pass string literals as char *.
+ #pragma clang diagnostic ignored "-Wwritable-strings"
+@@ -2363,6 +2366,7 @@
+             const auto sky_base_start = draw_trace.Start();
+             if (draw_sky != 0) {
+                 EdDrawSky(NowTime, SkyFrame, SunFrame, SkyBackFrame, NowCamera, EditMapInfo->sky_follow);
++                WeatherSky(NowEditMap); // Weather mod
+             }
+ 
+             TexManager.ReloadTexture(Vif1Packet, 1);
+@@ -2712,7 +2716,8 @@
+                     break;
+             }
+ 
+-            if (edit_mode_draw == 0) {
++            const bool sun_out = WeatherDraw(NowEditMap); // Weather mod: drawn over the town, under the HUD
++            if (edit_mode_draw == 0 && sun_out) {
+                 EdDrawLensFlare(NowTime, SunFrame);
+             }
+             draw_trace.Finish(GameDrawPhase::Effects, effects_start);

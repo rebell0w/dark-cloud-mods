@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <numbers>
 #include <print>
@@ -24,7 +25,9 @@
 #include "data/data_read.hpp"
 #include "dun/gameloop.hpp"
 #include "dungeon.h"
+#include "dungeonmap.hpp"
 #include "extra_dungeons.hpp"
+#include "frame.hpp"
 #include "monstorunit.hpp"
 #include "platform/png_image.hpp"
 #include "savedata.hpp"
@@ -288,6 +291,18 @@ bool BackroomsSkipFire() {
     }
     SndSetSeVol(53, 0, 0); // the nearest torch's crackle, which the fire drawing would set
     Flicker(); // the lights the next frame starts from
+    // BTW_LOG=1 prints each level's layout once: the same seed and rooms on every visit.
+    static const bool log = std::getenv("BTW_LOG") != nullptr;
+    static int        logged_seed = -1;
+    if (log && NowDngMap != nullptr && NowDngMap->map_seed != logged_seed) {
+        logged_seed = NowDngMap->map_seed;
+        int cells = 0;
+        for (const auto &cell : NowDngMap->cells) {
+            cells += cell.parts_no != MAP_PARTS_NONE;
+        }
+        std::println("beyond the walls: level {} seed {}: {} rooms, {} cells", UserStatus->cur_floor + 1,
+                     NowDngMap->map_seed, NowDngMap->room_num, cells);
+    }
     // The rooms' ceiling is 60 up (tools/make_rooms.py) and the eye sits about 13 over the feet plus this height
     // (35 as the camera settles): raising the view past 38 would put the eye through the ceiling.
     constexpr float kMaxCameraHeight = 38.0f;
@@ -295,6 +310,49 @@ bool BackroomsSkipFire() {
         NowCamera__3->SetHeight(kMaxCameraHeight);
     }
     return true;
+}
+
+float BackroomsFloorHeight(float y) {
+    constexpr float kLevelTop = 4.5f; // make_rooms.py's LEVEL_TOP: floors up to here are at 0
+    return InBackrooms() && y > 0.0f && y <= kLevelTop ? 0.0f : y;
+}
+
+bool BackroomsBigFixedMap() {
+    return InBackrooms();
+}
+
+void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed) {
+    if (!InBackrooms()) {
+        return;
+    }
+    constexpr std::string_view kPrefix = "btwp"; // make_rooms.py's names for the odd objects
+    constexpr std::uint32_t    kChance = 25;     // percent of cells that show one
+    CFrame                    *props[16];
+    int                        n = 0;
+    for (int i = 0; i < count; i++) {
+        for (CFrame *frame = frames[i] != nullptr ? frames[i]->child : nullptr; frame != nullptr && n < 16;
+             frame = frame->brother) {
+            if (std::string_view(frame->name, strnlen(frame->name, sizeof(frame->name))).starts_with(kPrefix)) {
+                props[n++] = frame;
+            }
+        }
+    }
+    if (n == 0) {
+        return;
+    }
+    std::uint32_t h = static_cast<std::uint32_t>(seed) * 2654435761u ^ static_cast<std::uint32_t>(cell) * 2246822519u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    const int shown = h % 100 < kChance ? static_cast<int>(h / 100 % static_cast<std::uint32_t>(n)) : -1;
+    for (int k = 0; k < n; k++) {
+        props[k]->attr.draw_on = k == shown ? 1 : 2; // 2: not drawn (nor anything under it)
+    }
+}
+
+int BackroomsLevelSeed() {
+    static const char *test = std::getenv("BTW_SEED");
+    return test != nullptr ? std::atoi(test) : 1009 + 7919 * UserStatus->cur_floor;
 }
 
 void BackroomsLighting() {
@@ -343,10 +401,13 @@ using Json = nlohmann::json;
 // The Backrooms' rooms (data/dun/mpd_pack/btw_main.mpd.assets/*.mod.gltf, made by tools/make_rooms.py) name their
 // surfaces by three of the temple's textures; those draw the mod's pictures instead, repeating in world units.
 // The temple's other textures (doors, steps, odd bits left unremodelled) turn yellow.
-enum class Role { kWall, kCarpet, kCeiling, kBase, kTint };
+// The odd objects (tools/make_rooms.py) name the mini-map's picture, which the Backrooms never draws in 3D (and,
+// mini-map off, not at all): it draws their atlas, textures/backrooms/props.png, instead.
+enum class Role { kWall, kCarpet, kCeiling, kBase, kProps, kTint };
 
 constexpr std::string_view kPictures[] = {"textures/backrooms/wallpaper.png", "textures/backrooms/carpet.png",
-                                          "textures/backrooms/ceiling.png", "textures/backrooms/baseboard.png"};
+                                          "textures/backrooms/ceiling.png", "textures/backrooms/baseboard.png",
+                                          "textures/backrooms/props.png"};
 
 Role RoleOf(std::string_view name) {
     if (name == "d04b01") {
@@ -360,6 +421,9 @@ Role RoleOf(std::string_view name) {
     }
     if (name == "d04b05") {
         return Role::kBase;
+    }
+    if (name == "minimap1") {
+        return Role::kProps;
     }
     return Role::kTint;
 }
@@ -520,9 +584,11 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
     if (made->second != gfx::kNullTexture) {
         binding.texture = made->second;
         binding.palette = gfx::kNullTexture;
-        if (role != Role::kTint) { // the rooms' UVs run on in world units
-            binding.wrap_u = gfx::Wrap::Repeat;
-            binding.wrap_v = gfx::Wrap::Repeat;
+        // the rooms' UVs run on in world units; the objects' stay in their atlas cells
+        const gfx::Wrap wrap = role == Role::kProps ? gfx::Wrap::Clamp : gfx::Wrap::Repeat;
+        if (role != Role::kTint) {
+            binding.wrap_u = wrap;
+            binding.wrap_v = wrap;
         }
     }
     if (role != Role::kTint) {

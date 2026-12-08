@@ -1,0 +1,175 @@
+diff -ruN a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+--- a/port/src/app/gameloop.cpp	2026-12-08 07:09:47.760407500 -0600
++++ b/port/src/app/gameloop.cpp	2026-12-08 07:10:15.671530200 -0600
+@@ -43,6 +43,7 @@
+ #include "mainselect.hpp"
+ #include "menu_dungeon.hpp"
+ #include "memorycardaccess.hpp"
++#include "menu_misc.hpp"
+ #include "menu_save.hpp"
+ #include "mglib.hpp"
+ #include "nowload.hpp"
+@@ -139,6 +140,7 @@
+ int              g_reach_floor = -1;   // counted from zero, as floor_reached keeps it
+ int              g_atla_town = -1;     // Dev Tools mod, --atla
+ std::vector<int> g_atla;
++int              g_story = 0;          // Dev Tools mod, --story: chapter 1-6, 0 for none
+ 
+ // Hot reload in a town: the town is loaded again (as a language change loads it) and the player put back here.
+ std::uint64_t g_map_reloads = 0; // HotReloadCount() when the map running now was loaded
+@@ -378,8 +380,48 @@
+     MGSetGsTEXA(&texa);
+ }
+ 
++// Dev Tools mod, --story: the new game a --jump starts, as it stands when chapter g_story (1-6) begins. What
++// the game's own event scripts (dun/script/d0N, gedit/e0N and each chapter's sub maps) leave once the chapters
++// before it are played: the story counter (GAME INT FLAG 0), the game flags they set for good, the party with
++// its starting weapons, the towns and dungeons visited and every floor of the dungeons before. Not done: flags
++// a chapter sets and clears again or that depend on how a town was built, the towns' Georama, map event flags.
++void ApplyStory(int chapter) {
++    static const std::array<std::vector<int>, 5> kFlags = {{
++        {0, 1, 18, 24, 25, 32, 37, 40, 49, 100, 101, 102, 103, 104, 105, 106},     // 1 Norune, Divine Beast Cave
++        {2, 3, 4, 5, 9, 10, 11, 16, 17, 19, 20, 31, 34, 43, 48, 51, 58, 111},       // 2 Matataki, Wise Owl Forest
++        {6, 7, 8, 12, 14, 15, 21, 23, 28, 42, 47, 57, 121, 122, 123, 124},          // 3 Queens, Shipwreck
++        {26, 27, 38, 44, 52, 53, 54, 55, 130, 131, 132, 133, 134},                  // 4 Muska Lacka, Sun and Moon Temple
++        {22, 29, 30, 35, 36, 45, 46, 56, 140},                                      // 5 Yellow Drops, Moon Sea
++    }};
++    // The story counter as each chapter starts; Wise Owl Forest's end leaves it at 100.
++    constexpr std::array<int, 7> kStory = {0, 0, 100, 100, 300, 400, 500};
++    constexpr std::array<int, 6> kFloors = {15, 17, 18, 18, 15, 25}; // MaxFloorTbl
++    CDngStatusData &status = *SaveData->GetDngStatus();
++    SaveData->SetGameIntFlag(0, kStory.at(static_cast<std::size_t>(chapter)));
++    for (int done = 0; done < chapter - 1; ++done) {
++        for (const int flag : kFlags.at(static_cast<std::size_t>(done))) {
++            SaveData->SetGameFlag(flag, 1);
++        }
++        SaveData->VisitMap(done, 1); // the town: 0-4, Norune to Yellow Drops
++        SaveData->QuestDungeon(done, 1);
++        status.floor_reached[done] = static_cast<s8>(kFloors.at(static_cast<std::size_t>(done)) - 1);
++    }
++    // Xiao joins in chapter 1, then one more each chapter: chapter N starts with N in the party.
++    while (status.party_size < chapter) {
++        const int chara = status.party_size++;
++        status.GetItem(GetDefaultWeaponNo(chara) + 1, 0); // as the developer menu adds one
++        status.equipped_weapon_slot[chara] = 0;
++        EquipDefaultWeapon(chara);
++        NameDefaultSet(chara);
++    }
++    std::println("dev tools: --story started the game at chapter {}", chapter);
++}
++
+ // What the developer menu's choice (and the dungeon loader's) leaves behind.
+ void ApplyJump() {
++    if (g_story > 0) {
++        ApplyStory(g_story);
++    }
+     OldMapNo = -1;
+     NextMapNo = -1;
+     GamePad.AutoRepeatOff();
+@@ -749,6 +791,17 @@
+     return true;
+ }
+ 
++bool GameSetStory(const char *spec) {
++    const std::string_view text = spec;
++    int                    chapter = 0;
++    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), chapter);
++    if (error != std::errc{} || end != text.data() + text.size() || chapter < 1 || chapter > 6) {
++        return false;
++    }
++    g_story = chapter;
++    return true;
++}
++
+ bool GameSetJump(const char *spec) {
+     std::string_view text = spec;
+     // room:gedit/<e01..e05 | s01..>/in/<room>/<file without .scn>: that town (or sub map), then straight into the room
+diff -ruN a/port/src/app/gameloop.hpp b/port/src/app/gameloop.hpp
+--- a/port/src/app/gameloop.hpp	2026-12-08 07:09:47.775672000 -0600
++++ b/port/src/app/gameloop.hpp	2026-12-08 07:10:06.762885000 -0600
+@@ -107,6 +107,12 @@
+ bool GameSetAtla(const char *spec);
+ 
+ /**
++ * Dev Tools mod, --story: "N", chapter 1-6. The new game a --jump starts is set as it stands when that chapter
++ * begins (story counter, story flags, party, earlier towns and dungeons). Returns false for a value that is not one.
++ */
++bool GameSetStory(const char *spec);
++
++/**
+  * Whether the autosave may be written, with game.autosave on; off for headless and --jump runs. A
+  * town that starts without an event writes it, and so does each dungeon floor as it starts.
+  */
+diff -ruN a/port/src/main.cpp b/port/src/main.cpp
+--- a/port/src/main.cpp	2026-12-08 07:09:47.791611500 -0600
++++ b/port/src/main.cpp	2026-12-08 07:10:42.657405600 -0600
+@@ -89,6 +89,7 @@
+     const char  *give = nullptr;
+     const char  *reach = nullptr;
+     const char  *atla = nullptr;
++    const char  *story = nullptr;
+     const char  *edit_dir = nullptr;
+     bool         fast_load = false;
+     bool         show_fps = false;
+@@ -121,6 +122,7 @@
+ #endif
+                  " [--show-fps] [--jump MODE[:MAP]] [--fast-load]\n"
+                  "          [--give ITEM,...] [--reach DUNGEON:FLOOR] [--atla TOWN:ATLA,...]\n"
++                 "          [--story CHAPTER]\n"
+                  "  --data DIR         extracted game data or its sibling data.zip (default: DC_DATA,\n"
+                  "                     then ./data, then data/ beside the executable)\n"
+                  "  --save DIR         saves, config.json and the pipeline cache (default: DC_SAVE, then\n"
+@@ -158,7 +160,9 @@
+                  "  --reach D:F        Dev Tools mod: open dungeon D's (0-5) floor list down to floor F\n"
+                  "                     when a town or dungeon starts; saved with the game (DC_REACH)\n"
+                  "  --atla T:A,...     Dev Tools mod: give town T's (0 = Norune) Atla numbers A when a town or\n"
+-                 "                     dungeon starts, unless held; saved with the game (DC_ATLA)\n",
++                 "                     dungeon starts, unless held; saved with the game (DC_ATLA)\n"
++                 "  --story N          Dev Tools mod, with --jump: the new game starts as chapter N (1-6)\n"
++                 "                     begins: story flags, party, earlier towns and dungeons (DC_STORY)\n",
+                  program);
+ #ifdef __SWITCH__
+     std::fprintf(stderr, "  --switch-core-affinity separate|auto  pin game and render to separate cores "
+@@ -212,6 +216,8 @@
+             options.reach = value();
+         } else if (arg == "--atla") {
+             options.atla = value();
++        } else if (arg == "--story") {
++            options.story = value();
+         } else if (arg == "--edit-dir") {
+             options.edit_dir = value();
+         } else if (arg == "--fast-load") {
+@@ -602,6 +608,16 @@
+         std::fprintf(stderr, "bad --jump: %s\n", options.jump);
+         std::exit(kExitUsage);
+     }
++    if (options.story == nullptr) {
++        options.story = std::getenv("DC_STORY");
++    }
++    if (options.story != nullptr && *options.story != '\0') {
++        // Only a --jump starts a new game here: a save loaded from the title keeps its own story.
++        if (options.jump == nullptr || *options.jump == '\0' || !GameSetStory(options.story)) {
++            std::fprintf(stderr, "bad --story: %s (chapter 1-6, needs --jump)\n", options.story);
++            std::exit(kExitUsage);
++        }
++    }
+     // Dev Tools mod: DC_AUTOSAVE=1 keeps the floor autosave on in --jump and headless test runs.
+     const char *force_autosave = std::getenv("DC_AUTOSAVE");
+     GameSetAutosave((force_autosave != nullptr && *force_autosave == '1') || (!options.headless && (options.jump == nullptr || *options.jump == '\0')));
+diff -ruN a/port/src/tests/integration_gameloop_test.cpp b/port/src/tests/integration_gameloop_test.cpp
+--- a/port/src/tests/integration_gameloop_test.cpp	2026-12-08 07:09:47.807581900 -0600
++++ b/port/src/tests/integration_gameloop_test.cpp	2026-12-08 07:10:42.658405500 -0600
+@@ -185,4 +185,13 @@
+     ASSERT_TRUE(!GameSetAtla("0:9x"));
+ }
+ 
++TEST(IntegrationGameloop, StoryParses) {
++    ASSERT_TRUE(GameSetStory("1"));
++    ASSERT_TRUE(GameSetStory("6"));
++    ASSERT_TRUE(!GameSetStory("0"));
++    ASSERT_TRUE(!GameSetStory("7"));
++    ASSERT_TRUE(!GameSetStory(""));
++    ASSERT_TRUE(!GameSetStory("2x"));
++}
++
+ } // namespace dc::test
