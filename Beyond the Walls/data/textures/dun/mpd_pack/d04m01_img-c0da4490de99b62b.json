@@ -1,0 +1,173 @@
+{
+  "entries": [
+    {
+      "name": "d04b02",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_0.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_1.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b03",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_2.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b04",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_3.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b05",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_4.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b06",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_5.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b07",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_6.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b08",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_7.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d01t05",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_8.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b09",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_9.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b10",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_10.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b11",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_11.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b12",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_12.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04b13",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_13.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d04v01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "d04m01_img-c0da4490de99b62b_14.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

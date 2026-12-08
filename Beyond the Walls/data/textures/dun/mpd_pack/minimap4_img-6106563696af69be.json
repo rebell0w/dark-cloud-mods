@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "name": "minimap1",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "minimap4_img-6106563696af69be_0.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

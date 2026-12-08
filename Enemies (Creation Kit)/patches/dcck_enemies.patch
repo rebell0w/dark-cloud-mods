@@ -1,0 +1,130 @@
+--- a/port/src/item/host.cpp
++++ b/port/src/item/host.cpp
+@@ -24,6 +24,7 @@
+ #include <vector>
+ 
+ #include "btitem.hpp"
++#include "monstorunit.hpp"
+ #include "fishing.hpp"
+ #include "item/framework.hpp"
+ #include "itemdata.hpp"
+@@ -134,6 +135,19 @@
+ 
+ constexpr std::array kPriceFields = {ITEM_FIELD(ITEM_MONEY_ENTRY, buy_price), ITEM_FIELD(ITEM_MONEY_ENTRY, sell_price)};
+ 
++// Enemies (MonstorTable): stats and drops; models, scripts, effects and kind stay the game's. name_no is fixed so
++// the Creation Kit can name each row.
++constexpr std::array kMonsterFields = {
++    ITEM_FIELD(MONSTOR_MODEL, max_hp),         ITEM_FIELD(MONSTOR_MODEL, defense),
++    ITEM_FIELD(MONSTOR_MODEL, hardness),       ITEM_FIELD(MONSTOR_MODEL, exp),
++    ITEM_FIELD(MONSTOR_MODEL, money),          ITEM_FIELD(MONSTOR_MODEL, money_chance),
++    ITEM_FIELD(MONSTOR_MODEL, drops_items),    ITEM_FIELD(MONSTOR_MODEL, attachment_weight),
++    ITEM_FIELD(MONSTOR_MODEL, steal_item),     ITEM_FIELD(MONSTOR_MODEL, rare_item),
++    ITEM_FIELD(MONSTOR_MODEL, status_chance),  ITEM_FIELD(MONSTOR_MODEL, item_damage_rate),
++    ITEM_FIELD(MONSTOR_MODEL, effect_parameter), ITEM_FIELD(MONSTOR_MODEL, knockback_scale),
++    ITEM_FIXED(MONSTOR_MODEL, name_no),
++};
++
+ #undef ITEM_FIELD
+ #undef ITEM_FIXED
+ 
+@@ -148,6 +162,7 @@
+     std::array<WEAPON_DATA, std::size(WeaponList)>         weapons;
+     decltype(esa_info)                                     bait;
+     std::array<ITEM_MONEY_ENTRY, std::size(PriceList)>     prices;
++    std::array<MONSTOR_MODEL, std::size(MonstorTable)>     monsters;
+ };
+ 
+ const Compiled &Original() {
+@@ -160,6 +175,7 @@
+         std::ranges::copy(WeaponList, copy.weapons.begin());
+         copy.bait = esa_info;
+         std::ranges::copy(PriceList, copy.prices.begin());
++        std::ranges::copy(MonstorTable, copy.monsters.begin());
+         return copy;
+     }();
+     return compiled;
+@@ -186,6 +202,7 @@
+     const unsigned char   *original;
+     std::vector<Row>       items;
+     bool                   models = false; /**< item_common: rows also name the item's model. */
++    const char            *key = "item_no"; /**< Name of the field that numbers the rows. */
+ 
+     [[nodiscard]] unsigned char *LiveRow(const Row &row) const { return live + row_size * row.index; }
+ 
+@@ -230,6 +247,15 @@
+     return items;
+ }
+ 
++// Every enemy, numbered by its row.
++std::vector<Row> Monsters() {
++    std::vector<Row> rows;
++    for (std::size_t index = 0; index < std::size(MonstorTable); index++) {
++        rows.push_back({.item = static_cast<int>(index), .index = index});
++    }
++    return rows;
++}
++
+ std::vector<Row> Baits() {
+     std::vector<Row> items;
+     for (std::size_t index = 0; index < Original().bait.size(); index++) {
+@@ -255,6 +281,9 @@
+         list.push_back(MakeTable<EsaInfo>("items/bait.json", "bait", "bait", kBaitFields, esa_info, original.bait, Baits()));
+         list.push_back(MakeTable<ITEM_MONEY_ENTRY>("items/prices.json", "prices", "prices", kPriceFields, PriceList,
+                                                    original.prices, EveryItem()));
++        list.push_back(MakeTable<MONSTOR_MODEL>("items/enemies.json", "enemies", "enemies", kMonsterFields, MonstorTable,
++                                                original.monsters, Monsters()));
++        list.back().key = "monster_no";
+         return list;
+     }();
+     return tables;
+@@ -329,7 +358,7 @@
+     Json rows = Json::array();
+     for (const Row &item : table.items) {
+         Json row = {
+-            {"item_no", item.item}
++            {table.key, item.item}
+         };
+         const unsigned char *bytes = table.CompiledRow(item);
+         for (const Field &field : table.fields) {
+@@ -369,26 +398,26 @@
+ Parsed Parse(const Table &table, const Json &document) {
+     std::map<int, const Json *> by_item;
+     for (const Json &row : native_config::Array(document, table.rows)) {
+-        const int item = native_config::Int(row, "item_no");
++        const int item = native_config::Int(row, table.key);
+         if (std::ranges::none_of(table.items, [item](const Row &known) { return known.item == item; })) {
+-            throw std::runtime_error(std::format("item {} is not one this table holds", item));
++            throw std::runtime_error(std::format("{} {} is not one this table holds", table.key, item));
+         }
+         if (!by_item.emplace(item, &row).second) {
+-            throw std::runtime_error(std::format("item {} is listed twice", item));
++            throw std::runtime_error(std::format("{} {} is listed twice", table.key, item));
+         }
+     }
+     Parsed parsed;
+     for (const Row &item : table.items) {
+         const auto found = by_item.find(item.item);
+         if (found == by_item.end()) {
+-            throw std::runtime_error(std::format("item {} is missing", item.item));
++            throw std::runtime_error(std::format("{} {} is missing", table.key, item.item));
+         }
+         const Json                &row = *found->second;
+         const unsigned char       *original = table.CompiledRow(item);
+         std::vector<unsigned char> bytes(original, original + table.row_size);
+         for (const Field &field : table.fields) {
+             const Json       &value = native_config::At(row, field.name);
+-            const std::string where = std::format("item {} {}", item.item, field.name);
++            const std::string where = std::format("{} {} {}", table.key, item.item, field.name);
+             if (field.count == 1) {
+                 Put(bytes.data() + field.offset, field, value, where);
+             } else {
+@@ -404,7 +433,7 @@
+             }
+         }
+         for (const auto &[key, value] : row.items()) {
+-            const bool known = key == "item_no" || (table.models && key == "model") ||
++            const bool known = key == table.key || (table.models && key == "model") ||
+                                std::ranges::any_of(table.fields, [&key](const Field &field) { return key == field.name; });
+             if (!known) {
+                 parsed.unknown.insert(key);

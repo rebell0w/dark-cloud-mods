@@ -1,0 +1,235 @@
+diff -ruN a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+--- a/port/src/app/gameloop.cpp	2026-12-07 13:10:29.878552600 -0600
++++ b/port/src/app/gameloop.cpp	2026-12-07 14:47:13.264662600 -0600
+@@ -39,6 +39,7 @@
+ #include "localize/localize.hpp"
+ #include "main.hpp"
+ #include "mainselect.hpp"
++#include "menu_dungeon.hpp"
+ #include "memorycardaccess.hpp"
+ #include "menu_save.hpp"
+ #include "mglib.hpp"
+@@ -132,6 +133,10 @@
+ bool g_debug_r3_held = false;
+ 
+ std::vector<int> g_give;
++int              g_reach_dungeon = -1; // Dev Tools mod, --reach
++int              g_reach_floor = -1;   // counted from zero, as floor_reached keeps it
++int              g_atla_town = -1;     // Dev Tools mod, --atla
++std::vector<int> g_atla;
+ 
+ // Hot reload in a town: the town is loaded again (as a language change loads it) and the player put back here.
+ std::uint64_t g_map_reloads = 0; // HotReloadCount() when the map running now was loaded
+@@ -187,10 +192,22 @@
+     static int last_mode = -1;
+     bool       arrived = mode != last_mode && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON);
+     last_mode = mode;
+-    if (!arrived || g_give.empty() || SaveData == nullptr) {
++    if (!arrived || SaveData == nullptr) {
+         return;
+     }
+     CDngStatusData &status = *SaveData->GetDngStatus();
++    if (g_reach_dungeon >= 0 && status.floor_reached[g_reach_dungeon] < g_reach_floor) {
++        status.floor_reached[g_reach_dungeon] = static_cast<s8>(g_reach_floor);
++        std::println("dev tools: --reach opened dungeon {} down to floor {}", g_reach_dungeon, g_reach_floor + 1);
++    }
++    for (const int atla : g_atla) {
++        if (GetAtraTipNowHave(atla, g_atla_town) == 0 && SaveData->AtraChipGet(g_atla_town, atla - 0x28) != 0) {
++            std::println("dev tools: --atla gave town {} Atla {}", g_atla_town, atla);
++        }
++    }
++    if (g_give.empty()) {
++        return;
++    }
+     for (int item : g_give) {
+         if (!Holds(status, item)) {
+             status.GetItem(item, 0);
+@@ -662,6 +679,63 @@
+     return !g_give.empty();
+ }
+ 
++bool GameSetReach(const char *spec) {
++    constexpr std::array<int, 6> kFloors = {15, 17, 18, 18, 15, 25}; // MaxFloorTbl
++    std::string_view  text = spec;
++    const std::size_t colon = text.find(':');
++    if (colon == std::string_view::npos) {
++        return false;
++    }
++    int         dungeon = 0;
++    int         floor = 0;
++    const char *mid = text.data() + colon;
++    const char *end = text.data() + text.size();
++    auto [d_end, d_error] = std::from_chars(text.data(), mid, dungeon);
++    auto [f_end, f_error] = std::from_chars(mid + 1, end, floor);
++    if (d_error != std::errc{} || d_end != mid || f_error != std::errc{} || f_end != end) {
++        return false;
++    }
++    if (dungeon < 0 || dungeon >= static_cast<int>(kFloors.size()) || floor < 1 ||
++        floor > kFloors.at(static_cast<std::size_t>(dungeon))) {
++        return false;
++    }
++    g_reach_dungeon = dungeon;
++    g_reach_floor = floor - 1;
++    return true;
++}
++
++bool GameSetAtla(const char *spec) {
++    std::string_view  text = spec;
++    const std::size_t colon = text.find(':');
++    if (colon == std::string_view::npos) {
++        return false;
++    }
++    int town = 0;
++    auto [t_end, t_error] = std::from_chars(text.data(), text.data() + colon, town);
++    if (t_error != std::errc{} || t_end != text.data() + colon || town < 0 || town > 6) {
++        return false;
++    }
++    std::vector<int> atla;
++    for (std::string_view rest = text.substr(colon + 1);;) {
++        const std::size_t      comma = rest.find(',');
++        const std::string_view one = rest.substr(0, comma);
++        int                    number = 0;
++        auto [end, error] = std::from_chars(one.data(), one.data() + one.size(), number);
++        if (one.empty() || error != std::errc{} || end != one.data() + one.size() || number < 0x28 ||
++            number >= 0x28 + 128) {
++            return false;
++        }
++        atla.push_back(number);
++        if (comma == std::string_view::npos) {
++            break;
++        }
++        rest = rest.substr(comma + 1);
++    }
++    g_atla_town = town;
++    g_atla = std::move(atla);
++    return true;
++}
++
+ bool GameSetJump(const char *spec) {
+     std::string_view text = spec;
+     // room:gedit/<e01..e05 | s01..>/in/<room>/<file without .scn>: that town (or sub map), then straight into the room
+diff -ruN a/port/src/app/gameloop.hpp b/port/src/app/gameloop.hpp
+--- a/port/src/app/gameloop.hpp	2026-12-07 13:10:29.891074900 -0600
++++ b/port/src/app/gameloop.hpp	2026-12-07 14:47:13.220162300 -0600
+@@ -93,6 +93,20 @@
+ bool GameSetGive(const char *list);
+ 
+ /**
++ * Dev Tools mod, --reach: "DUNGEON:FLOOR" (dungeon 0-5, floor counted from one as the game shows it).
++ * Each time a town or dungeon starts, that dungeon's deepest floor reached is raised to it. Returns false
++ * for a value that is not one.
++ */
++bool GameSetReach(const char *spec);
++
++/**
++ * Dev Tools mod, --atla: "TOWN:ATLA,ATLA" (town 0-6, 0 = Norune; Atla numbered as the game's element
++ * table). Each time a town or dungeon starts, the Atla not held yet are given. Returns false for a
++ * value that is not one.
++ */
++bool GameSetAtla(const char *spec);
++
++/**
+  * Whether the autosave may be written, with game.autosave on; off for headless and --jump runs. A
+  * town that starts without an event writes it, and so does each dungeon floor as it starts.
+  */
+diff -ruN a/port/src/main.cpp b/port/src/main.cpp
+--- a/port/src/main.cpp	2026-12-07 13:10:29.856542000 -0600
++++ b/port/src/main.cpp	2026-12-07 14:47:13.217647900 -0600
+@@ -87,6 +87,8 @@
+     int          display_per_tick = 0;
+     const char  *jump = nullptr;
+     const char  *give = nullptr;
++    const char  *reach = nullptr;
++    const char  *atla = nullptr;
+     const char  *edit_dir = nullptr;
+     bool         fast_load = false;
+     bool         show_fps = false;
+@@ -118,7 +120,7 @@
+                  "          [--display-per-tick N]"
+ #endif
+                  " [--show-fps] [--jump MODE[:MAP]] [--fast-load]\n"
+-                 "          [--give ITEM,...]\n"
++                 "          [--give ITEM,...] [--reach DUNGEON:FLOOR] [--atla TOWN:ATLA,...]\n"
+                  "  --data DIR         extracted game data or its sibling data.zip (default: DC_DATA,\n"
+                  "                     then ./data, then data/ beside the executable)\n"
+                  "  --save DIR         saves, config.json and the pipeline cache (default: DC_SAVE, then\n"
+@@ -152,7 +154,11 @@
+                  "                     skipping the warm-up (DC_JUMP); see docs/PC.md\n"
+                  "  --fast-load        loading-screen holds and fades of a few ticks (DC_FAST_LOAD=1)\n"
+                  "  --give ITEM,...    give the party these item and weapon numbers when a town or dungeon\n"
+-                 "                     starts, unless it holds them (DC_GIVE); see docs/PC.md\n",
++                 "                     starts, unless it holds them (DC_GIVE); see docs/PC.md\n"
++                 "  --reach D:F        Dev Tools mod: open dungeon D's (0-5) floor list down to floor F\n"
++                 "                     when a town or dungeon starts; saved with the game (DC_REACH)\n"
++                 "  --atla T:A,...     Dev Tools mod: give town T's (0 = Norune) Atla numbers A when a town or\n"
++                 "                     dungeon starts, unless held; saved with the game (DC_ATLA)\n",
+                  program);
+ #ifdef __SWITCH__
+     std::fprintf(stderr, "  --switch-core-affinity separate|auto  pin game and render to separate cores "
+@@ -202,6 +208,10 @@
+             options.jump = value();
+         } else if (arg == "--give") {
+             options.give = value();
++        } else if (arg == "--reach") {
++            options.reach = value();
++        } else if (arg == "--atla") {
++            options.atla = value();
+         } else if (arg == "--edit-dir") {
+             options.edit_dir = value();
+         } else if (arg == "--fast-load") {
+@@ -574,6 +584,20 @@
+         std::fprintf(stderr, "bad --give: %s\n", options.give);
+         std::exit(kExitUsage);
+     }
++    if (options.atla == nullptr) {
++        options.atla = std::getenv("DC_ATLA");
++    }
++    if (options.atla != nullptr && *options.atla != '\0' && !GameSetAtla(options.atla)) {
++        std::fprintf(stderr, "bad --atla: %s (TOWN:ATLA,..., town 0-6, Atla 40-167)\n", options.atla);
++        std::exit(kExitUsage);
++    }
++    if (options.reach == nullptr) {
++        options.reach = std::getenv("DC_REACH");
++    }
++    if (options.reach != nullptr && *options.reach != '\0' && !GameSetReach(options.reach)) {
++        std::fprintf(stderr, "bad --reach: %s (DUNGEON:FLOOR, dungeon 0-5, floor as shown in game)\n", options.reach);
++        std::exit(kExitUsage);
++    }
+     if (options.jump != nullptr && *options.jump != '\0' && !GameSetJump(options.jump)) {
+         std::fprintf(stderr, "bad --jump: %s\n", options.jump);
+         std::exit(kExitUsage);
+diff -ruN a/port/src/tests/integration_gameloop_test.cpp b/port/src/tests/integration_gameloop_test.cpp
+--- a/port/src/tests/integration_gameloop_test.cpp	2026-12-07 13:10:29.920350500 -0600
++++ b/port/src/tests/integration_gameloop_test.cpp	2026-12-07 14:47:13.265661900 -0600
+@@ -158,4 +158,31 @@
+     ASSERT_TRUE(!GameSetGive("9999"));
+ }
+ 
++TEST(IntegrationGameloop, ReachParses) {
++    ASSERT_TRUE(GameSetReach("0:10"));
++    ASSERT_TRUE(GameSetReach("0:15"));
++    ASSERT_TRUE(GameSetReach("5:25"));
++    ASSERT_TRUE(!GameSetReach("0:16"));
++    ASSERT_TRUE(!GameSetReach("0:0"));
++    ASSERT_TRUE(!GameSetReach("6:1"));
++    ASSERT_TRUE(!GameSetReach("-1:1"));
++    ASSERT_TRUE(!GameSetReach("0"));
++    ASSERT_TRUE(!GameSetReach("0:"));
++    ASSERT_TRUE(!GameSetReach("a:1"));
++    ASSERT_TRUE(!GameSetReach("0:1x"));
++}
++
++TEST(IntegrationGameloop, AtlaParses) {
++    ASSERT_TRUE(GameSetAtla("0:96"));
++    ASSERT_TRUE(GameSetAtla("0:96,97,98"));
++    ASSERT_TRUE(GameSetAtla("6:40"));
++    ASSERT_TRUE(!GameSetAtla("7:96"));
++    ASSERT_TRUE(!GameSetAtla("0:39"));
++    ASSERT_TRUE(!GameSetAtla("0:168"));
++    ASSERT_TRUE(!GameSetAtla("0:"));
++    ASSERT_TRUE(!GameSetAtla("0:96,"));
++    ASSERT_TRUE(!GameSetAtla("96"));
++    ASSERT_TRUE(!GameSetAtla("0:9x"));
++}
++
+ } // namespace dc::test

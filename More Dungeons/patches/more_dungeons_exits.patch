@@ -1,0 +1,51 @@
+--- a/port/src/game/battlemenu.cpp
++++ b/port/src/game/battlemenu.cpp
+@@ -19,6 +19,7 @@
+ #include "dataread.hpp"
+ #include "dngstatusdata.hpp"
+ #include "dun/gameloop.hpp"
++#include "extra_dungeons.hpp"
+ #include "eastking.hpp"
+ #include "gamepad.hpp"
+ #include "itemdata.hpp"
+@@ -7589,6 +7590,12 @@
+                     if (GamePad.Down(PAD_CROSS) != 0) {
+                         decided = 1;
+ 
++                        // More Dungeons: a dungeon that keeps the party in turns "yes" into "no"
++                        if (MenuMove.mode == MENU_MOVE_DUNGEON_ESCAPE && !ExtraDungeonEscapeAllowed()) {
++                            MenuMove.cursor = 1;
++                            ExtraDungeonEscapeRefused();
++                        }
++
+                         if (MenuMove.cursor == 0) {
+                             stay = 0;
+ 
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -1,6 +1,7 @@
+ // DunMoveChara, split from dun/gameloop.cpp for size.
+ 
+ #include "dun/gameloop.hpp"
++#include "extra_dungeons.hpp"
+ 
+ #include <libvu0.h>
+ 
+@@ -1663,4 +1664,6 @@
+                 case BT_REQUEST_ENTRANCE_WINDOW:
+                     BtEventInfo.request = BT_REQUEST_NONE;
+-                    InitDunEnterMenu(0x17, selectMapNo, app::GameTakeResumeFloor());
++                    { // More Dungeons: an extra dungeon entered straight onto a floor skips the choice, like a resume
++                        const int resume = app::GameTakeResumeFloor(), floor = ExtraDungeonTakeEntranceFloor();
++                        InitDunEnterMenu(0x17, selectMapNo, floor >= 0 ? floor : resume);
++                    }
+                     BtGameModeFlag = BT_GAME_MODE_ENTRANCE_MENU;
+@@ -2034,7 +2037,7 @@
+                         break;
+                 }
+ 
+-                MapJump(map_no, -1);
++                MapJump(ExtraDungeonExitMap(map_no), -1); // More Dungeons: an extra dungeon may lead elsewhere
+                 existFlag = 2;
+             }
+ 

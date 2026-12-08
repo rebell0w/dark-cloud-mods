@@ -1,0 +1,50 @@
+{
+  "entries": [
+    {
+      "name": "d01e02",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "fire_img-5329e1e0e1804523_0.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "alpha01",
+      "pictures": [
+        {
+          "levels": [
+            "fire_img-5329e1e0e1804523_1.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d01e03",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "fire_img-5329e1e0e1804523_2.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lightling",
+      "pictures": [
+        {
+          "levels": [
+            "fire_img-5329e1e0e1804523_3.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

@@ -1,0 +1,611 @@
+{
+ "dun/mpd_pack/btw_main.mpd/d01i01m.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d01i01m.gltf",
+  "crc32": 971610320,
+  "kind": "model",
+  "size": 5392
+ },
+ "dun/mpd_pack/btw_main.mpd/d01i01m.mot": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d01i01m.gltf",
+  "crc32": 1477069412,
+  "kind": "motion_channels",
+  "size": 544
+ },
+ "dun/mpd_pack/btw_main.mpd/d01i02m.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d01i02m.gltf",
+  "crc32": 1362910185,
+  "kind": "model",
+  "size": 4608
+ },
+ "dun/mpd_pack/btw_main.mpd/d01i02m.mot": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d01i02m.gltf",
+  "crc32": 245443878,
+  "kind": "motion_channels",
+  "size": 480
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g01_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g01_0.gltf",
+  "crc32": 2319636778,
+  "kind": "model",
+  "size": 30064
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g01_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g01_a.gltf",
+  "crc32": 2939118894,
+  "kind": "model",
+  "size": 6560
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g01_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g01_v.gltf",
+  "crc32": 2424480308,
+  "kind": "model",
+  "size": 3152
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g02_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g02_0.gltf",
+  "crc32": 3070296337,
+  "kind": "model",
+  "size": 30768
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g02_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g02_a.gltf",
+  "crc32": 1474127686,
+  "kind": "model",
+  "size": 7904
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g02_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g02_v.gltf",
+  "crc32": 1741226916,
+  "kind": "model",
+  "size": 3696
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g03_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g03_0.gltf",
+  "crc32": 761716875,
+  "kind": "model",
+  "size": 31424
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g03_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g03_a.gltf",
+  "crc32": 1099016902,
+  "kind": "model",
+  "size": 14592
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g03_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g03_v.gltf",
+  "crc32": 4092324323,
+  "kind": "model",
+  "size": 7024
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g04_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g04_0.gltf",
+  "crc32": 4141885134,
+  "kind": "model",
+  "size": 31984
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g04_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g04_a.gltf",
+  "crc32": 1404926366,
+  "kind": "model",
+  "size": 10560
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g04_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g04_v.gltf",
+  "crc32": 1468255790,
+  "kind": "model",
+  "size": 5088
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g05_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g05_0.gltf",
+  "crc32": 1182083913,
+  "kind": "model",
+  "size": 25024
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g05_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g05_a.gltf",
+  "crc32": 1688882761,
+  "kind": "model",
+  "size": 1904
+ },
+ "dun/mpd_pack/btw_main.mpd/d04g05_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04g05_v.gltf",
+  "crc32": 1756139683,
+  "kind": "model",
+  "size": 816
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h01_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h01_1.gltf",
+  "crc32": 1401433640,
+  "kind": "model",
+  "size": 4160
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h01_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h01_2.gltf",
+  "crc32": 1075125929,
+  "kind": "model",
+  "size": 11904
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h01_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h01_a.gltf",
+  "crc32": 2505893817,
+  "kind": "model",
+  "size": 4432
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h01_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h01_v.gltf",
+  "crc32": 2589959128,
+  "kind": "model",
+  "size": 1936
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h05_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h05_2.gltf",
+  "crc32": 3427935501,
+  "kind": "model",
+  "size": 22176
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h05_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h05_a.gltf",
+  "crc32": 1680205014,
+  "kind": "model",
+  "size": 7440
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h05_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h05_v.gltf",
+  "crc32": 996640223,
+  "kind": "model",
+  "size": 2960
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h09_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h09_2.gltf",
+  "crc32": 1464160782,
+  "kind": "model",
+  "size": 16816
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h09_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h09_a.gltf",
+  "crc32": 2457108732,
+  "kind": "model",
+  "size": 7360
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h09_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h09_v.gltf",
+  "crc32": 699091541,
+  "kind": "model",
+  "size": 2304
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h13_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h13_1.gltf",
+  "crc32": 3566386159,
+  "kind": "model",
+  "size": 4160
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h13_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h13_a.gltf",
+  "crc32": 931970837,
+  "kind": "model",
+  "size": 960
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h14_3.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h14_3.gltf",
+  "crc32": 1182641765,
+  "kind": "model",
+  "size": 13184
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h14_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h14_a.gltf",
+  "crc32": 952727895,
+  "kind": "model",
+  "size": 10000
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h14_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h14_v.gltf",
+  "crc32": 522557670,
+  "kind": "model",
+  "size": 4816
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h18_3.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h18_3.gltf",
+  "crc32": 250108781,
+  "kind": "model",
+  "size": 7232
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h18_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h18_a.gltf",
+  "crc32": 3069520801,
+  "kind": "model",
+  "size": 3536
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h18_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h18_v.gltf",
+  "crc32": 2505400958,
+  "kind": "model",
+  "size": 2000
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h22_3.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h22_3.gltf",
+  "crc32": 1153489833,
+  "kind": "model",
+  "size": 13600
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h22_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h22_a.gltf",
+  "crc32": 1118166792,
+  "kind": "model",
+  "size": 6496
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h22_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h22_v.gltf",
+  "crc32": 4001810322,
+  "kind": "model",
+  "size": 3152
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h26_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h26_1.gltf",
+  "crc32": 4117558799,
+  "kind": "model",
+  "size": 26720
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h26_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h26_a.gltf",
+  "crc32": 2076120411,
+  "kind": "model",
+  "size": 10384
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h26_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h26_v.gltf",
+  "crc32": 292432005,
+  "kind": "model",
+  "size": 3328
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h30_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h30_1.gltf",
+  "crc32": 3352064878,
+  "kind": "model",
+  "size": 26720
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h30_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h30_a.gltf",
+  "crc32": 1368044645,
+  "kind": "model",
+  "size": 10384
+ },
+ "dun/mpd_pack/btw_main.mpd/d04h30_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04h30_v.gltf",
+  "crc32": 1690424625,
+  "kind": "model",
+  "size": 3328
+ },
+ "dun/mpd_pack/btw_main.mpd/d04mob.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04mob.gltf",
+  "crc32": 1245728601,
+  "kind": "model",
+  "size": 18608
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o01_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o01_1.gltf",
+  "crc32": 4008393693,
+  "kind": "model",
+  "size": 18576
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o01_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o01_2.gltf",
+  "crc32": 2877842200,
+  "kind": "model",
+  "size": 18080
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o01_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o01_a.gltf",
+  "crc32": 889801333,
+  "kind": "model",
+  "size": 9312
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o01_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o01_v.gltf",
+  "crc32": 3067563612,
+  "kind": "model",
+  "size": 1568
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o02_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o02_1.gltf",
+  "crc32": 1187143564,
+  "kind": "model",
+  "size": 19968
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o02_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o02_2.gltf",
+  "crc32": 133637810,
+  "kind": "model",
+  "size": 20032
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o02_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o02_a.gltf",
+  "crc32": 4237737199,
+  "kind": "model",
+  "size": 10800
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o02_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o02_v.gltf",
+  "crc32": 1477449714,
+  "kind": "model",
+  "size": 2944
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o03_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o03_0.gltf",
+  "crc32": 593308157,
+  "kind": "model",
+  "size": 30912
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o03_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o03_a.gltf",
+  "crc32": 3715714021,
+  "kind": "model",
+  "size": 12592
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o03_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o03_v.gltf",
+  "crc32": 1699276138,
+  "kind": "model",
+  "size": 5712
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o07_3.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o07_3.gltf",
+  "crc32": 325457467,
+  "kind": "model",
+  "size": 8288
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o07_4.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o07_4.gltf",
+  "crc32": 862806023,
+  "kind": "model",
+  "size": 6672
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o07_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o07_a.gltf",
+  "crc32": 1367522510,
+  "kind": "model",
+  "size": 11664
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o07_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o07_v.gltf",
+  "crc32": 649895602,
+  "kind": "model",
+  "size": 4864
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o11_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o11_2.gltf",
+  "crc32": 1386474637,
+  "kind": "model",
+  "size": 64528
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o11_3.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o11_3.gltf",
+  "crc32": 2543986958,
+  "kind": "model",
+  "size": 12656
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o11_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o11_a.gltf",
+  "crc32": 1326466910,
+  "kind": "model",
+  "size": 17728
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o11_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o11_v.gltf",
+  "crc32": 1303702345,
+  "kind": "model",
+  "size": 5152
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o15_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o15_0.gltf",
+  "crc32": 580688929,
+  "kind": "model",
+  "size": 5984
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o16_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o16_2.gltf",
+  "crc32": 3875752841,
+  "kind": "model",
+  "size": 13136
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o16_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o16_a.gltf",
+  "crc32": 3715200001,
+  "kind": "model",
+  "size": 7808
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o16_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o16_v.gltf",
+  "crc32": 1537571080,
+  "kind": "model",
+  "size": 4160
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o17_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o17_2.gltf",
+  "crc32": 2245272363,
+  "kind": "model",
+  "size": 4800
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o17_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o17_a.gltf",
+  "crc32": 1674945619,
+  "kind": "model",
+  "size": 5792
+ },
+ "dun/mpd_pack/btw_main.mpd/d04o17_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04o17_v.gltf",
+  "crc32": 1961741783,
+  "kind": "model",
+  "size": 2544
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u01_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u01_0.gltf",
+  "crc32": 3758824280,
+  "kind": "model",
+  "size": 21824
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u01_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u01_a.gltf",
+  "crc32": 487429670,
+  "kind": "model",
+  "size": 13472
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u01_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u01_v.gltf",
+  "crc32": 1184324144,
+  "kind": "model",
+  "size": 6448
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u02_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u02_1.gltf",
+  "crc32": 770817653,
+  "kind": "model",
+  "size": 32448
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u02_2.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u02_2.gltf",
+  "crc32": 1610958963,
+  "kind": "model",
+  "size": 29440
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u02_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u02_a.gltf",
+  "crc32": 1310961119,
+  "kind": "model",
+  "size": 10688
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u02_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u02_v.gltf",
+  "crc32": 1203605608,
+  "kind": "model",
+  "size": 704
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u03_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u03_0.gltf",
+  "crc32": 1051169211,
+  "kind": "model",
+  "size": 1824
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u03_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u03_a.gltf",
+  "crc32": 1053020729,
+  "kind": "model",
+  "size": 13424
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u03_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u03_v.gltf",
+  "crc32": 4260875336,
+  "kind": "model",
+  "size": 6400
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u04_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u04_0.gltf",
+  "crc32": 3089761385,
+  "kind": "model",
+  "size": 42528
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u04_1.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u04_1.gltf",
+  "crc32": 892557994,
+  "kind": "model",
+  "size": 29552
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u04_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u04_a.gltf",
+  "crc32": 861926573,
+  "kind": "model",
+  "size": 14496
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u04_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u04_v.gltf",
+  "crc32": 3720177156,
+  "kind": "model",
+  "size": 6400
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u05_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u05_0.gltf",
+  "crc32": 2831728811,
+  "kind": "model",
+  "size": 27056
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u05_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u05_a.gltf",
+  "crc32": 1989941782,
+  "kind": "model",
+  "size": 6112
+ },
+ "dun/mpd_pack/btw_main.mpd/d04u05_v.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/d04u05_v.gltf",
+  "crc32": 3740710732,
+  "kind": "model",
+  "size": 4544
+ },
+ "dun/mpd_pack/btw_main.mpd/ibox_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/ibox_0.gltf",
+  "crc32": 1903415574,
+  "kind": "model",
+  "size": 3184
+ },
+ "dun/mpd_pack/btw_main.mpd/ibox_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/ibox_a.gltf",
+  "crc32": 1970954954,
+  "kind": "model",
+  "size": 912
+ },
+ "dun/mpd_pack/btw_main.mpd/ibox_s.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/ibox_s.gltf",
+  "crc32": 2904640851,
+  "kind": "model",
+  "size": 128
+ },
+ "dun/mpd_pack/btw_main.mpd/ibox_t.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/ibox_t.gltf",
+  "crc32": 885947489,
+  "kind": "model",
+  "size": 2224
+ },
+ "dun/mpd_pack/btw_main.mpd/iboxs_0.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/iboxs_0.gltf",
+  "crc32": 736340750,
+  "kind": "model",
+  "size": 2432
+ },
+ "dun/mpd_pack/btw_main.mpd/iboxs_a.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/iboxs_a.gltf",
+  "crc32": 2296970002,
+  "kind": "model",
+  "size": 912
+ },
+ "dun/mpd_pack/btw_main.mpd/iboxs_s.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/iboxs_s.gltf",
+  "crc32": 557878682,
+  "kind": "model",
+  "size": 128
+ },
+ "dun/mpd_pack/btw_main.mpd/iboxs_t.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/iboxs_t.gltf",
+  "crc32": 792682753,
+  "kind": "model",
+  "size": 2160
+ },
+ "dun/mpd_pack/btw_main.mpd/u04.chr/u04.bbp": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/u04.gltf",
+  "crc32": 4240678245,
+  "index": 0,
+  "kind": "bind_poses",
+  "size": 1280
+ },
+ "dun/mpd_pack/btw_main.mpd/u04.chr/u04.mds": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/u04.gltf",
+  "crc32": 3013875716,
+  "index": 0,
+  "kind": "model",
+  "size": 10160
+ },
+ "dun/mpd_pack/btw_main.mpd/u04.chr/u04.mot": {
+  "bundle": "dun/mpd_pack/btw_main.mpd/u04.gltf",
+  "crc32": 2797767620,
+  "index": 0,
+  "kind": "animations",
+  "size": 125504
+ }
+}

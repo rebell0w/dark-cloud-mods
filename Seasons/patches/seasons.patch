@@ -1,0 +1,29 @@
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -17,6 +17,9 @@
+ 
+ using namespace dc::game;
+ 
++int  SeasonNow();                                                              // Seasons mod, seasons.cpp
++void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding); // Seasons mod, seasons.cpp
++
+ namespace {
+ 
+ constexpr uint32_t kBlockTag = 0x44334443; // "CD3D"
+@@ -266,6 +269,7 @@
+                 }
+                 u_long tex1 = strip.tex1 ? strip.tex1 : *reinterpret_cast<const u_long *>(&mgTEX1Env);
+                 binding.filter = (tex1 >> 5) & 1 ? gfx::Filter::Linear : gfx::Filter::Nearest;
++                SeasonBinding(TexManager.GetTexture(handle)->name, binding); // Seasons mod: the town's season look
+             }
+         }
+         gfx::DrawState strip_state = state;
+@@ -282,7 +286,7 @@
+             gfx::DrawMesh(visual.mesh, strip.first_index, index_count, constants, binding, strip_state,
+                           &transform);
+         }
+-        if (visual.grass && lit && info.shadow_pass == 0) {
++        if (visual.grass && lit && info.shadow_pass == 0 && SeasonNow() != 3) { // Seasons mod: no plants in winter
+             GrassDraw(visual, run_first, strip_index - run_first, constants, binding, strip_state, transform);
+         }
+     }

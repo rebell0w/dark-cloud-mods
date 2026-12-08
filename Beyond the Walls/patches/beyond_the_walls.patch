@@ -1,0 +1,79 @@
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -44,6 +44,7 @@
+ #include "healeffect.hpp"
+ #include "hit_machingun_effect.hpp"
+ #include "hitmark.hpp"
++#include "backrooms.hpp" // Beyond the Walls
+ #include "hitvalue.hpp"
+ #include "input/camera_zoom.hpp"
+ #include "input/first_person_walk.hpp"
+@@ -1326,6 +1327,9 @@
+                                                                     }
+ 
+                                                                     sceVu0SubVector(ref_off, moved, pos);
++                                                                    if (BackroomsWallPush(velo__2, ref_off)) { // Beyond the Walls: clipped out of the world
++                                                                        gameTask = GAME_TASK_EXIT_FADE_START;
++                                                                    }
+                                                                     veloOld[1] = velo__2[1];
+                                                                     velo__2[1] -= 0.1f;
+ 
+@@ -2007,6 +2011,11 @@
+             autoCamTrial();
+ 
+             if (DispFade__3.GetRate() >= 128.0f) {
++                if (BackroomsTakeFall()) { // Beyond the Walls: into the Backrooms, not back to town
++                    existFlag = 1;
++                    break;
++                }
++
+                 int map_no = 0;
+ 
+                 switch (selectMapNo) {
+--- a/port/src/game/shot_freefuncs.cpp
++++ b/port/src/game/shot_freefuncs.cpp
+@@ -1,4 +1,5 @@
+ #include "shot_freefuncs.hpp"
++#include "backrooms.hpp"
+ 
+ #include <libvu0.h>
+ 
+@@ -975,4 +976,5 @@
+     TEIGIImgLoad(read_buffer, &MapModelBuffer);
+     TEIGIMdsLoad(read_buffer, 0);
++    BackroomsLighting(); // Beyond the Walls (after the map file's lights are applied)
+ 
+     CFrameAttr attr;
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -10,4 +10,5 @@
+ #include "platform/load_work_profile.hpp"
+ #include "render/draw3d.hpp"
++#include "backrooms.hpp"
+ #include "render/grass.hpp"
+ #include "renderinfo.hpp"
+@@ -268,4 +269,5 @@
+                     binding.wrap_v = gfx::Wrap::Repeat;
+                 }
++                BackroomsBinding(TexManager.GetTexture(handle)->name, binding, constants, state); // Beyond the Walls: Level 0
+                 u_long tex1 = strip.tex1 ? strip.tex1 : *reinterpret_cast<const u_long *>(&mgTEX1Env);
+                 binding.filter = (tex1 >> 5) & 1 ? gfx::Filter::Linear : gfx::Filter::Nearest;
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -36,2 +36,3 @@
+ #include "dispctrl.hpp"
++#include "backrooms.hpp"
+ #include "dngmessageman.hpp"
+@@ -2347,7 +2348,9 @@
+     TexManager.ReloadTexture(Vif1Packet, 0xE);
+-    NowDngMap->DrawRaster(CharaFrame);
+-
+-    if (NowDngMap->map_type == 1) {
++    if (BackroomsSkipFire()) {
++        // Beyond the Walls: no torches in the Backrooms (fire, heat shimmer, crackle)
++    } else if (NowDngMap->map_type == 1) {
++        NowDngMap->DrawRaster(CharaFrame);
+         NowDngMap->DrawFire(CharaFrame, NowCamera__3);
+     } else {
++        NowDngMap->DrawRaster(CharaFrame);
+         NowDngMap->DrawFireFreeStyle(CharaFrame, NowCamera__3);

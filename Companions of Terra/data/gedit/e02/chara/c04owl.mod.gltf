@@ -1,0 +1,119 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Companions of Terra derive_owl.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "p32a",
+   "nodes": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "mayu",
+   "mesh": 0
+  },
+  {
+   "name": "mayu4",
+   "mesh": 0
+  },
+  {
+   "name": "hige",
+   "mesh": 0
+  },
+  {
+   "name": "hige1",
+   "mesh": 0
+  },
+  {
+   "name": "megane",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "hidden",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "p32a01",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0,
+    "roughnessFactor": 1
+   }
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0
+   ],
+   "max": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC2"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 36
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 36,
+   "byteLength": 36
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 72,
+   "byteLength": 24
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "c04owl.mod.gltf.bin",
+   "byteLength": 96
+  }
+ ]
+}

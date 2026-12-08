@@ -1,0 +1,482 @@
+# Dark Cloud (Chronicle PC port) – Modding Guide
+
+Everything here works with the tools in this folder's parent (`D:\Games\PCSX2\DarkCloudPC`):
+
+| Tool | Start it with | What it is for |
+|---|---|---|
+| **Mod Manager** | `Dark Cloud Mod Manager.bat` | Turn mods on/off, load order, build and play, **Check Mod**, **Pack as .zip**, **Add 3D Model**, **Add Sound**, **Patch from My Edits**, **Game Log**, the **Textures** tab |
+| **Blender** (free, blender.org) | – | Edit the game's 3D models (it opens the game's glTF files) |
+| **Creation Kit** | `Dark Cloud Creation Kit.bat` | Items, weapons, attachments, prices, bait, game text |
+| **World Editor** | `Dark Cloud World Editor.bat` | Dungeon floor layouts; Towns & Interiors (move furniture) |
+| **In-game room editor** | F5 inside any room while playing | Move, turn, raise, copy (Ctrl+D), delete furniture where you stand; Ctrl+S saves into a mod |
+| **Scripts** | `py ModManager\dcscript.py` | The game's own event and monster AI scripts as text: edit, no rebuild (section 2) |
+| **Shader Pack installer** | `Dark Cloud Shader Pack.bat` | Install an OptiFine/Iris shader pack (zip or folder) |
+| **dcmod** (command line) | `py ModManager\dcmod.py help` | Everything the Mod Manager does, for scripts and CI |
+| **Live reload** | automatic while the game runs from the Mod Manager; **F6** in the game | Save a mod's file and see it without restarting (section 4) |
+
+The game itself is the Chronicle decompilation of Dark Cloud (NTSC 1.02) built as a native PC program, so a
+mod can change the game's data **and** its code.
+
+---
+
+## 1. A mod
+
+One folder in `mods\`. Everything in it is optional:
+
+```
+mods\My Mod\
+  mod.json        who made it and what it needs (below)
+  data\           game files to replace or add, laid out like Chronicle\port\run\data
+  datapack\       gameplay tables (items, weapons, prices...) – the Creation Kit writes these
+  lang\           changed game text, one <language>.json per language – the Creation Kit writes these
+  patches\        code changes: unified diffs against the Chronicle source (*.patch / *.diff)
+  source\         code changes: whole source files copied over the Chronicle source (same paths)
+```
+
+`mod.json`:
+
+```json
+{
+  "name": "My Mod",
+  "version": "1.2",
+  "author": "you",
+  "description": "What it does, in a sentence or two.",
+  "url": "where people get it",
+  "requires": ["HD Textures"],
+  "load_after": ["Remastered Textures"],
+  "incompatible": ["Some Other Mod"]
+}
+```
+
+- `requires`: mods that must be on and load before this one. The Mod Manager checks this:
+  otherwise: it warns before playing, and **Fix Load Order** sorts the list for you.
+- `load_after`: if those mods are on, this one loads after them (wins where both change the same file).
+- `incompatible`: mods that must not be on together with this one.
+- Names are mod **folder names**, as the Mod Manager lists them.
+
+**Load order:** lower in the Mod Manager's list wins when two mods replace the same file. A mod's details show
+what it shares with others and which one wins.
+
+**New Mod...** in the Mod Manager makes the folder and a `mod.json` for you.
+
+---
+
+## 2. Content mods (no rebuild needed)
+
+### Replacing game files – `data\`
+
+Put a file at the same path as the game's file under `Chronicle\port\run\data`. Your real game data is never
+touched: on Play the Mod Manager builds `port\run\data_modded` from links to the game's files plus your mods'.
+
+### Textures
+
+Textures are PNGs under `data\textures\...`. Easiest way: the Mod Manager's **Textures** tab.
+
+1. Pick your mod at the top (any mod; make one with New Mod first).
+2. **Replace any game texture...** – pick the game's PNG, then your picture. Or select one your mod already
+   has and use **Replace with my picture...**.
+3. Your picture is fitted to exactly 1, 2, 4 or 8 times the game's size, every smaller (mip) level is made
+   from it, and the same picture everywhere else in the game (the game keeps copies) is replaced too.
+4. **Save a copy to edit...** gives you the current picture to paint over in any paint program.
+
+Rules the game enforces (Check Mod tells you if you break one):
+
+- A replacement is the **same size** as the game's, or **exactly 2, 4 or 8 times** it, same shape.
+- Bigger than the game's needs the **HD Textures** mod on (it carries the loader for big textures). Put
+  `"requires": ["HD Textures"]` in your `mod.json`.
+- Mip levels (`_1.png`, `_2.png`, ... next to `_0.png`, listed together in the folder's `.json`) must each be
+  half the one before. The Textures tab makes them for you.
+
+Reviewing a texture pack: the Textures tab shows the game's own, HD Textures' and your mod's picture side by side
+for every texture, grouped by place. Space turns one off (it moves to your mod's `_off\` folder, nothing is
+deleted) so the one below shows again.
+
+**Relief (depth on places).** The game shades the textures of places (towns, dungeons, the title castle) as if
+they had depth: brighter is higher, so mortar lines, cracks and roof tiles catch the light from the scene's
+strongest light, and hollows sit a little in shadow. Textures in a figure's folder (anything with `chara`,
+`monstor`, `item`, `weapon`, `wep`, `effect` or `anime` in its path) are left flat: characters, monsters,
+items and effects. Your own textures get it too: paint them with light tops and dark gaps, as real stone looks,
+and they pick up the depth for free. It fades out in the distance, where it would only shimmer.
+`KZ_RELIEF=0` turns it off, `KZ_RELIEF=1.5` makes it stronger (up to 1.75; default 1). `KZ_RELIEF_LOG=1`
+lists each texture drawn once, with `relief` or `figure, none`.
+
+### Grass, flowers and the air of a town – `data\grass.json`
+
+The PC port grows plants on the towns' ground and puts little things in the air: Norune has a meadow with
+wildflowers, pollen and butterflies; Matataki grass, ferns, bluebells and fireflies; Queens (a stone port) only
+butterflies; Muska Lacka dry tufts and blowing sand; Yellow Drops clusters of earthy mushrooms and rising spores. Grass reaches
+the horizon (fewer, wider blades far away), sways in the wind and parts around Toan. Which ground grows what is
+decided by the ground's texture name. A mod changes it with one file, `data\grass.json`:
+
+```json
+{
+  "distance": 2600,
+  "textures": {
+    "e01b05": { "height": 5.0, "spacing": 1.2 },
+    "e02b04": { "off": true },
+    "e03b09": [
+      { },
+      { "shape": "flowers", "colour": [80, 120, 45], "heads": [[250, 210, 60], [255, 255, 255]], "spacing": 5, "patches": 0.3 }
+    ]
+  },
+  "motes": {
+    "e03b03": [ { "type": "pollen", "count": 200, "colours": [[255, 250, 230]] } ],
+    "e04b01": { "off": true }
+  }
+}
+```
+
+- **textures**: `{fields}` changes the texture's first layer (its grass); a list `[{...}, {...}]` gives all its
+  layers (grass, then flowers among it, ...); `{"off": true}` grows nothing there.
+- Layer fields (all optional): `spacing` (gap between clumps, smaller = thicker, default 1.9), `height` (4.2),
+  `width` (0.34), `blades` per clump (9, 1–16), `spread` (1.7), `base`/`tip` brightness (0.42/1.02), `green` (1.0, how
+  much fresher than the ground), `sway` (1.0), `lean` (1.0; more for tufts and ferns that splay out), `slope` (0.55:
+  ground steeper than this grows none).
+- `patches` (0–1, default 1): the share of the ground it grows on, in patches with bare ground between, and
+  `patch_size` (world units, default 40) how big those are. Everything but the grass uses them (flowers 0.28,
+  ferns 0.25, desert tufts 0.3, mushrooms 0.025 in clusters of 12): inside a patch `spacing` is the density.
+- `vary` (0–2, default 1): how much it changes across the ground: patches of taller and shorter growth and wide
+  drifts of drier, yellower grass. 0 makes it even everywhere. Plants also grow shorter towards a path (where
+  a texture that grows meets one that does not), and the wind's gusts roll a faint sheen over the field.
+- `shape`: `"blades"` (default), `"flowers"` (stems with a five-petal head) or `"mushrooms"` (stem and cap).
+- `colour` `[r, g, b]` (0–255, or 0–1): the plant's own colour instead of the ground texture's (flowers and
+  mushrooms always use it). `heads`: a list of colours for flower heads and mushroom caps, one picked per clump.
+  `glow: true` draws it unlit, as bright in the dark.
+- **motes**: by the town's main ground texture (Norune `e01b01`, Matataki `e02b01`, Queens `e03b03`, Muska Lacka
+  `e04b01`, Yellow Drops `e05b01`), a list of `{"type": ...}`; `{"off": true}` for none. Types: `pollen`,
+  `fireflies`, `dust`, `spores`, `butterflies`. Fields: `count`, `size`, `radius` (around the camera), `low`/`high`
+  (above Toan's feet), `speed`, `colours`.
+- `distance` is how far grass is drawn (world units; Toan is about 15 tall). With a shader pack each blade is drawn
+  about three times (its shadow too), so a lower distance helps a slow machine.
+- To find a texture's name: start the game with `KZ_GRASS_LOG=1` set; the log lists every ground texture of the
+  place you are in, and what grows on each. Every 3 seconds it also prints the grass's work: meshes built,
+  milliseconds, "waits" (patches shown at their old detail while the new one is built) and "holes" (patches
+  with nothing ready to draw: normal for a second after a town loads, 0 after that).
+- Blades without a `colour` take theirs from the ground texture under them (moved off dark spots and see-through
+  edges), so a plain base picture under the grass looks best.
+- Live reload picks up changes to `grass.json` with the town. Players can turn all of it off with `KZ_GRASS=0`.
+
+### 3D models – furniture, characters, anything
+
+Every model in the game is also a glTF file next to the file it comes from, for example:
+
+- a room's furniture: `Chronicle\port\run\data\gedit\e01\in\i01h01\i01h01m.scn.offset_5184.gltf` (Toan's house)
+- a character: `Chronicle\port\run\data\chara\c01d.gltf` (Toan)
+
+Steps:
+
+1. In Blender: for a character, first set **Output Properties → Frame Rate** to **30** (the game's; Blender's
+   24 shifts every key a little). Then **File → Import → glTF 2.0** and pick the game's `.gltf`.
+2. Change the meshes however you like: reshape, add or remove triangles, a whole new object. Keep each
+   object's **name** (the game matches by name; `kao.001` counts as `kao`), and keep the **material names**
+   (each is a game texture, like `i01t04`; Blender's `i01t04.088` is fine; to repaint, replace that texture as
+   above). New triangles: give them one of the materials already there.
+3. **File → Export → glTF 2.0**, format `.glb`. For a character whose animations you didn't change, open
+   **Animation** in the export options and untick it (the game keeps its own, and Blender is much faster). If you
+   changed or added animations, first delete the actions you didn't touch (Blender's Outliner → Blender File →
+   Actions) and keep Animation ticked. Everything else as Blender has it (tested with Blender 5.3). Don't use
+   Object → Apply → Transforms on the game's objects.
+4. In the Mod Manager select your mod, press **Add 3D Model...**, pick the game's `.gltf` you started from,
+   then your export. It goes into your mod as `data\...\<same name>.mod.gltf`.
+5. Press **Check Mod**: it names the objects you changed, new bones, the animations that play, and warns about
+   names the game doesn't have.
+6. Turn the mod on and Play.
+
+Only objects whose shape you changed are swapped; everything else, including what Blender exported untouched,
+stays the game's own.
+
+Limits:
+
+- An object's collision (where you can walk) stays the game's.
+- Moving or turning one of the game's objects in Blender is ignored. Move furniture with the room editor (below).
+- **A new object** (a new name) in a room's export is added to the room where it stands in Blender, drawn with
+  your mesh: Add 3D Model writes it into `<file>.scn.add.json` (below). It has no collision (you walk through it),
+  and it goes only into the file you started from (`i01h01m` is the daytime room; `e` evening and `n` night are
+  separate files: export from each, or copy it there with the room editor).
+
+Characters:
+
+- **Parts that bend** with the skeleton (Toan's body, `skin`) can be reshaped like anything else; they bend by
+  the weights in your export (Blender's vertex groups), so painting weights works. Parts that move as a whole
+  (head `kao`, hands, feet, hat, bag, belt) move with their bone.
+- **Animations**: an animation (Blender action) named like one of the game's (`run`, `walk`, `idle`, ... – the
+  names Blender shows after import) plays in its place, at the same length. Keep its start and end where they
+  are; the game decides when each one plays. Ones Blender adds under other names are not played.
+- **New bones**: add a bone under one of the game's (Edit Mode, parent it to e.g. `jnt1_1`, the hips), give it
+  vertices in a vertex group of its name, and key it in the game's actions. It moves with its parent bone, plus
+  how your animation turns it (where none does, it holds the pose you exported).
+- Animations of an event (`e28c01d/...` in Toan's file) play from the event's own model: change them in that
+  model's file (`dun\d01\event\e28c01d.gltf`); Check Mod tells you which.
+- If Toan's body looks torn apart right after importing into Blender, the game's glTF files have old bind
+  matrices: run `py dev\fix_skin_binds.py --in-place` once (it changes only the numbers Blender reads, keeps an
+  undo, and `--undo` puts them back), then import again.
+
+### Sound effects and music
+
+**Sound effects** (swings, hits, menus, footsteps, voices...): each is a sample in one of the game's sound banks.
+
+1. In the Mod Manager select your mod and press **Add Sound...**. The first time, it exports the game's sounds
+   to `ModManager\.sounds` (a few seconds; the game's data isn't changed). Listen to them there:
+   `sound\banks\<bank>-<number>.sound\samples\0.wav, 1.wav, ...`. A bank's name hints where it's used: `e01`
+   Norune, `e03` Queens, `e04` Muska Lacka, `d01`... the dungeons.
+2. Pick the sample you want to replace, then your recording (`.wav`; any length and rate, mono or stereo).
+   It goes into your mod at the same path, under `data\`.
+
+The new sound plays wherever the game played that sample, at the same pitches (an instrument sample is played
+at many notes). It loops if the game's did. By hand: put your `N.wav` at
+`data\sound\banks\<same folder name>\samples\N.wav` in your mod.
+
+**Music**: press **Add Sound...**, pick a track's `.json` in a `sequences` folder of the export (its name is the
+track, e.g. `e01a_a`), then your recording (`.ogg`, `.flac` or `.wav`). It goes into your mod as
+`data\soundtrack\e01a_a.ogg` and plays instead of that track, whatever the player's Soundtrack option says
+(a player's own Custom Soundtrack still wins). An optional `data\soundtrack\e01a_a.json` sets how it plays, in
+seconds: `{"gain": 1.0, "loop": true, "loop_start": 12.5, "loop_end": 150.0}`.
+
+**Check Mod** checks the bank, the sample number, the track name and the settings. The game's log names what a
+mod replaced (`sound: N sample(s) replaced from ...`, `soundtrack: e01a_a.sq plays ...`).
+
+### Rooms and towns – `.scn` files
+
+Move, turn, raise, copy or delete furniture:
+
+- **In the game:** walk into a room, press **F5**. Mouse look, WASD fly, click to pick up / place, Q/E turn,
+  R/F raise/lower, **Ctrl+D copies** the object you aim at (it follows you, click to put it down, right-click
+  drops it), Delete removes, Ctrl+Z undo, **Ctrl+S saves** into the mod `Room Edits` (all three times of
+  day). Turn `Room Edits` on in the Mod Manager: with it on, a save shows at once (live reload, section 4).
+- **World Editor → Towns & Interiors:** moving, turning and deleting in a 3D view, saved into the World Editor
+  project's mod (no copying there yet).
+
+A `.scn` must keep the game's exact size (the editors only rewrite object positions). Added objects live
+beside it, in `<file>.scn.add.json` in your mod:
+
+```json
+{"version": 1, "objects": [
+  {"scene": 5184, "copy": "obj60", "name": "obj60_1", "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,0, 10,0,-20,1]},
+  {"scene": 5184, "copy": "obj58", "name": "lamp_new", "mesh": "lamp_new", "matrix": [2,0,0,0, 0,2,0,0, 0,0,2,0, 0,12.25,12,1]}
+]}
+```
+
+- `scene`: which of the file's scenes (the number in its published `<file>.offset_<n>.gltf`).
+- `copy`: one of that scene's objects; the new one is a copy of it and everything under it (and its
+  collision boxes, when the room editor copied it).
+- `name`: up to 31 letters. `parent` (optional): the object to put it under; by default the copied one's parent.
+- `matrix`: where it stands in the room, 16 numbers as the game stores them (numbers 13-15 are the position).
+- `mesh` (optional): draw it with this object of your mod's `<file>.offset_<n>.mod.gltf` instead of the copy's look.
+
+**Check Mod** checks all of it; the game's log says `rooms: ... N object(s) added to scene ...`.
+
+### Dungeon floors
+
+World Editor → paint a floor layout. It needs the **Dungeon Floors (Creation Kit)** code mod on (it adds the
+loader for custom floors).
+
+### New dungeons – `data\dun\extra\<id>.json`
+
+Needs the **More Dungeons** code mod on. A dungeon beyond the game's seven is one file in your mod:
+
+```json
+{ "name": "Example Temple", "base": 3,
+  "script": "dun/script/mytemple/event.stb", "messages": "dun/script/mytemple/mytemple_{lang}.mes" }
+```
+
+- `base` (0-6): the dungeon whose tables it runs on (enemies, items, floor count, music, title banner).
+- `script` / `messages` (optional): its own event script, which picks the floor maps it loads (`dun/<map>.cfg`
+  plus `dun/mpd_pack/<map>.mpd` in your `data\`). Leave them out to use the base's (its boss and events too).
+- `escape` (optional, default `true`): `false` makes Escape Powder (and the Fairy King) do nothing there.
+- `town` (optional): the town map number its exit leads to (0 is Norune); left out, the base dungeon's town.
+- It has its own progress (deepest floor, kills) and no Atla. Its progress is saved beside the save as
+  `dungeons.json`; the save itself is never changed, so old saves and turning the mod off are safe.
+- Test it with `--jump dungeon:<id>`. A code mod enters it with `ExtraDungeonEnter("<id>")`
+  (`extra_dungeons.hpp`); `ExtraDungeonEnter("<id>", 0)` skips the floor choice and starts on the first
+  floor. See the **More Dungeons Example** mod, and **Beyond the Walls** for a dungeon you fall into.
+
+### Scripts: events and monster AI – `.stb.dcs`
+
+The game runs its town events, dungeon events and every monster's behaviour as scripts (`.stb` files for a small
+script machine in the engine). dcscript turns them into readable C-like text and back, so you change what
+monsters do and what happens in events **without rebuilding the game**:
+
+1. Find the script: `py ModManager\dcscript.py list` (monsters by name: `list skeleton` gives
+   `dun/monstor/e03a.stb (Skeleton Soldier)`; town events are `gedit/<town>/event.stb`, a house's
+   `gedit/<town>/in/<house>/event.stb`, a dungeon's `dun/script/d0N/event.stb`).
+2. `py ModManager\dcscript.py get dun/monstor/e03a.stb "mods\My Mod"` writes
+   `My Mod\data\dun\monstor\e03a.stb.dcs`, the game's own script as text (a town's also gets a `.messages`
+   file beside it: keep it).
+3. Edit it and save. With the mod on, the Mod Manager compiles it into the game's data (a script with an error
+   is left out, and the log names the line: the game keeps its own). Live: see section 4.
+
+```c
+script monster;                               // which game functions it can call: monster or event
+main = program_100;                           // the function run without a program number
+program 100 = program_100;                    // monsters: 1 set-up, 50 first seen, 100 behaviour, 110 hit, 120 killed
+
+func program_100() {
+    int v0;
+    float v1;
+    GET_DISTANCE(&v1);                        // game functions fill the variables you pass with &
+    if (v1 < 30.0 && v0 == 0) {
+        SET_MOTION(8, 0.25, 4 | 2);           // a motion, by number
+        v0 = 1;
+    }
+    while (v0 != 0) {
+        wait;                                 // this frame is done: carry on next frame
+        CHK_MOTION_FRM(&v0);
+    }
+    return 0;
+}
+```
+
+The language: `int`/`float` variables and arrays (`int v2[4];`), `= + - * / % & | == != < <= > >= && || !`,
+`(int)`/`(float)`, `sin()`/`cos()`, `if`/`else`, `while`, `break`, `continue`, `return`, `wait;` (the script
+pauses until the next frame), `end;` (it stops), `print(...)` (to the game log), your own functions, and the
+game's: `py ModManager\dcscript.py names monster` (or `event`) lists them, with the engine's own names
+(their C++ is `Chronicle\port\src\game\runscript_opcodes.cpp` for monsters, `editloop3.cpp` and
+`btsysscript.cpp` for events: read it to see what a function's arguments are). Variables keep the slot numbers
+the game used (`v0`, `v1`; arguments `a0`, ...): rename them as you like. `check` compiles without the game and
+names the line of any mistake: `py ModManager\dcscript.py check "mods\My Mod\data\dun\monstor\e03a.stb.dcs"`.
+Every one of the game's 285 scripts goes through text and back to exactly the same code (dev\tests).
+
+### Items, weapons, prices – `datapack\`
+
+Use the Creation Kit. It writes `datapack\gameplay\items\*.json` (same shape as the game's own tables, which
+`darkcloud.exe --export-gameplay DIR` writes out). Check Mod compares your tables with the game's: same `kind`,
+same `schema_version`, same fields and value types.
+
+**Shops** (what each of the 18 shops sells, up to 20 items each) are the Creation Kit's Shops table, written to
+`datapack\gameplay\items\shops.json`. They need the **Shops (Creation Kit)** code mod on (Build & Play once, then
+"Refresh base data" in the Creation Kit). Prices stay in the Prices table.
+
+**Enemies** (HP, defence, weapon wear, weapon exp, money and its chance, attachment drop weights, steal item,
+rare drop, status chance, damage rates, knockback) are the Creation Kit's Enemies table, written to
+`datapack\gameplay\items\enemies.json`. They need the **Enemies (Creation Kit)** code mod on, the same way.
+A change reaches enemies when a dungeon loads. Models, scripts and attacks stay the game's.
+
+**Chests** (what treasure chests can hold, per dungeon and its back floors: a list for the early floors, one for
+the later floors, and a few for single floors) are the Creation Kit's Chests table, written to
+`datapack\gameplay\items\chests.json`. They need the **Chests (Creation Kit)** code mod on. Small chests take the
+list's items, big chests its weapons; an item listed twice comes up twice as often. The clown's offers and each
+item's turn-down chance (ItemSetRateTbl) are not in it.
+
+### Text – `lang\`
+
+`lang\en_us.json` (and other languages) is `{ "message id": "new text" }`. The Creation Kit edits it; all
+message ids come from `darkcloud.exe --export-text DIR`. Only the messages you list change; several mods' text
+is layered in load order.
+
+---
+
+## 3. Code mods (the game is rebuilt)
+
+The game's C++ source is `Chronicle\port\src` (the PC port), `Chronicle\port\include`, `Chronicle\ps2` (the
+decompiled game) and `Chronicle\tools`. Start reading at `Chronicle\docs` (PC.md, ITEM_FRAMEWORK.md,
+QUEST_FRAMEWORK.md, DIALOG_FRAMEWORK.md, UI_FRAMEWORK.md, MODEL_FRAMEWORK.md, AUDIO_FRAMEWORK.md).
+
+**The easy way to make a code mod:**
+
+1. In the Mod Manager press **Build only** once (it keeps a copy of the original source to compare with).
+2. Edit the source files directly, in any editor.
+3. Build and try it (**Build & Play**).
+4. Select your mod and press **Patch from My Edits...**. Your edits become `patches\zz-edits-<time>.patch` in the
+   mod. If they were made on top of another enabled code mod, that mod is added to your `requires`.
+5. Turn your mod off and on again any time: the Mod Manager takes your edits out of the source and puts them
+   back. Nothing you captured is lost.
+
+How patches are applied: before each build the Mod Manager puts the source back to the original, then applies
+every enabled mod's `source\` files and `patches\` in load order (a mod's patches in file-name order). A hunk
+is looked for near its line number if the code moved; if its lines are gone, the build stops and names the
+mod, patch, file and line. **Check Mod** tries every patch against the original source without building.
+
+Prefer `patches\` over `source\`: a whole file in `source\` replaces the file, so another mod's patch to that
+file stops applying.
+
+**Editing a file a code mod patches.** You can edit a file that an enabled code mod changes, but the edit is not
+part of any mod yet. At the next build the Mod Manager takes your edit as a diff against the file as the mods left
+it, puts it onto the original file, then applies the mods on top again: the edit stays and the mods' lines are not
+doubled. If your edit touches lines a mod changed (or sits within 3 lines of them), or the file is one a mod adds,
+it cannot be moved: the build stops, shows the edit and changes nothing. Either way, make the edit part of a mod
+with **Patch from My Edits...** (`py ModManager\dcmod.py capture MOD FILE`) or undo it. `dcmod.py edits` and
+`dcmod.py check` warn about such files before you build.
+
+---
+
+## 4. Testing
+
+**Live reload: no restarting.** Start the game from the Mod Manager (Play, or `dcmod.py play`) and keep it
+running. When you save a file of a turned-on mod (a texture, a Blender export, an add.json, a sound, a room
+edit), the Mod Manager puts it into the game's data within a second or two and the game reloads:
+
+- **the room you stand in is rebuilt** at once, with you where you stood: its furniture, added objects, models
+  and textures. Unsaved room-editor edits are kept: then only the file list reloads (save or undo, press F6);
+- **the town you walk in is loaded again** (a moment of loading), and you're put back where you stood, facing
+  the same way, at the same time of day: its ground, buildings, textures, models, and Toan's model and
+  animations. A change made while you're inside a house shows in the town when you walk back out;
+- **a dungeon floor** is built again where you stand: same rooms and corridors, you on the same spot, its
+  textures, models and monsters from the new files. It is a fresh floor: chests, items and monsters as when
+  you came in. A back floor, and a change made during a fight or a cutscene, wait until the next floor;
+- **sound effects**: the sound banks loaded now are built again, so a changed, new or deleted sample is
+  heard from the next time it plays (a sound playing at that moment stops);
+  **Music**: the next time a track starts.
+- **scripts**: a town's or house's events with the town or room; a dungeon's events and its monsters' scripts
+  with the floor (monsters on the floor start their script again: set-up, then behaviour);
+- **F6** reloads by hand (for files changed some other way). The screen says "Mods reloaded".
+- Code mods, data tables (Creation Kit) and text still need Play again (code: a build).
+
+- **Check Mod** (Mod Manager) or `py ModManager\dcmod.py check "My Mod"`: everything above, plus what the mod
+  does. Exit code 1 on errors, for CI.
+- **Game Log**: the Mod Manager writes the game's output to `Chronicle\port\run\logs\latest.log` (the last 10
+  runs are kept as `game-<time>.log`). Game Log shows the lines that look like problems and **which mod's file
+  each one names**. When the game stops with an error, the Mod Manager says so and shows those lines.
+- Start the game straight where you need it (Settings → launch arguments, or `dcmod.py play -- ARGS`):
+
+| Option | What it does |
+|---|---|
+| `--jump dungeon:0` ... `dungeon:6` | straight into a dungeon (floor select) |
+| `--jump e01` / `e03` / `e04` | straight into Norune / Queens / Muska Lacka, populated |
+| `--jump room:gedit/e01/in/i01h01/i01h01m` | straight into a room (here: Toan's house, day) |
+| `--give 1,2,3` | give the party these item / weapon numbers |
+| `--reach 0:10` | with the **Dev Tools** mod on: open a dungeon's floor list down to a floor (dungeon 0-5, floor as the game shows it). Easier: Settings tab → Dev Tools. Saved with the game: use a copy of your save |
+| `--fast-load` | skip loading-screen holds and fades |
+| `--input FILE` | drive pad 1 from a script (see Chronicle\docs\PC.md) |
+| `--frames N --screenshot PATH --offscreen` | run N frames without a window and save a picture: automatic tests |
+| `--perf-log` | timings once a second |
+
+---
+
+## 5. Sharing
+
+- **Pack as .zip...** (or `dcmod.py pack "My Mod"`): checks the mod first and refuses while it has errors,
+  then writes a zip with the mod's folder in it (without `_off\` and other leftovers).
+- Others install it with **Install .zip...** in the Mod Manager.
+- Ship only your own work: textures, patches, tables and text you made. Never the game's own files or a
+  built `darkcloud.exe` – each player needs their own copy of Dark Cloud.
+
+---
+
+## 6. Command line – `py ModManager\dcmod.py`
+
+```
+list                       mods in load order, on/off, problems with the order
+check [MOD ...]            check mods (all when none named); exit code 1 if any has errors
+sort                       put the load order right for every requires / load_after
+on MOD | off MOD           turn a mod on or off
+pack MOD [OUT.zip]         check, then pack a mod to share
+sounds [DIR]               export the game's sounds as WAV files to start from (ModManager\.sounds)
+edits                      source files you edited by hand since the last build
+capture MOD [FILE ...]     turn those edits into a patch in MOD
+build                      apply the code mods and build the game
+play [-- GAME ARGS]        install the content mods and start the game
+log [FILE]                 problem lines of the game's last log, with the mods they come from
+```
+
+---
+
+## 7. Not possible yet
+
+- **New** sound effects in new places (only replacing the game's sounds).
+- **New actions** (a move the game never plays) and longer or shorter versions of the game's: a mod's animation
+  takes the place of one the game has, at its length. A new separate object on a character (a new name) is not
+  drawn: make it part of the bending mesh, weighted to its bone.
+- **Collision** for objects made in Blender (copies made with Ctrl+D keep theirs) and copying in the World Editor.
+- **New game functions for scripts**: scripts call the functions the engine has (375 for events, 91 for
+  monsters); a new one is a code mod (C++, a build).
+- Quests and conversation choices exist as C++ frameworks (QUEST_FRAMEWORK.md, DIALOG_FRAMEWORK.md), not as data.

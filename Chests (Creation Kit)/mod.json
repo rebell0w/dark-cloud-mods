@@ -1,0 +1,6 @@
+{
+  "name": "Chests (Creation Kit)",
+  "version": "1.0",
+  "author": "Claude",
+  "description": "Code mod: lets a project change what treasure chests in each dungeon can hold (gameplay/items/chests.json, edited in the Creation Kit's Chests table). Needs a rebuild (Build & Play)."
+}

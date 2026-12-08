@@ -1,0 +1,1 @@
+{"bind_poses":[],"frames":[{"local_matrix":[1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0],"mdt":null,"parent":-1,"record_u32":[112,0],"reserved_u32":[0]}],"kind":"model","meshes":[],"motion_channels":[],"record_u32":[5456973,1,1,16],"schema_version":1,"size":128,"source":"dun/mpd_pack/d04main_a.mpd/ibox_s.mds","weights":[]}

@@ -1,0 +1,492 @@
+--- a/port/include/game/ebattle.hpp
++++ b/port/include/game/ebattle.hpp
+@@ -169,6 +169,8 @@
+  * floor, wall and event checks, without treating the town as an interior.
+  */
+ int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *out_info, CCPoly *polys, int poly_num, int mode);
++/** Modern Movement: the feet's height y, or while jumping the ground he jumped from (the town's air stays put). */
++float EdAirGround(float y);
+ 
+ /**
+  * The part of the screen the event battle's opening wipe has reached.
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -1026,6 +1026,7 @@
+             if (TownWalking()) { // grass parts around the player (render/grass.hpp)
+                 sceVu0FVECTOR at{};
+                 Chara->GetPosition(at);
++                at[1] = EdAirGround(at[1]); // Modern Movement: the air stays put while he jumps
+                 dc::render::GrassSetPlayer(at);
+             }
+             if (mode == GAME_MODE_DUNGEON) {
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -6,8 +6,11 @@
+ #include <cmath>
+ #include <cstddef>
+ #include <cstdlib>
++#include <cstring>
+ #include <numbers>
+ #include <print>
++#include <string_view>
++#include <vector>
+ 
+ #include "camera.hpp"
+ #include "camerafollow.hpp"
+@@ -18,6 +21,7 @@
+ #include "dataset.hpp"
+ #include "ebattle.hpp"
+ #include "edit.hpp"
++#include "editarea.hpp"
+ #include "editground.hpp"
+ #include "editloop.hpp"
+ #include "editloop3.hpp"
+@@ -41,6 +45,7 @@
+ #include "shop.hpp"
+ #include "snd.hpp"
+ #include "sysmes.hpp"
++#include "render/draw3d.hpp"
+ #include "texture.hpp"
+ 
+ namespace dc::game {
+@@ -1345,6 +1350,329 @@
+ 
+ } // namespace
+ 
++const render::Draw3DVisual *FrameBuiltVisual(CFrame *frame);  // visualvu1.cpp
++
++namespace {
++
++// Modern Movement: in towns ○ jumps, and a building's rough collision wall only blocks where the
++// building's own model has something there; the model's own walls and posts block instead.
++constexpr float kJumpSpeed = 1.6f;     // gravity is 0.1 a step: about 13.6 units up, under Toan's height
++constexpr float kBodyReach = 8.0f;     // MoveCheck looks at most a step plus its width (5) around the feet
++constexpr float kWallGap = 2.0f;       // model this close to a collision wall makes the wall real
++constexpr float kTallWall = 10.0f;     // a model wall at least this tall blocks; steps and sills don't
++constexpr int   kTownPolys = 1200;     // the retail buffer held 400
++constexpr int   kTownPartPolys = 800;  // leaves room for event points, fishing and villagers
++constexpr float kTownSized = 1000.0f;  // wider than any building: Norune's surroundings span 2400
++constexpr float kBodyRadius = 2.5f;    // Toan's body, for "does he fit there"
++constexpr float kBodyStep = 5.0f;      // below this over the feet is a step he climbs, not his body
++constexpr float kBodyTop = 17.0f;      // his head (MoveCheck probes from feet + 17 too)
++/** Whether the player left the ground by jumping, so landing doesn't play the heavy-fall stop. */
++bool jumped = false;
++float jump_ground = 0.0f;              // the feet's height when the jump began
++
++struct SolidTri {
++    float v[3][3];
++    float lo[3];
++    float hi[3];
++};
++/** The model triangles near the player of the parts that use UseModelWalls, for BodyFits. */
++std::vector<SolidTri> town_solid;
++
++bool BoxesMeet(const float *lo_a, const float *hi_a, const float *lo_b, const float *hi_b) {
++    for (int k = 0; k < 3; k++) {
++        if (hi_a[k] < lo_b[k] || lo_a[k] > hi_b[k]) {
++            return false;
++        }
++    }
++    return true;
++}
++
++// Separating axes (box faces, the triangle's plane, the 9 edge crosses).
++bool TriangleMeetsBox(const SolidTri &t, const float *lo, const float *hi) {
++    float c[3], h[3], v[3][3], e[3][3];
++    for (int k = 0; k < 3; k++) {
++        c[k] = 0.5f * (lo[k] + hi[k]);
++        h[k] = 0.5f * (hi[k] - lo[k]);
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int k = 0; k < 3; k++) {
++            v[i][k] = t.v[i][k] - c[k];
++        }
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int k = 0; k < 3; k++) {
++            e[i][k] = v[(i + 1) % 3][k] - v[i][k];
++        }
++    }
++    auto separated = [&](const float *a) {
++        float p0 = a[0] * v[0][0] + a[1] * v[0][1] + a[2] * v[0][2];
++        float p1 = a[0] * v[1][0] + a[1] * v[1][1] + a[2] * v[1][2];
++        float p2 = a[0] * v[2][0] + a[1] * v[2][1] + a[2] * v[2][2];
++        float r = h[0] * fabsf(a[0]) + h[1] * fabsf(a[1]) + h[2] * fabsf(a[2]);
++        return std::min({p0, p1, p2}) > r || std::max({p0, p1, p2}) < -r;
++    };
++    if (!BoxesMeet(t.lo, t.hi, lo, hi)) {
++        return false;
++    }
++    for (int k = 0; k < 3; k++) {
++        for (int j = 0; j < 3; j++) {
++            float unit[3] = {0.0f, 0.0f, 0.0f};
++            unit[k] = 1.0f;
++            const float axis[3] = {unit[1] * e[j][2] - unit[2] * e[j][1], unit[2] * e[j][0] - unit[0] * e[j][2],
++                                   unit[0] * e[j][1] - unit[1] * e[j][0]};
++            if (separated(axis)) {
++                return false;
++            }
++        }
++    }
++    const float normal[3] = {e[0][1] * e[1][2] - e[0][2] * e[1][1], e[0][2] * e[1][0] - e[0][0] * e[1][2],
++                             e[0][0] * e[1][1] - e[0][1] * e[1][0]};
++    return !separated(normal);
++}
++
++/** Grass, leaves, lattices (alpha-cut, '__a' flags), glows, lights, effects and shadows don't block. */
++bool SolidFrameName(const char *raw) {
++    const std::string_view name(raw, strnlen(raw, 32));
++    for (std::string_view skip : {"kusa", "win", "light", "effect", "kage", "func_"}) {
++        if (name.find(skip) != std::string_view::npos) {
++            return false;
++        }
++    }
++    const auto flags = name.find("__");
++    return flags == std::string_view::npos || name.substr(flags + 2).find_first_of("aA") == std::string_view::npos;
++}
++
++/** The drawn triangles of a model's frame and its children that reach into the box, in world space. */
++void GatherSolid(CFrame *frame, const CBoxVu0 &box, std::vector<SolidTri> &out) {
++    const short on = frame->attr.draw_on;
++    const render::Draw3DVisual *built = (on & 1) && SolidFrameName(frame->name) ? FrameBuiltVisual(frame) : nullptr;
++    if (built != nullptr && !built->solid_indices.empty()) {
++        sceVu0FMATRIX world;
++        frame->GetLWMatrix(world);
++        const auto &index = built->solid_indices;
++        for (std::size_t i = 0; i + 2 < index.size(); i += 3) {
++            SolidTri t;
++            bool     valid = true;
++            for (int c = 0; c < 3; c++) {
++                if (index[i + c] >= built->vertices.size()) {
++                    valid = false;
++                    break;
++                }
++                const float  *p = built->vertices[index[i + c]].position;
++                sceVu0FVECTOR at = {p[0], p[1], p[2], 1.0f};
++                sceVu0ApplyMatrix(at, world, at);
++                for (int k = 0; k < 3; k++) {
++                    t.v[c][k] = at[k];
++                    t.lo[k] = c == 0 ? at[k] : std::min(t.lo[k], at[k]);
++                    t.hi[k] = c == 0 ? at[k] : std::max(t.hi[k], at[k]);
++                }
++            }
++            if (valid && BoxesMeet(t.lo, t.hi, box.min, box.max)) {
++                out.push_back(t);
++            }
++        }
++    }
++    if (on & 2) {
++        return;
++    }
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        GatherSolid(child, box, out);
++    }
++}
++
++bool IsWall(const CCPoly &poly) {
++    const float length = sqrtf(poly.normal[0] * poly.normal[0] + poly.normal[1] * poly.normal[1] + poly.normal[2] * poly.normal[2]);
++    return length > 0.0f && fabsf(poly.normal[1] / length) < 0.5f;
++}
++
++/** The point of triangle abc nearest to p (Ericson, Real-Time Collision Detection 5.1.5). */
++void NearestOnTriangle(const float *p, const float *a, const float *b, const float *c, float *out) {
++    auto dot = [](const float *u, const float *v) { return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; };
++    auto set = [&](float s, float t) {
++        for (int k = 0; k < 3; k++) {
++            out[k] = a[k] + s * (b[k] - a[k]) + t * (c[k] - a[k]);
++        }
++    };
++    float ab[3], ac[3], ap[3], bp[3], cp[3];
++    for (int k = 0; k < 3; k++) {
++        ab[k] = b[k] - a[k];
++        ac[k] = c[k] - a[k];
++        ap[k] = p[k] - a[k];
++        bp[k] = p[k] - b[k];
++        cp[k] = p[k] - c[k];
++    }
++    const float d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
++    const float va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
++    if (d1 <= 0.0f && d2 <= 0.0f) {
++        set(0.0f, 0.0f);
++    } else if (d3 >= 0.0f && d4 <= d3) {
++        set(1.0f, 0.0f);
++    } else if (d6 >= 0.0f && d5 <= d6) {
++        set(0.0f, 1.0f);
++    } else if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
++        set(d1 / (d1 - d3), 0.0f);
++    } else if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
++        set(0.0f, d2 / (d2 - d6));
++    } else if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f) {
++        const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
++        for (int k = 0; k < 3; k++) {
++            out[k] = b[k] + w * (c[k] - b[k]);
++        }
++    } else {
++        const float sum = va + vb + vc;
++        set(vb / sum, vc / sum);
++    }
++}
++
++/**
++ * Whether a collision wall has nothing of the model where the player would touch it: a big rough face
++ * (the box round the Mayor's stairs) stays real beside a post and goes away in the gap next to it.
++ */
++bool EmptyWall(const CCPoly &wall, const std::vector<SolidTri> &model, const float *pos, const float *body_lo, const float *body_hi) {
++    const float chest[3] = {pos[0], pos[1] + 8.0f, pos[2]};
++    float       touch[3];
++    NearestOnTriangle(chest, wall.vertex[0], wall.vertex[1], wall.vertex[2], touch);
++    float lo[3], hi[3];
++    for (int k = 0; k < 3; k++) {
++        lo[k] = k == 1 ? body_lo[1] : touch[k] - kWallGap;
++        hi[k] = k == 1 ? body_hi[1] : touch[k] + kWallGap;
++        if (touch[k] < body_lo[k] - kWallGap || touch[k] > body_hi[k] + kWallGap) {
++            return false;  // out of reach this step: leave it as it is
++        }
++    }
++    for (const SolidTri &t : model) {
++        if (TriangleMeetsBox(t, lo, hi)) {
++            return false;
++        }
++    }
++    return true;
++}
++
++/**
++ * Takes the part's collision polygons polys[first, count) as the game picked them up: drops the walls
++ * with none of the part's model near them and adds the model's tall walls. Returns the new count.
++ */
++int UseModelWalls(CMapParts &part, CCPoly *polys, int first, int count, const CBoxVu0 &box, const float *pos) {
++    static std::vector<SolidTri> model;
++    if ((part.subtype != MAP_PARTS_SUBTYPE_NONE && part.subtype != MAP_PARTS_SUBTYPE_BRIDGE) || part.frame[0] == nullptr ||
++        count >= kTownPartPolys) {
++        return count;
++    }
++    const float body_lo[3] = {pos[0] - kBodyReach, pos[1] + 1.0f, pos[2] - kBodyReach};
++    const float body_hi[3] = {pos[0] + kBodyReach, pos[1] + 18.0f, pos[2] + kBodyReach};
++    model.clear();
++    part.frame[0]->SetPosition(part.pos);
++    part.frame[0]->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
++    GatherSolid(part.frame[0], box, model);
++    if (model.empty()) {
++        return count;  // model not built (yet): the game's own walls
++    }
++    for (const SolidTri &t : model) {
++        if (BoxesMeet(t.lo, t.hi, body_lo, body_hi)) {
++            town_solid.push_back(t);
++        }
++    }
++    int kept = first;
++    for (int i = first; i < count; i++) {
++        if (!IsWall(polys[i]) || !EmptyWall(polys[i], model, pos, body_lo, body_hi)) {
++            polys[kept++] = polys[i];
++        }
++    }
++    count = kept;
++    for (const SolidTri &t : model) {
++        if (count >= kTownPartPolys) {
++            break;
++        }
++        if (t.hi[1] - t.lo[1] < kTallWall || t.lo[1] > pos[1] + 4.0f || !BoxesMeet(t.lo, t.hi, body_lo, body_hi)) {
++            continue;
++        }
++        CCPoly &poly = polys[count];
++        poly = CCPoly{};
++        for (int c = 0; c < 3; c++) {
++            poly.vertex[c][0] = t.v[c][0];
++            poly.vertex[c][1] = t.v[c][1];
++            poly.vertex[c][2] = t.v[c][2];
++            poly.vertex[c][3] = 1.0f;
++        }
++        sceVu0FVECTOR a, b;
++        sceVu0SubVector(a, poly.vertex[1], poly.vertex[0]);
++        sceVu0SubVector(b, poly.vertex[2], poly.vertex[0]);
++        sceVu0OuterProduct(poly.normal, a, b);
++        poly.normal[3] = 0.0f;
++        if (IsWall(poly)) {
++            count++;
++        }
++    }
++    return count;
++}
++
++/**
++ * CEditGround::PickUpPoly at the player, except that buildings and bridges (Georama parts and the
++ * town's fixed buildings, such as the Mayor's house in Norune) use UseModelWalls.
++ */
++int TownPickUpPoly(CEditGround *ground, CCPoly *polys, const float *pos) {
++    CBoxVu0 box;
++    box.max[0] = pos[0] + 30.0f;
++    box.min[0] = pos[0] - 30.0f;
++    box.max[2] = pos[2] + 30.0f;
++    box.min[2] = pos[2] - 30.0f;
++    box.max[1] = pos[1] + 100.0f;
++    box.min[1] = pos[1] - 100.0f;
++    int count = 0;
++    town_solid.clear();
++
++    for (CMapParts &part : ground->parts) {
++        if (part.handle < 0) {
++            continue;
++        }
++        CFrame *collision = part.GetCollisionFrame();
++        if (collision != nullptr && part.CheckBox(&box)) {
++            const int first = count;
++            count += collision->PickUpNearPoly(&polys[count], box);
++            count = UseModelWalls(part, polys, first, count, box, pos);
++        }
++    }
++    for (CMapParts &fixed : ground->fixed_parts) {
++        if (fixed.handle < 0) {
++            continue;
++        }
++        CFrame *collision = fixed.GetCollisionFrame();
++        if (collision != nullptr && fixed.CheckBox2(&box)) {
++            const int first = count;
++            count += collision->PickUpNearPoly(&polys[count], box);
++            // The town's own surroundings (cliffs, invisible edges) are one fixed part spanning the map: keep its walls.
++            const float width = std::max(fixed.bound.max[0] - fixed.bound.min[0], fixed.bound.max[2] - fixed.bound.min[2]);
++            if (width < kTownSized) {
++                count = UseModelWalls(fixed, polys, first, count, box, pos);
++            }
++        }
++    }
++    for (CEditArea *area : ground->areas) {
++        if (area != nullptr) {
++            count += area->PickUpPoly(&polys[count], box);
++        }
++    }
++    return count;
++}
++
++/** Whether Toan's body, standing at feet, is clear of the buildings' models (a stair over his head isn't). */
++bool BodyFits(const float *feet) {
++    const float lo[3] = {feet[0] - kBodyRadius, feet[1] + kBodyStep, feet[2] - kBodyRadius};
++    const float hi[3] = {feet[0] + kBodyRadius, feet[1] + kBodyTop, feet[2] + kBodyRadius};
++    for (const SolidTri &t : town_solid) {
++        if (TriangleMeetsBox(t, lo, hi)) {
++            return false;
++        }
++    }
++    return true;
++}
++
++} // namespace
++
++float EdAirGround(float y) {
++    return jumped ? std::min(y, jump_ground) : y;
++}
++
+ int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *out_info, CCPoly *polys, int poly_num, int mode) {
+     auto move = InputGetKeyboardMovement();
+     bool walking = viewMode && (move.x || move.y) && !(chara_mode & 3) &&
+@@ -1509,6 +1837,17 @@
+         chara->GetVelocity(&jump);
+         jump.y = 2.0f;
+         chara->SetVelocity(jump);
++    } else if (PadDown(PAD_CIRCLE) != 0 && interior == 0 && key_lock == 0 && chara->move_info.landed != 0 && (chara_mode & 6) == 0 &&
++               chara_fishing < ED_FISHING_CAST_START && EdMoveCharaInfo.fishing == 0) {
++        CVector3_f_ jump;
++        chara->GetVelocity(&jump);
++        jump.y = kJumpSpeed;
++        chara->SetVelocity(jump);
++        chara->SetMotion(8, 0);
++        jumped = true;
++        jump_ground = pos[1];
++        SndVoiceLoad(0);  // Toan's voice (towns don't load it; does nothing once loaded)
++        SndSePlay(SE_CHARA_SHOUT, -1, 0);
+     }
+ 
+     sceVu0FVECTOR next;
+@@ -1518,7 +1857,9 @@
+     int   poly_count = 0;
+ 
+     if (interior == 0) {
+-        poly_count = ground->PickUpPoly(polys, pos[0], pos[1], pos[2]);
++        static std::vector<CCPoly> town_polys(kTownPolys);
++        polys = town_polys.data();
++        poly_count = TownPickUpPoly(ground, polys, pos);
+     } else {
+         CBoxVu0 box;
+         box.max[0] = 20.0f + pos[0];
+@@ -1557,6 +1898,24 @@
+     chara->GetVelocity(&fall);
+     velocity[1] = fall.y;
+     PortEdMoveCheck(pos, velocity, next, &chara->move_info, polys, poly_count, 0);
++
++    // Modern Movement: his whole body has to fit where he goes (under a stair, he stops where it comes down
++    // to his head). Blocked, he slides along one axis, or stays; a ceiling stops him rising.
++    if (interior == 0 && EdDebugMoveFlag < 2 && !BodyFits(next) && BodyFits(pos)) {
++        const float dx = next[0] - pos[0], dz = next[2] - pos[2];
++        const float tries[3][2] = {{dx, 0.0f}, {0.0f, dz}, {0.0f, 0.0f}};
++        for (const auto &t : tries) {
++            sceVu0FVECTOR step = {t[0], fall.y, t[1], 0.0f};
++            MoveCheck(pos, step, next, &chara->move_info, polys, poly_count, 0);
++            if (BodyFits(next)) {
++                break;
++            }
++        }
++        if (!BodyFits(next)) {
++            next[1] = std::min(next[1], pos[1]);
++            fall.y = std::min(fall.y, 0.0f);
++        }
++    }
+ 
+     if (EdDebugMoveFlag >= 2) {
+         next[0] = pos[0] + velocity[0];
+@@ -1597,10 +1956,11 @@
+     }
+ 
+     if (chara->move_info.landed != 0) {
+-        if (fall.y < -1.0f) {
++        if (fall.y < (jumped ? -2.5f : -1.0f)) {
+             chara_mode |= 2;
+             chara->SetMotion(9, 6);
+         }
++        jumped = false;
+ 
+         chara->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
+         chara_mode &= ~4;
+--- a/port/src/game/visualvu1.cpp
++++ b/port/src/game/visualvu1.cpp
+@@ -13,6 +13,7 @@
+ #include "data/model_gltf.hpp"
+ #include "dataalloc.hpp"
+ #include "dataset.hpp"
++#include "framevu1.hpp"
+ #include "mathutil.hpp"
+ #include "mdt.hpp"
+ #include "mglib.hpp"
+@@ -962,4 +963,10 @@
+     return CreateVUdataFromMDTRemake(vu_data_buffer[0], data, 1);
+ }
+ 
++// Modern Movement (ebattle.cpp): the built geometry a model frame draws, or null.
++const render::Draw3DVisual *FrameBuiltVisual(CFrame *frame) {
++    CVisualVu1 *visual = static_cast<CFrameVu1 *>(frame)->visual;
++    return visual != nullptr && visual->vu_data != nullptr ? render::Draw3DFindVisual(visual->vu_data) : nullptr;
++}
++
+ } // namespace dc::game
+--- a/port/src/render/draw3d.hpp
++++ b/port/src/render/draw3d.hpp
+@@ -257,6 +257,7 @@
+     std::vector<Draw3DStripRun> strip_runs;            /**< Cached merged strip runs. */
+     std::vector<gfx::Vertex3D>  vertices;              /**< Vertices as built. */
+     std::vector<uint32_t>       indices;               /**< Kept only for immediate (per-frame) visuals. */
++    std::vector<uint32_t>       solid_indices;         /**< Modern Movement: a lasting visual's triangles after upload, for town walls. */
+     /**
+      * A shadow mesh's triangles' neighbours across each edge (corner i to i + 1): the one other
+      * triangle sharing it, as triangle * 4 + its edge, else -1.
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -138,8 +138,8 @@
+     }
+     visual.mesh = gfx::CreateMesh(visual.vertices, visual.indices);
+     GrassCapture(visual);
+-    visual.indices.clear();
+-    visual.indices.shrink_to_fit();
++    visual.solid_indices = std::move(visual.indices);
++    visual.indices = {};
+ }
+ 
+ void Draw3DInvalidateStripRuns(Draw3DVisual &visual) {

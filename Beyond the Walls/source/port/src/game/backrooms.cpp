@@ -1,0 +1,550 @@
+// nlohmann comes before the game headers, whose macros it trips on.
+#include <nlohmann/json.hpp>
+
+#include "backrooms.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <numbers>
+#include <print>
+#include <random>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "audio/mixer.hpp"
+#include "audio/pcm.hpp"
+#include "audio/stream.hpp"
+#include "btactstatus.hpp"
+#include "camerafollow.hpp"
+#include "data/data_read.hpp"
+#include "dun/gameloop.hpp"
+#include "dungeon.h"
+#include "extra_dungeons.hpp"
+#include "monstorunit.hpp"
+#include "platform/png_image.hpp"
+#include "savedata.hpp"
+#include "snd.hpp"
+#include "userstatus.hpp"
+
+namespace dc::game {
+
+namespace {
+
+constexpr std::string_view kId = "backrooms";
+constexpr int              kPushFrames = 120; // two seconds against the wall per roll
+constexpr int              kOdds = 300;
+constexpr int              kHumFrames = 90; // then the hum swells for 1.5 s: still pushing, the party clips
+
+int  g_push_frames = 0;
+int  g_hum_frames = 0; // frames of the warning hum left, 0 when none
+bool g_falling = false;
+
+// A fluorescent tube's buzz: 120 Hz and its harmonics with a little square-wave edge and flicker, swelling in
+// over the warning and dying away after the clip. 2.4 s, made once.
+std::shared_ptr<const audio::PcmTrack> HumTrack() {
+    static const std::shared_ptr<const audio::PcmTrack> track = [] {
+        auto       hum = std::make_shared<audio::PcmTrack>();
+        const int  rate = hum->rate;
+        const int  frames = rate * 24 / 10;
+        hum->loop = false;
+        hum->samples.resize(static_cast<std::size_t>(frames) * 2);
+        for (int i = 0; i < frames; i++) {
+            const float t = static_cast<float>(i) / rate;
+            const float phase = 2.0f * std::numbers::pi_v<float> * 120.0f * t;
+            float       wave = 0.5f * std::sin(phase) + 0.25f * std::sin(2 * phase) + 0.15f * std::sin(3 * phase) +
+                         0.1f * std::sin(4 * phase) + 0.08f * (std::sin(phase) > 0 ? 1.0f : -1.0f);
+            wave *= 0.85f + 0.15f * std::sin(2.0f * std::numbers::pi_v<float> * 7.3f * t); // flicker
+            const float swell = std::min(1.0f, t / 1.5f);
+            const float tail = std::clamp((2.4f - t) / 0.6f, 0.0f, 1.0f);
+            const auto  sample = static_cast<std::int16_t>(std::clamp(wave * swell * swell * tail * 0.32f, -1.0f, 1.0f) * 32767.0f);
+            hum->samples[static_cast<std::size_t>(i) * 2] = sample;
+            hum->samples[static_cast<std::size_t>(i) * 2 + 1] = sample;
+        }
+        return hum;
+    }();
+    return track;
+}
+
+// shortcut: leaked on purpose so it outlives the mixer at exit, which keeps a pointer to it.
+audio::StreamChannel &HumChannel() {
+    static audio::StreamChannel *channel = [] {
+        auto *made = new audio::StreamChannel;
+        audio::DefaultMixer().AddStreamChannel(made);
+        return made;
+    }();
+    return *channel;
+}
+
+void StartHum() {
+    audio::StreamChannel &channel = HumChannel();
+    channel.Open(HumTrack());
+    channel.SetLoop(false);
+    channel.SetVolume(1.0f, 1.0f);
+    channel.Seek(0);
+    channel.Play();
+}
+
+void StopHum() {
+    g_hum_frames = 0;
+    HumChannel().Stop();
+}
+
+int Odds() {
+    if (const char *odds = std::getenv("BTW_NOCLIP_ODDS"); odds != nullptr) {
+        return std::max(1, std::atoi(odds));
+    }
+    return kOdds;
+}
+
+// Only once the Shipwreck is behind the party: the Sun and Moon Temple has been entered. BTW_NOCLIP_ODDS
+// (testing) opens it at once.
+bool Unlocked() {
+    return std::getenv("BTW_NOCLIP_ODDS") != nullptr || UserStatus->floor_reached[DUNGEON_SUN_MOON_TEMPLE] >= 0;
+}
+
+bool InBackrooms() {
+    const ExtraDungeon *active = ExtraDungeonActive();
+    return active != nullptr && active->id == kId;
+}
+
+// Level 0's light: the lights and haze BackroomsLighting set (saved there, so the flicker can dim from them), the
+// fluorescent buzz always there in the background, and now and then the tubes sputter.
+struct Lights {
+    bool          saved = false;
+    sceVu0FMATRIX color[2];
+    sceVu0FVECTOR ambient[2];
+    u8            haze[2][3];
+};
+Lights g_lights;
+bool   g_buzzing = false;
+
+// The tubes' buzz: 120 Hz with harmonics, an 8 Hz waver and a little fizz; one second, a whole number of every
+// cycle in it, so it loops without a seam.
+std::shared_ptr<const audio::PcmTrack> BuzzTrack() {
+    static const std::shared_ptr<const audio::PcmTrack> track = [] {
+        auto         buzz = std::make_shared<audio::PcmTrack>();
+        const int    rate = buzz->rate;
+        std::mt19937 rng(120);
+        buzz->loop = true;
+        buzz->samples.resize(static_cast<std::size_t>(rate) * 2);
+        for (int i = 0; i < rate; i++) {
+            const float t = static_cast<float>(i) / rate;
+            const float phase = 2.0f * std::numbers::pi_v<float> * 120.0f * t;
+            float wave = 0.45f * std::sin(phase) + 0.3f * std::sin(2 * phase) + 0.12f * std::sin(3 * phase) +
+                         0.08f * std::sin(5 * phase) + 0.06f * (std::sin(2 * phase) > 0 ? 1.0f : -1.0f);
+            wave *= 0.9f + 0.1f * std::sin(2.0f * std::numbers::pi_v<float> * 8.0f * t);
+            wave += 0.04f * std::uniform_real_distribution<float>(-1.0f, 1.0f)(rng);
+            const auto sample = static_cast<std::int16_t>(std::clamp(wave * 0.3f, -1.0f, 1.0f) * 32767.0f);
+            buzz->samples[static_cast<std::size_t>(i) * 2] = sample;
+            buzz->samples[static_cast<std::size_t>(i) * 2 + 1] = sample;
+        }
+        return buzz;
+    }();
+    return track;
+}
+
+// shortcut: leaked on purpose so it outlives the mixer at exit, which keeps a pointer to it.
+audio::StreamChannel &BuzzChannel() {
+    static audio::StreamChannel *channel = [] {
+        auto *made = new audio::StreamChannel;
+        audio::DefaultMixer().AddStreamChannel(made);
+        return made;
+    }();
+    return *channel;
+}
+
+void Buzz(float volume) {
+    audio::StreamChannel &channel = BuzzChannel();
+    if (!g_buzzing) {
+        g_buzzing = true;
+        channel.Open(BuzzTrack());
+        channel.SetLoop(true);
+        channel.Seek(0);
+        channel.Play();
+    }
+    channel.SetVolume(volume, volume);
+}
+
+void BuzzOff() {
+    if (g_buzzing) {
+        g_buzzing = false;
+        BuzzChannel().Stop();
+    }
+}
+
+// How lit the tubes are this frame: 1, or during a sputter (every 7-25 s, BTW_FLICKER=N frames apart to test)
+// a stutter of dips to 30-65 % lasting a third of a second to a second.
+float FlickerLevel() {
+    static std::mt19937 rng{std::random_device{}()};
+    static const int    every = [] {
+        const char *text = std::getenv("BTW_FLICKER");
+        return text != nullptr ? std::max(1, std::atoi(text)) : 0;
+    }();
+    auto        roll = [](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
+    static int  wait = every > 0 ? every : roll(420, 1500);
+    static int  left = 0;
+    static int  hold = 0;
+    static float level = 1.0f;
+    if (left == 0) {
+        if (--wait > 0) {
+            return 1.0f;
+        }
+        wait = every > 0 ? every : roll(420, 1500);
+        left = roll(20, 60);
+        hold = 0;
+    }
+    if (--hold <= 0) {
+        const bool dim = level >= 1.0f;
+        level = dim ? std::uniform_real_distribution<float>(0.3f, 0.65f)(rng) : 1.0f;
+        hold = dim ? roll(2, 7) : roll(1, 5);
+    }
+    if (--left == 0) {
+        level = 1.0f;
+    }
+    return level;
+}
+
+void Flicker() {
+    if (!g_lights.saved) {
+        return;
+    }
+    const float level = FlickerLevel();
+    sceVu0FMATRIX *colors[2] = {&main_lightcolor, &sub_lightcolor};
+    sceVu0FVECTOR *ambients[2] = {&main_ambientlight, &sub_ambientlight};
+    u8            *fogs[2] = {main_fogColor, sub_fogColor};
+    u8            *bgs[2] = {main_bgColor, sub_bgColor};
+    const float    haze = 0.55f + 0.45f * level; // the haze is lit by the same tubes
+    for (int set = 0; set < 2; set++) {
+        for (int c = 0; c < 3; c++) {
+            (*ambients[set])[c] = g_lights.ambient[set][c] * level;
+            for (int light = 0; light < 2; light++) {
+                (*colors[set])[light][c] = g_lights.color[set][light][c] * level;
+            }
+            fogs[set][c] = bgs[set][c] = static_cast<u8>(g_lights.haze[set][c] * haze);
+        }
+    }
+    Buzz(level < 1.0f ? 0.5f : 0.16f); // the tubes crackle as they stutter
+}
+
+} // namespace
+
+bool BackroomsWallPush(const float *intended, const float *actual) {
+    if (ExtraDungeonActive() != nullptr || gameTask != GAME_TASK_PLAY || BtActStatus.movement_locked != 0 ||
+        UserStatus == nullptr || !Unlocked() || UserStatus->cur_floor + 1 >= maxFloorTbl__3[selectMapNo] ||
+        ExtraDungeonFind(kId) == nullptr) {
+        g_push_frames = 0;
+        if (g_hum_frames > 0) {
+            StopHum();
+        }
+        return false;
+    }
+    const float want = std::hypot(intended[0], intended[2]);
+    const float got = std::hypot(actual[0], actual[2]);
+    if (want < 0.3f || got > want * 0.25f) {
+        g_push_frames = 0;
+        if (g_hum_frames > 0) { // let go during the warning: the wall holds after all
+            StopHum();
+        }
+        return false;
+    }
+    if (g_hum_frames == 0) {
+        if (++g_push_frames < kPushFrames) {
+            return false;
+        }
+        g_push_frames = 0;
+        if (std::rand() % Odds() != 0) {
+            return false;
+        }
+        g_hum_frames = kHumFrames;
+        StartHum();
+        std::println("beyond the walls: the wall hums");
+        return false;
+    }
+    if (--g_hum_frames > 0) {
+        return false;
+    }
+    std::println("beyond the walls: noclipped out of dungeon {} floor {}", selectMapNo, UserStatus->cur_floor + 1);
+    g_falling = true;
+    BtEventInfo.no_status_recover = 1; // the party lands as hurt as it fell
+    return true;
+}
+
+bool BackroomsTakeFall() {
+    if (!g_falling) {
+        return false;
+    }
+    g_falling = false;
+    return ExtraDungeonEnter(kId, 0); // land on Level 1, no floor choice
+}
+
+bool BackroomsSkipFire() {
+    if (!InBackrooms()) {
+        return false;
+    }
+    SndSetSeVol(53, 0, 0); // the nearest torch's crackle, which the fire drawing would set
+    Flicker(); // the lights the next frame starts from
+    // The rooms' ceiling is 60 up (tools/make_rooms.py) and the eye sits about 13 over the feet plus this height
+    // (35 as the camera settles): raising the view past 38 would put the eye through the ceiling.
+    constexpr float kMaxCameraHeight = 38.0f;
+    if (NowCamera__3 != nullptr && NowCamera__3->GetHeight() > kMaxCameraHeight) {
+        NowCamera__3->SetHeight(kMaxCameraHeight);
+    }
+    return true;
+}
+
+void BackroomsLighting() {
+    if (!InBackrooms()) {
+        return;
+    }
+    // Fluorescent panels everywhere: bright, even, slightly warm white light, barely any direction to it, and a
+    // faint yellow haze far off.
+    const auto light = [](sceVu0FMATRIX &color, sceVu0FVECTOR &ambient, float (&fog)[4], u8 *fog_color, u8 *bg) {
+        ambient[0] = 112.0f;
+        ambient[1] = 108.0f;
+        ambient[2] = 92.0f;
+        color[0][0] = 56.0f;
+        color[0][1] = 55.0f;
+        color[0][2] = 48.0f;
+        color[1][0] = 24.0f;
+        color[1][1] = 24.0f;
+        color[1][2] = 20.0f;
+        fog[0] = 260.0f; // thick by 470: the dungeon fades pieces out past 480, which the haze hides
+        fog[1] = 470.0f;
+        fog[2] = 0.0f;
+        fog[3] = 255.0f;
+        const u8 haze[3] = {196, 186, 132};
+        std::copy(haze, haze + 3, fog_color);
+        std::copy(haze, haze + 3, bg);
+    };
+    light(main_lightcolor, main_ambientlight, main_fogRate, main_fogColor, main_bgColor);
+    light(sub_lightcolor, sub_ambientlight, sub_fogRate, sub_fogColor, sub_bgColor);
+    sceVu0CopyMatrix(g_lights.color[0], main_lightcolor);
+    sceVu0CopyMatrix(g_lights.color[1], sub_lightcolor);
+    sceVu0CopyVector(g_lights.ambient[0], main_ambientlight);
+    sceVu0CopyVector(g_lights.ambient[1], sub_ambientlight);
+    std::copy(main_fogColor, main_fogColor + 3, g_lights.haze[0]);
+    std::copy(sub_fogColor, sub_fogColor + 3, g_lights.haze[1]);
+    g_lights.saved = true;
+}
+
+} // namespace dc::game
+
+namespace dc::render {
+
+namespace {
+
+using Json = nlohmann::json;
+
+// The Backrooms' rooms (data/dun/mpd_pack/btw_main.mpd.assets/*.mod.gltf, made by tools/make_rooms.py) name their
+// surfaces by three of the temple's textures; those draw the mod's pictures instead, repeating in world units.
+// The temple's other textures (doors, steps, odd bits left unremodelled) turn yellow.
+enum class Role { kWall, kCarpet, kCeiling, kBase, kTint };
+
+constexpr std::string_view kPictures[] = {"textures/backrooms/wallpaper.png", "textures/backrooms/carpet.png",
+                                          "textures/backrooms/ceiling.png", "textures/backrooms/baseboard.png"};
+
+Role RoleOf(std::string_view name) {
+    if (name == "d04b01") {
+        return Role::kWall;
+    }
+    if (name == "d04b02") {
+        return Role::kCarpet;
+    }
+    if (name == "d04b03") {
+        return Role::kCeiling;
+    }
+    if (name == "d04b05") {
+        return Role::kBase;
+    }
+    return Role::kTint;
+}
+
+std::unordered_map<std::string, std::string>        g_sources; // temple texture name: its biggest picture
+std::unordered_map<std::string, gfx::TextureHandle> g_made;
+std::uint64_t                                       g_generation = ~0ull;
+
+void Forget() {
+    for (auto &[name, texture] : g_made) {
+        if (texture != gfx::kNullTexture) {
+            gfx::DestroyTexture(texture);
+        }
+    }
+    g_made.clear();
+}
+
+void Index() {
+    g_sources.clear();
+    for (const std::string &doc : dc::data::DataReadListFiles()) {
+        if (!doc.starts_with("textures/dun/mpd_pack/d04") || !doc.ends_with(".json")) {
+            continue;
+        }
+        std::vector<std::uint8_t> bytes;
+        if (!dc::data::DataReadReadFile(doc, bytes)) {
+            continue;
+        }
+        const Json json = Json::parse(bytes.begin(), bytes.end(), nullptr, false);
+        if (json.is_discarded() || !json.contains("entries") || !json["entries"].is_array()) {
+            continue;
+        }
+        const std::string folder = doc.substr(0, doc.rfind('/') + 1);
+        for (const Json &entry : json["entries"]) {
+            if (!entry.is_object() || !entry.contains("pictures") || !entry["pictures"].is_array() ||
+                entry["pictures"].empty() || !entry["pictures"][0].is_object()) {
+                continue;
+            }
+            std::string name = entry.value("name", "");
+            std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+            const Json levels = entry["pictures"][0].value("levels", Json::array());
+            if (name.empty() || g_sources.contains(name) || levels.empty() || !levels[0].is_string()) {
+                continue;
+            }
+            g_sources[name] = folder + levels[0].get<std::string>();
+        }
+    }
+}
+
+// The temple's picture in the same sickly yellow.
+void Tint(std::vector<std::uint8_t> &rgba) {
+    for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+        std::uint8_t *p = &rgba[i];
+        const float   l = (0.3f * p[0] + 0.59f * p[1] + 0.11f * p[2]) / 255.0f * 1.15f;
+        const float   yellow[3] = {l * 1.18f, l * 1.05f, l * 0.58f};
+        for (int c = 0; c < 3; c++) {
+            const float in = p[c] / 255.0f;
+            p[c] = static_cast<std::uint8_t>(std::clamp(in + (yellow[c] - in) * 0.8f, 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+    }
+}
+
+// The next mip level: each texel the average of four.
+std::vector<std::uint8_t> Half(const std::vector<std::uint8_t> &rgba, int w, int h) {
+    const int                 hw = std::max(1, w / 2), hh = std::max(1, h / 2);
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(hw) * hh * 4);
+    for (int y = 0; y < hh; y++) {
+        for (int x = 0; x < hw; x++) {
+            for (int c = 0; c < 4; c++) {
+                int sum = 0;
+                for (int dy = 0; dy < 2; dy++) {
+                    for (int dx = 0; dx < 2; dx++) {
+                        const int sx = std::min(w - 1, x * 2 + dx), sy = std::min(h - 1, y * 2 + dy);
+                        sum += rgba[(static_cast<std::size_t>(sy) * w + sx) * 4 + c];
+                    }
+                }
+                out[(static_cast<std::size_t>(y) * hw + x) * 4 + c] = static_cast<std::uint8_t>(sum / 4);
+            }
+        }
+    }
+    return out;
+}
+
+gfx::TextureHandle Make(Role role, std::string_view path, const gfx::TextureInfo &original) {
+    std::vector<std::uint8_t> png, rgba;
+    int                       w = 0, h = 0;
+    if (!dc::data::DataReadReadFile(std::string(path), png) || !dc::platform::PngDecodeRgba(png, w, h, rgba) || w <= 0 ||
+        h <= 0) {
+        std::println(stderr, "beyond the walls: cannot read {}", path);
+        return gfx::kNullTexture;
+    }
+    if (role == Role::kTint) {
+        Tint(rgba);
+    }
+    std::vector<std::vector<std::uint8_t>> levels;
+    levels.push_back(std::move(rgba));
+    for (int lw = w, lh = h; lw > 1 || lh > 1; lw = std::max(1, lw / 2), lh = std::max(1, lh / 2)) {
+        levels.push_back(Half(levels.back(), lw, lh));
+    }
+    gfx::TextureDesc desc;
+    desc.width = static_cast<std::uint32_t>(w);
+    desc.height = static_cast<std::uint32_t>(h);
+    desc.mip_levels = static_cast<std::uint32_t>(levels.size());
+    desc.has_alpha = role == Role::kTint && original.has_alpha;
+    if (original.width != desc.width || original.height != desc.height) {
+        desc.logical_width = original.width;
+        desc.logical_height = original.height;
+    }
+    const gfx::TextureHandle texture = gfx::CreateTexture(desc);
+    for (std::size_t i = 0; texture != gfx::kNullTexture && i < levels.size(); i++) {
+        gfx::UpdateTextureNow(texture, static_cast<std::uint32_t>(i), 0, 0, std::max(1, w >> i), std::max(1, h >> i),
+                              levels[i].data());
+    }
+    return texture;
+}
+
+constexpr float kRoomMaterial = 1.0f;
+
+} // namespace
+
+void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &binding, gfx::MeshConstants &constants,
+                      gfx::DrawState &state) {
+    if (!dc::game::InBackrooms()) {
+        dc::game::BuzzOff(); // out of the Backrooms (back in town, say): the tubes fall silent
+        return;
+    }
+    // BTW_LOG=1 lists each texture name the Backrooms draws once.
+    static const bool log = std::getenv("BTW_LOG") != nullptr;
+    if (log) {
+        static std::unordered_map<std::string, bool> seen;
+        if (seen.emplace(std::string(texture_name), true).second) {
+            std::println("beyond the walls: texture {}", texture_name);
+        }
+    }
+    if (g_generation != dc::data::DataReadGeneration()) { // first use, or a live reload changed the data
+        g_generation = dc::data::DataReadGeneration();
+        Forget();
+        Index();
+    }
+    std::string name(texture_name);
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+    const Role role = RoleOf(name);
+    std::string_view path;
+    if (role != Role::kTint) {
+        path = kPictures[static_cast<int>(role)];
+    } else if (const auto source = g_sources.find(name); source != g_sources.end()) {
+        path = source->second;
+    } else {
+        return;
+    }
+    auto made = g_made.find(name);
+    if (made == g_made.end()) {
+        const auto original = gfx::GetTextureInfo(binding.texture);
+        made = g_made.emplace(name, original ? Make(role, path, *original) : gfx::kNullTexture).first;
+        if (log) {
+            std::println("beyond the walls: {} drawn from {} ({})", name, path, made->second != gfx::kNullTexture ? "ok" : "failed");
+        }
+    }
+    if (made->second != gfx::kNullTexture) {
+        binding.texture = made->second;
+        binding.palette = gfx::kNullTexture;
+        if (role != Role::kTint) { // the rooms' UVs run on in world units
+            binding.wrap_u = gfx::Wrap::Repeat;
+            binding.wrap_v = gfx::Wrap::Repeat;
+        }
+    }
+    if (role != Role::kTint) {
+        // A remodelled surface draws with whichever temple material its piece had (some see-through, each its
+        // own tint), which made walls ghostly and pieces differ: one opaque, neutral material for all of them;
+        // the shading baked into the rooms' vertex colours does the rest.
+        if (log) {
+            static bool once = false;
+            if (!once) {
+                once = true;
+                std::println("beyond the walls: a room material was {} {} {} {}", constants.diffuse[0],
+                             constants.diffuse[1], constants.diffuse[2], constants.diffuse[3]);
+            }
+        }
+        for (int c = 0; c < 3; c++) {
+            constants.diffuse[c] = constants.ambient_material[c] = kRoomMaterial;
+        }
+        constants.diffuse[3] = constants.ambient_material[3] = 1.0f;
+    }
+    // Solid surfaces don't blend: whatever alpha reaches them (the temple pictures', the dungeon's distance fade),
+    // a wall never shows what's behind it. The temple's leftovers keep the game's blending (cut-outs).
+    state.blend = role == Role::kTint;
+}
+
+} // namespace dc::render

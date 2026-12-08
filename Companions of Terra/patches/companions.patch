@@ -1,0 +1,556 @@
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/include/game/savedata.hpp b/port/include/game/savedata.hpp
+--- a/port/include/game/savedata.hpp	2026-12-07 14:17:26.267606400 -0600
++++ b/port/include/game/savedata.hpp	2026-12-07 14:17:56.003505700 -0600
+@@ -161,6 +161,12 @@
+     s16 *GetCharaName(int chara_no);
+ 
+     /**
++     * Returns the 548 bytes at the end of the slot that retail never reads or writes; mods keep small
++     * tagged records here, and saving copies them with the rest of the slot.
++     */
++    char *GetSpareBytes() { return unk_12F9C; }
++
++    /**
+      * Adds a value to the play time.
+      */
+     void AddPlayTime(int time);
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/data/model_gltf.cpp b/port/src/data/model_gltf.cpp
+--- a/port/src/data/model_gltf.cpp	2026-12-07 16:11:05.479827200 -0600
++++ b/port/src/data/model_gltf.cpp	2026-12-07 16:11:13.330720700 -0600
+@@ -191,6 +191,22 @@
+     for (const auto &[alias, entry] : index.items()) {
+         state.index.emplace(Key(alias), entry);
+     }
++    // A mod's <name>.models.json beside it adds sources in the same form: a model copied under a new name
++    // (with its own bundle, and so its own .mod.gltf). The disc's entries stay as they are.
++    for (const std::string &file : DataReadListFiles()) {
++        if (file.find('/') != std::string::npos || !file.ends_with(".models.json")) {
++            continue;
++        }
++        std::vector<std::uint8_t> text;
++        const Json added = DataReadReadFile(file, text) ? Json::parse(text.begin(), text.end(), nullptr, false) : Json();
++        if (!added.is_object()) {
++            std::fprintf(stderr, "%s: not a source index\n", file.c_str());
++            continue;
++        }
++        for (const auto &[alias, entry] : added.items()) {
++            state.index.emplace(Key(alias), entry);
++        }
++    }
+ }
+ 
+ // Reads the index, again when the data has been indexed again since.
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/dngstatusdata.cpp b/port/src/game/dngstatusdata.cpp
+--- a/port/src/game/dngstatusdata.cpp	2026-12-07 12:35:06.662399600 -0600
++++ b/port/src/game/dngstatusdata.cpp	2026-12-07 15:46:59.341203100 -0600
+@@ -8,6 +8,7 @@
+ #include "itemdata.hpp"
+ #include "menu_dungeon.hpp"
+ #include "menu_inventory.hpp"
++#include "companions.hpp"
+ #include "userstatus.hpp"
+ 
+ namespace dc::game {
+@@ -42,6 +43,7 @@
+ } // namespace
+ 
+ void CDngStatusData::SetNowFloor(int floor) {
++    companions::FloorChanged(this->cur_floor, floor); // Companions of Terra: a floor cleared earns bond
+     this->prev_floor = this->cur_floor;
+     this->cur_floor = static_cast<s8>(floor);
+ 
+@@ -497,6 +499,11 @@
+                 drain *= 2.0f;
+             }
+ 
++            // Companions of Terra: the desert fox leads the way through shade (0.85 once Loyal).
++            if (companions::Active("fox")) {
++                drain *= companions::Loyal("fox") ? 0.85f : 0.9f;
++            }
++
+             water -= drain;
+ 
+             if (water <= 0.0f) {
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+--- a/port/src/game/dun/gameloop.cpp	2026-12-07 13:59:23.000253200 -0600
++++ b/port/src/game/dun/gameloop.cpp	2026-12-07 16:51:04.286762800 -0600
+@@ -318,6 +318,153 @@
+ 
+ } // namespace
+ 
++namespace companions {
++struct Look {
++    const char *model;
++    float       scale;
++    int         idle;
++    int         rest;
++    int         walk;
++    int         run;
++    bool        flies;
++};
++bool        Loyal(const char *id);
++void        FloorPicked();
++int         ActiveIndex();
++const char *Id(int index);
++Look        LookOf(int index);
++} // namespace companions
++
++namespace {
++
++// Companions of Terra: the companion with the party following the player (the dog walks, the owl flies
++// at shoulder height and lands when the player stands still). Purely visual: it never collides, blocks or fights.
++CDataAlloc2<1>   CompanionModelBuffer(-1);
++CCharacter       CompanionDog;
++bool             companionDogLoaded = false;
++bool             companionDogSnap = true;
++int              companionIndex = -1;
++companions::Look companionLook{};
++float            companionLift = 0.0f; // a flier's height above the player's feet
++
++constexpr int   kDogTextureBlock = 68; // free: the dungeon uses 6, 11, 17, 28, 64-67, 70 and 71
++constexpr float kDogFollow = 18.0f;  // how far behind the player it settles
++constexpr float kDogSnap = 120.0f;   // farther than this (a warp, a new floor) and it reappears behind
++constexpr float kFlyHeight = 9.0f;
++
++bool CompanionDogShown() {
++    return companionDogLoaded && BtEventMode == 0 && NowDngMap->map_type == 1 && BtActStatus.player_visible != 0 &&
++           EdEventInfo.player_draw != 0;
++}
++
++void CompanionDogStep() {
++    if (!CompanionDogShown()) {
++        companionDogSnap = true;
++        return;
++    }
++
++    sceVu0FVECTOR player;
++    sceVu0FVECTOR rotation;
++    sceVu0CopyVector(player, CharaFrame->position);
++    CharaFrame->GetRotation(rotation);
++
++    float dx = player[0] - CompanionDog.pos[0];
++    float dz = player[2] - CompanionDog.pos[2];
++    float distance = std::sqrt(dx * dx + dz * dz);
++
++    if (companionDogSnap || distance > kDogSnap) {
++        sceVu0FVECTOR behind = {player[0] - std::sin(rotation[1]) * kDogFollow, player[1], player[2] - std::cos(rotation[1]) * kDogFollow, 1.0f};
++        CompanionDog.SetPosition(behind);
++        CompanionDog.SetRotation(0.0f, rotation[1], 0.0f);
++        CompanionDog.motion_no = companionLook.idle;
++        companionLift = 0.0f;
++        companionDogSnap = false;
++        CompanionDog.Step();
++        return;
++    }
++
++    static int still = 0; // frames it has stood still; a Loyal companion rests after four seconds
++    int        motion = companionLook.idle;
++    float      excess = distance - kDogFollow;
++
++    still = excess > 0.5f ? 0 : still + 1;
++    if (still > 240 && companions::Loyal(companions::Id(companionIndex))) {
++        motion = companionLook.rest;
++    }
++
++    // A flier rises while it follows, hangs a moment once the player stops, then lands.
++    if (companionLook.flies) {
++        companionLift = still < 20 ? std::min(kFlyHeight, companionLift + 0.6f) : std::max(0.0f, companionLift - 0.25f);
++        if (companionLift > 0.3f) {
++            motion = companionLook.walk;
++        }
++    }
++
++    sceVu0FVECTOR at = {CompanionDog.pos[0], player[1] + companionLift, CompanionDog.pos[2], 1.0f};
++    if (excess > 0.5f) {
++        // Close the gap faster the further behind it falls, so it keeps up with a running player.
++        float step = std::min(excess, std::max(1.0f, excess * 0.12f));
++        at[0] += dx / distance * step;
++        at[2] += dz / distance * step;
++        CompanionDog.SetRotation(0.0f, std::atan2(dx, dz), 0.0f);
++        motion = step > 1.6f ? companionLook.run : companionLook.walk;
++    }
++    CompanionDog.SetPosition(at);
++
++    if (CompanionDog.motion_no != motion) {
++        CompanionDog.motion_no = motion;
++        CompanionDog.motion_flags = 0;
++        CompanionDog.motion_speed = -1.0f;
++    }
++
++    CompanionDog.Step();
++}
++
++void CompanionDogDraw() {
++    if (!CompanionDogShown() || companionDogSnap) {
++        return;
++    }
++
++    TexManager.ReloadTexture(Vif1Packet, kDogTextureBlock);
++    CompanionDog.Draw();
++}
++
++void CompanionDogLoad() {
++    companionDogLoaded = false;
++    companionDogSnap = true;
++
++    companionIndex = companions::ActiveIndex();
++    if (companionIndex < 0) {
++        return;
++    }
++    companionLook = companions::LookOf(companionIndex); // the dog with its bandana once Inseparable
++    companionLift = 0.0f;
++
++    CompanionModelBuffer.used = 0;
++    CompanionDog.Initialize();
++    LoadFile(const_cast<char *>(companionLook.model), read_buffer, nullptr);
++    wait_now_loading_vsync();
++    CompanionDog.LoadPackData2(read_buffer, "info.cfg", &CompanionModelBuffer, kDogTextureBlock, &CompanionModelBuffer, 0);
++
++    if (CompanionDog.frame == nullptr) {
++        std::println("companions: {} model failed to load", companions::Id(companionIndex));
++        return;
++    }
++
++    CFrameAttr attr;
++    attr.clip_enable = false;
++    attr.fog_enable = true;
++    CompanionDog.frame->SetAttr(attr, 1, 4);
++    CompanionDog.SetScale(companionLook.scale, companionLook.scale, companionLook.scale);
++    CompanionDog.motion_no = companionLook.idle;
++    CompanionDog.motion_flags = 0;
++    CompanionDog.motion_speed = -1.0f;
++    companionDogLoaded = true;
++    std::println("companions: {} follows on this floor", companions::Id(companionIndex));
++}
++
++} // namespace
++
+ /* The effect that plays as the player escapes the dungeon. */
+ CCharacter EscapeEffect;
+ 
+@@ -1324,6 +1471,7 @@
+     SetDataBuffer(&MotionData, 10000);
+     SetDataBuffer(&CharaModelBuffer, 0x33450);
+     SetDataBuffer(&MasekiModelBuffer, 0xFDE8);
++    SetDataBuffer(&CompanionModelBuffer, 0x10000);
+     SetDataBuffer(&TextureData, 0xB3B0);
+     SetDataBuffer(&BtSystemScriptFileBuffer, 0x88B8);
+     SetDataBuffer(&BtMesBuffer, 0x2904);
+@@ -1870,6 +2018,7 @@
+                 }
+ 
+                 BtEventInfo.entrance_result = nullptr;
++                companions::FloorPicked(); // Companions of Terra: picked, not cleared
+                 static_cast<CDngStatusData *>(UserStatus)->SetNowFloor(floor);
+                 BtGameModeFlag = BT_GAME_MODE_PLAY;
+             }
+@@ -2296,6 +2445,7 @@
+     }
+ 
+     NowDngMap->DrawNPCDraw();
++    CompanionDogDraw();
+     mainItemModel.Draw();
+     TexManager.ReloadTexture(Vif1Packet, 6);
+     DrawWaterLing();
+@@ -2929,6 +3079,7 @@
+     StepWaterLing();
+     NowDngMap->StepTrapCircle();
+     Trap_Circle.Step();
++    CompanionDogStep();
+ 
+     if (EscapeFlag != 0) {
+         EscapeEffect.Step();
+@@ -3751,6 +3902,7 @@
+     std::string   steal_model_name = std::format("kara0{}.mds", selectMapNo + 1);
+     unsigned int *steal_model_data = GetPackFile(read_buffer, steal_model_name.data(), nullptr);
+     StealModel = static_cast<CFrameVu1 *>(LoadMDSFile(steal_model_data, &MainModelBuffer, 0, nullptr, nullptr));
++    CompanionDogLoad();
+ 
+     MasekiModelBuffer.used = 0;
+     LoadFile("dun/effect/maseki_ex.chr", read_buffer, nullptr);
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/dungeonmap.cpp b/port/src/game/dungeonmap.cpp
+--- a/port/src/game/dungeonmap.cpp	2026-12-07 16:50:09.961404400 -0600
++++ b/port/src/game/dungeonmap.cpp	2026-12-07 16:51:04.286762800 -0600
+@@ -588,6 +588,10 @@
+     }
+ }
+ 
++namespace companions {
++bool OwlMarksChest(const float *pos); // Companions of Terra, companions.cpp
++} // namespace companions
++
+ void CDungeonMap::DrawMiniMap(float *pos, float angle) {
+     int           status;
+     unsigned char red;
+@@ -730,7 +734,8 @@
+         cell = cellx + static_cast<int>((80.0f + this->boxes[i].pos[2]) / 160.0f) * 20;
+         show = this->mask[cell];
+ 
+-        if (BtEquipMasuisyou == 1) {
++        // Companions of Terra: the owl spots some chests before their rooms are explored.
++        if (BtEquipMasuisyou == 1 || companions::OwlMarksChest(this->boxes[i].pos)) {
+             show = 1;
+         }
+ 
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/dungeonparts.cpp b/port/src/game/dungeonparts.cpp
+--- a/port/src/game/dungeonparts.cpp	2026-12-07 12:45:44.552999300 -0600
++++ b/port/src/game/dungeonparts.cpp	2026-12-07 16:50:55.111694600 -0600
+@@ -1965,11 +1965,17 @@
+     }
+ }
+ 
++namespace companions {
++void PlaceCompanionAtla(int map_no, int floor); // Companions of Terra, companions.cpp
++}
++
+ int BtAtraFloorCyoice(int map_no, int floor_no, int *atra_no) {
+     if (map_no >= 6) {
+         return 0;
+     }
+ 
++    companions::PlaceCompanionAtla(map_no, floor_no);
++
+     DungeonStatus()->GetMaxAtraNum(map_no, floor_no);
+     const int center = CenterFloorTbl[map_no];
+     DungeonStatus()->SetCopyAtraList(map_no, floor_no, atra_no);
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+--- a/port/src/game/editloop.cpp	2026-12-07 14:17:26.290824500 -0600
++++ b/port/src/game/editloop.cpp	2026-12-07 16:50:55.113196700 -0600
+@@ -83,6 +83,7 @@
+ #include "runeffect.hpp"
+ #include "savedata.hpp"
+ #include "snd.hpp"
++#include "companions.hpp"
+ #include "sysmes.hpp"
+ #include "texture.hpp"
+ #include "vutext.hpp"
+@@ -676,7 +677,7 @@
+ void EdSetFlag() {
+     key_lock = false;
+ 
+-    if (run_event_check() != 0) {
++    if (run_event_check() != 0 || companions::TownBusy()) {
+         key_lock = true;
+     }
+ 
+@@ -1121,6 +1122,7 @@
+     EdInitVillagerControl();
+     EdInitVillagerTable(NowTime, EditMapInfo);
+     EdLoadMainChara("chara/c01d.chr", "info.cfg", &CharaBuffer);
++    companions::TownLoad();
+     sceVu0FVECTOR start_position = {0.0f, 0.0f, 0.0f, 1.0f};
+     sceVu0FVECTOR start_rotation = {0.0f, 0.0f, 0.0f, 0.0f};
+     sceVu0FVECTOR fade;
+@@ -1316,6 +1318,11 @@
+     EdExchangeInfo.camera = static_cast<CCameraFollow *>(NowCamera);
+     EdExchangeInfo.event_marker = TreasureCursor;
+     EdExchangeInfo.system_effect = SystemEffect;
++    const bool companion_can_act = EdInteriorFlag == 0 && GameMode == ED_MODE_WALK && loop_counter > 90 &&
++                                   goto_cmp_event == 0 && start_event_no <= 0 && start_system_event <= 0;
++    companions::ReunionStep(companion_can_act);
++    companions::TownInput(companion_can_act);
++    companions::TownStep();
+     EdSetFlag();
+     EdEventInfo.current_time = NowTime;
+     CEditGround *ground = pEditGround;
+@@ -2595,6 +2602,7 @@
+                 draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
+                 const auto draw_start = draw_trace.Start();
+                 EdDrawCharacter(Chara, detail, 0xA, EdVillager, marks, shadow_on, event);
++                companions::TownDraw();
+                 draw_trace.Finish(GameDrawPhase::CharacterDraw, draw_start);
+                 break;
+             }
+@@ -2756,6 +2764,7 @@
+ 
+         EdSystemMesStep();
+         EdSystemMesDraw();
++        companions::TownOverlayDraw();
+ 
+         if (GameMode == ED_MODE_GEORAMA && (EditMenuStatus.mode == EDIT_MENU_MODE_PLACE || EditMenuStatus.mode == EDIT_MENU_MODE_REPLACE)) {
+             EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(NowSelectParts);
+@@ -3966,7 +3975,7 @@
+             }
+         }
+ 
+-        if (GamePad.Down(PAD_CROSS) != 0) {
++        if (GamePad.Down(PAD_CROSS) != 0 && !companions::TownBusy()) {
+             Chara->GetPosition(pos);
+             CMapParts *parts = pEditGround->GetParts(pos[0], pos[1], pos[2]);
+ 
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/editpartsdata.cpp b/port/src/game/editpartsdata.cpp
+--- a/port/src/game/editpartsdata.cpp	2026-12-07 12:45:44.570364100 -0600
++++ b/port/src/game/editpartsdata.cpp	2026-12-07 16:51:04.285762700 -0600
+@@ -183,7 +183,7 @@
+         {0, 0, 1}, {1, 1, 1}, {2, 2, 1}, {3, 3, 1}, {4, 4, 1},
+         {5, 5, 1}, {6, 6, 1}, {7, 7, 1}, {8, 8, 1}, {9, 9, 1},
+         {10, 10, 1}, {11, 11, 1}, {12, 12, 1}, {-1, -1, 0}, {13, 13, 1},
+-        {0, 14, 1}, {-1, -1, 0}, {-1, -1, 0}, {-1, -1, 0}, {-1, -1, 0},
++        {0, 14, 1}, {13, 16, 1}, {0, 17, 1}, {0, 18, 1}, {-1, -1, 0},
+     },
+     {
+         {0, 0, 1}, {1, 1, 1}, {2, 2, 1}, {3, 3, 1}, {4, 4, 1},
+@@ -205,7 +205,7 @@
+         {0, 0, 1}, {1, 1, 1}, {2, 2, 1}, {3, 3, 1}, {4, 4, 1},
+         {5, 5, 1}, {6, 6, 1}, {7, 7, 1}, {8, 8, 1}, {9, 9, 1},
+         {10, 10, 1}, {11, 11, 1}, {12, 12, 0}, {13, 13, 0}, {-1, -1, 0},
+-        {-1, -1, 0}, {-1, -1, 0}, {-1, -1, 0}, {-1, -1, 0}, {-1, -1, 0},
++        {-1, -1, 0}, {12, 16, 1}, {13, 17, 1}, {14, 18, 1}, {-1, -1, 0},
+     },
+     {
+         {0, 0, 1}, {1, 1, 1}, {2, 2, 1}, {3, 3, 1}, {4, 4, 1},
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/menu_manual.cpp b/port/src/game/menu_manual.cpp
+--- a/port/src/game/menu_manual.cpp	2026-12-07 14:17:26.313180000 -0600
++++ b/port/src/game/menu_manual.cpp	2026-12-07 14:17:56.004016500 -0600
+@@ -15,6 +15,7 @@
+ #include <vector>
+ 
+ #include "clsmes.hpp"
++#include "companions.hpp"
+ #include "dataread.hpp"
+ #include "dngstatusdata.hpp"
+ #include "eastking.hpp"
+@@ -129,6 +130,7 @@
+ 
+ // Port-only mode for the Miracle Chests tracker, outside the retail ManualMenuMode range.
+ constexpr s16 kManualModeTracker = 100;
++constexpr s16 kManualModeCompanions = 101; // Companions of Terra
+ 
+ ui::Cursor s_menu_cursor;
+ 
+@@ -380,17 +382,19 @@
+     const int     alpha = (ManualMenu.selection_level == -1) ? 0x40 : 0x80;
+     constexpr int spacing = 28;
+ 
+-    ui::TrackerWindow::Draw(135, 85, 220, 170, alpha, ui::BLUE_STONE_MENU);
++    const int count = game::companions::MenuUnlocked() ? 6 : 5;
++    ui::TrackerWindow::Draw(135, 85, 220, 170 + (count - 5) * spacing, alpha, ui::BLUE_STONE_MENU);
+     MenuTextureReload(0x1A);
+ 
+-    const std::array<std::string, 5> categories = {
++    const std::array<std::string, 6> categories = {
+         LocalizeText("manual.category.georama", "Georama"),
+         LocalizeText("manual.category.dungeon", "Dungeon"),
+         LocalizeText("manual.category.weapon", "Weapon"),
+         LocalizeText("manual.category.savings", "Savings/Other"),
+-        LocalizeText("manual.category.miracle_chests", "Miracle Chests")};
++        LocalizeText("manual.category.miracle_chests", "Miracle Chests"),
++        LocalizeText("manual.category.companions", "Companions")};
+ 
+-    for (int i = 0; i < 5; i++) {
++    for (int i = 0; i < count; i++) {
+         const u32 color = (i == ManualMenu.category && ManualMenu.selection_level == -2)
+                               ? ui::ColorYellow
+                               : ui::ColorWhite;
+@@ -439,7 +443,7 @@
+             int *selection = nullptr;
+ 
+             if (ManualMenu.selection_level == -2) {
+-                maximum = 4;
++                maximum = game::companions::MenuUnlocked() ? 5 : 4;
+                 selection = &ManualMenu.category;
+             } else if (ManualMenu.selection_level == -1) {
+                 constexpr std::array k_entry_max = {4, 4, 3, 2};
+@@ -490,6 +494,9 @@
+                     if (ManualMenu.category == 4) {
+                         ManualMenu.mode = kManualModeTracker;
+                         ui::journal_chest::Open();
++                    } else if (ManualMenu.category == 5) {
++                        ManualMenu.mode = kManualModeCompanions;
++                        game::companions::JournalOpen();
+                     } else {
+                         ManualMenu.selection_level++;
+                         CommonMenuMes3.cursor_row = 0;
+@@ -521,6 +528,12 @@
+             }
+             break;
+ 
++        case kManualModeCompanions:
++            if (game::companions::JournalKey()) {
++                ManualMenu.mode = MANUAL_MODE_SELECT;
++            }
++            break;
++
+         case MANUAL_MODE_READING:
+             CommonMenuMes3.cursor_row = -1;
+             ManualMsg->cursor_row = -1;
+@@ -593,6 +606,11 @@
+         return;
+     }
+ 
++    if (ManualMenu.mode == kManualModeCompanions) {
++        game::companions::JournalDraw();
++        return;
++    }
++
+     if (ManualMenu.mode >= MANUAL_MODE_OPENING && ManualMenu.mode < MANUAL_MODE_COUNT && ManualMenu.images_ready != 0) {
+         MenuTextureReload(ManualMenu.image_texture_block);
+         const int  image_count = std::clamp(GetNowManualPartTgaNum(), 0, static_cast<int>(std::size(ManualMenuTex)));
+@@ -649,8 +667,10 @@
+         {"manual.category.weapon",         "Weapon"        },
+         {"manual.category.savings",        "Savings/Other" },
+         {"manual.category.miracle_chests", "Miracle Chests"},
++        {"manual.category.companions",     "Companions"    },
+     };
+     ui::journal_chest::AppendStrings(out);
++    game::companions::AppendStrings(out);
+     return out;
+ }
+ 
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/randomitem.cpp b/port/src/game/randomitem.cpp
+--- a/port/src/game/randomitem.cpp	2026-12-07 12:35:06.653782300 -0600
++++ b/port/src/game/randomitem.cpp	2026-12-07 15:46:59.341203100 -0600
+@@ -6,6 +6,7 @@
+ #include <numbers>
+ 
+ #include "character.hpp"
++#include "companions.hpp"
+ #include "dngstatusdata.hpp"
+ #include "dun/gameloop.hpp"
+ #include "gameutil.hpp"
+@@ -117,6 +118,10 @@
+ 
+     sceVu0CopyVector(player_position, CharaMain.pos);
+ 
++    // Companions of Terra: the dog fetches what lies further away (9, or 12 once Loyal). A refused item
++    // clears its block once the player is 3.5 beyond reach, as retail does at 5 and 8.5.
++    const float reach = !companions::Active("dog") ? 5.0f : companions::Loyal("dog") ? 12.0f : 9.0f;
++
+     for (int i = 0; i < 32; i++) {
+         if (id[i] == -1 || state[i] != RandomItemState::WAITING) {
+             continue;
+@@ -124,11 +129,11 @@
+ 
+         distance[i] = DistVector(position[i], player_position);
+ 
+-        if (pickup_blocked[i] > 0 && distance[i] >= 8.5f) {
++        if (pickup_blocked[i] > 0 && distance[i] >= reach + 3.5f) {
+             pickup_blocked[i] = 0;
+         }
+ 
+-        if (pickup_blocked[i] != 0 || distance[i] > 5.0f) {
++        if (pickup_blocked[i] != 0 || distance[i] > reach) {
+             continue;
+         }
+ 
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/ui/menu_mouse.cpp b/port/src/ui/menu_mouse.cpp
+--- a/port/src/ui/menu_mouse.cpp	2026-12-07 14:17:26.333014200 -0600
++++ b/port/src/ui/menu_mouse.cpp	2026-12-07 14:17:56.005522000 -0600
+@@ -10,6 +10,7 @@
+ #include "battlemenu/main_ring.hpp"
+ #include "battlemenu/internal.hpp"
+ #include "clsmes.hpp"
++#include "companions.hpp"
+ #include "dialog/npc.hpp"
+ #include "dngstatusdata.hpp"
+ #include "editpartsinfo.hpp"
+@@ -1048,7 +1049,8 @@
+     if (ManualMenu.mode == 100) {
+         journal_chest::HandlePointer(x, y);
+     } else if (ManualMenu.mode == MANUAL_MODE_SELECT && ManualMenu.selection_level == -2) {
+-        if (x >= 135 && x < 355 && y >= 96 && y < 236) {
++        const int rows = game::companions::MenuUnlocked() ? 6 : 5;
++        if (x >= 135 && x < 355 && y >= 96 && y < 96 + rows * 28) {
+             ManualMenu.category = static_cast<int>((y - 96) / 28);
+             MenuPointerPress(kInputCross);
+         }

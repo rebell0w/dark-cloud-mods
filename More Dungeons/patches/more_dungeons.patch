@@ -1,0 +1,184 @@
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -10,6 +10,7 @@
+ #include <format>
+ #include <memory>
+ #include <print>
++#include <string>
+ #include <string_view>
+ #include <utility>
+ #include <vector>
+@@ -35,6 +36,7 @@
+ #include "camerafollow.hpp"
+ #include "character.hpp"
+ #include "editmapscript.hpp"
++#include "extra_dungeons.hpp"
+ #include "langset.hpp"
+ #include "localize/localize.hpp"
+ #include "main.hpp"
+@@ -223,6 +225,7 @@
+ };
+ 
+ Jump g_jump;
++std::string g_jump_extra; // More Dungeons: --jump dungeon:<id>
+ bool g_fast_load;
+ bool g_autosave;
+ int  g_developer_return_mode = GAME_MODE_TITLE;
+@@ -323,6 +326,7 @@
+         std::memcpy(g_save_data.GetCharaName(i), names[i].data(), names[i].size());
+     }
+     QuestHostNewGame();
++    ExtraDungeonsNewGame();
+     TrialStart();
+ }
+ 
+@@ -392,6 +396,15 @@
+             mode = GAME_MODE_EDIT;
+             break;
+         case GAME_MODE_DUNGEON:
++            if (!g_jump_extra.empty()) {
++                // More Dungeons: the files are readable now
++                if (ExtraDungeonEnter(g_jump_extra)) {
++                    MGSetBGColor(0.0f, 0.0f, 0.0f, 128.0f);
++                    GameFollowMapJump();
++                    break;
++                }
++                g_jump.map = 0;
++            }
+             selectMapNo = g_jump.map;
+             main_select_menu_no = g_jump.map;
+             MapJump(DUNGEON_MAP_BASE + g_jump.map, -1);
+@@ -761,6 +774,12 @@
+     }
+     std::string_view name = text.substr(0, text.find(':'));
+     std::string_view number = name.size() < text.size() ? text.substr(name.size() + 1) : std::string_view();
++    // More Dungeons: dungeon:<id> is an extra dungeon, found once the data is mounted
++    if (name == "dungeon" && !number.empty() && !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; })) {
++        g_jump = Jump{.set = true, .mode = GAME_MODE_DUNGEON};
++        g_jump_extra = number;
++        return true;
++    }
+     Jump             jump;
+     jump.set = true;
+     if (!number.empty()) {
+@@ -1040,6 +1059,9 @@
+         } else {
+             g_resume_floor = -1;
+         }
++        if (mode != GAME_MODE_DUNGEON && mode != GAME_MODE_LOADER) {
++            ExtraDungeonsLeave(); // More Dungeons
++        }
+         ModeInit(title_ran, exist_data, skip_title);
+         if (resume) {
+             std::ranges::copy(g_resume_event_flags, std::begin(UserStatus->event_flags));
+--- a/port/src/game/btsysscript.cpp
++++ b/port/src/game/btsysscript.cpp
+@@ -25,6 +25,7 @@
+ #include "dungeoneventman.hpp"
+ #include "dungeonmap.hpp"
+ #include "dungeonparts.hpp"
++#include "extra_dungeons.hpp"
+ #include "editground.hpp"
+ #include "editloop.hpp"
+ #include "editloop3.hpp"
+@@ -112,8 +113,8 @@
+ } // namespace
+ 
+ void BtSystemScriptLoad(int floor) {
+-    std::string path = std::format("dun/script/d0{}/event.stb", floor + 1);
+-    std::string mes_path = std::format("dun/script/d0{}/d0{}_{}.mes", floor + 1, floor + 1, LanguageCode);
++    std::string path = ExtraDungeonScriptPath(std::format("dun/script/d0{}/event.stb", floor + 1));
++    std::string mes_path = ExtraDungeonMessagesPath(std::format("dun/script/d0{}/d0{}_{}.mes", floor + 1, floor + 1, LanguageCode));
+     int         read_size = 0;
+     int         mes_size = 0;
+ 
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -1,4 +1,5 @@
+ #include "dun/gameloop.hpp"
++#include "extra_dungeons.hpp"
+ 
+ #include <libvu0.h>
+ 
+@@ -1406,6 +1407,7 @@
+     BtAllDrawFlag = 0;
+     selectMapNo = main_select_menu_no;
+     UserStatus = SaveData->GetDngStatus();
++    ExtraDungeonsStart(); // More Dungeons
+     UserStatus->Init();
+ 
+     if (BtEventInfo.no_status_recover != 1) {
+@@ -1906,3 +1908,4 @@
+     }
+
++    ExtraDungeonsOverlayDraw(); // More Dungeons: "Nothing happened..." over the play screen or the menu
+     if (existFlag != 0) {
+--- a/port/src/game/dungeonmap.cpp
++++ b/port/src/game/dungeonmap.cpp
+@@ -17,6 +17,7 @@
+ #include "dataset.hpp"
+ #include "dun/gameloop.hpp"
+ #include "dungeonparts.hpp"
++#include "extra_dungeons.hpp"
+ #include "frame.hpp"
+ #include "frameattr.hpp"
+ #include "framevu1.hpp"
+@@ -2474,7 +2475,7 @@
+         }
+     }
+ 
+-    if (place_atla != 0) {
++    if (place_atla != 0 && ExtraDungeonActive() == nullptr) {
+         object_count = 0;
+         int atra_count = BtAtraFloorCyoice(selectMapNo, floor_no, atra_no);
+ 
+--- a/port/src/game/memorycardaccess.cpp
++++ b/port/src/game/memorycardaccess.cpp
+@@ -14,6 +14,7 @@
+ #include <vector>
+ 
+ #include "dngstatusdata.hpp"
++#include "extra_dungeons.hpp"
+ #include "menu_draw.hpp"
+ #include "menu_save.hpp"
+ #include "options/menu_option.hpp"
+@@ -92,6 +93,7 @@
+ void BuildImage(char *image, const char *version) {
+     auto *save = reinterpret_cast<CSaveData *>(image);
+     std::memcpy(save, SaveData, sizeof(CSaveData));
++    ExtraDungeonsPrepareImage(save);
+     GameOptionsClear(*save);
+     save->ConvertConfig(&sys_config);
+     std::span<char, kImageSize> bytes(image, kImageSize);
+@@ -454,6 +456,7 @@
+     this->card[this->port].dir_exists = 1;
+     // The quests' progress goes beside the save; a failure is reported, and the save stands.
+     QuestHostSave(SaveSlotDirectory(file_no));
++    ExtraDungeonsSave(SaveSlotDirectory(file_no));
+     return SaveStateWrite(SaveStatePath(), CurrentState()) ? 1 : -1;
+ }
+ 
+@@ -468,6 +471,7 @@
+     SaveStateRead(SaveStatePath(), state);
+     std::memcpy(SaveData, g_image, sizeof(CSaveData));
+     QuestHostLoad(SaveSlotDirectory(file_no));
++    ExtraDungeonsLoad(SaveSlotDirectory(file_no));
+ 
+     // The save screen keeps starting at the last numbered save.
+     if (file_no == kSaveSlotAutosave) {
+@@ -499,6 +503,7 @@
+     }
+ 
+     QuestHostDelete(SaveSlotDirectory(file_no));
++    ExtraDungeonsDelete(SaveSlotDirectory(file_no));
+     fs::remove(SaveSlotDirectory(file_no), error);
+     return 1;
+ }
+@@ -564,6 +569,7 @@
+         return false;
+     }
+     QuestHostSave(SaveSlotDirectory(kSaveSlotAutosave));
++    ExtraDungeonsSave(SaveSlotDirectory(kSaveSlotAutosave));
+     return true;
+ }
+ 

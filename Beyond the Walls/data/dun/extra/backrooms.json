@@ -1,0 +1,7 @@
+{
+  "name": "The Backrooms",
+  "base": 3,
+  "script": "dun/script/backrooms/event.stb",
+  "escape": false,
+  "town": 0
+}

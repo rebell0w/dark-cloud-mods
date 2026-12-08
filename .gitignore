@@ -1,0 +1,7 @@
+# Not ours / too big for git
+HD Textures/
+Remastered Textures/
+*.7z
+Dark Cloud Co-op/
+test/
+__pycache__/

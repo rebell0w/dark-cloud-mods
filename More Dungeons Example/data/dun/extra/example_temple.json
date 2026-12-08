@@ -1,0 +1,6 @@
+{
+  "name": "Example Temple",
+  "base": 3,
+  "script": "dun/script/d04/event.stb",
+  "messages": "dun/script/d04/d04_{lang}.mes"
+}

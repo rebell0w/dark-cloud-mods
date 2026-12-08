@@ -1,0 +1,198 @@
+--- a/port/include/game/dungeonparts.hpp
++++ b/port/include/game/dungeonparts.hpp
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <filesystem>
++
+ /**
+  * @file
+  * Declares one part of a dungeon floor and the operations on it.
+@@ -311,4 +313,15 @@
+  */
+ extern char info_cfg_literal[];
+ 
++/**
++ * Fills the treasure box item lists from gameplay/items/chests.json (kind "chests") in a datapack, else the
++ * compiled lists. Called at start-up after the item tables.
++ */
++void LoadChestLists();
++
++/**
++ * Writes gameplay/items/chests.json under directory with the compiled lists (--export-gameplay).
++ */
++bool ExportChestLists(const std::filesystem::path &directory);
++
+ } // namespace dc::game
+--- a/port/src/game/dungeonparts.cpp
++++ b/port/src/game/dungeonparts.cpp
+@@ -1,3 +1,7 @@
++// The chest list loader reads JSON; nlohmann comes before the game headers, whose macros it trips on.
++#include "platform/native_config.hpp"
++#include "platform/paths.hpp"
++
+ #include "dungeonparts.hpp"
+ 
+ #include <libvu0.h>
+@@ -6,6 +10,12 @@
+ #include <array>
+ #include <cmath>
+ #include <cstdlib>
++#include <format>
++#include <fstream>
++#include <stdexcept>
++#include <string>
++#include <system_error>
++#include <utility>
+ #include <memory>
+ #include <print>
+ #include <span>
+@@ -2236,4 +2246,119 @@
+     direction = 0;
+ }
+ 
++namespace {
++
++namespace config = dc::platform::native_config;
++
++// Every list of every chest table in order (the -1 row that ends a table left out), and the lists as compiled.
++struct ChestList {
++    int table; // ItemPutListPtr index: dungeon, plus seven for its back floors
++    int list;
++};
++
++const std::vector<ChestList> &ChestLists() {
++    static const std::vector<ChestList> lists = [] {
++        std::vector<ChestList> found;
++        for (int table = 0; table < 14; table++) {
++            for (int list = 0; list < kItemPutListCounts[table] && ItemPutListPtr[table][list].floor != -1; list++) {
++                found.push_back({table, list});
++            }
++        }
++        return found;
++    }();
++    return lists;
++}
++
++const std::vector<ITEM_PUT_SET> &CompiledChests() {
++    static const std::vector<ITEM_PUT_SET> compiled = [] {
++        std::vector<ITEM_PUT_SET> copy;
++        for (const ChestList &at : ChestLists()) {
++            copy.push_back(ItemPutListPtr[at.table][at.list]);
++        }
++        return copy;
++    }();
++    return compiled;
++}
++
++// gameplay/items/chests.json: every list once by list_no; dungeon, back_floors and floor as compiled; up to 127
++// items, each one the price table covers (what a box can hold), listed again to come up more often.
++std::vector<ITEM_PUT_SET> ParseChests(const config::Json &document) {
++    const std::vector<ChestList> &lists = ChestLists();
++    std::vector<ITEM_PUT_SET>     parsed = CompiledChests();
++    const config::Json           &rows = config::Array(document, "chests");
++    if (rows.size() != lists.size()) {
++        throw std::runtime_error(std::format("chests must list all {} lists", lists.size()));
++    }
++    std::vector<bool> seen(lists.size());
++    for (const config::Json &row : rows) {
++        const int no = config::Int(row, "list_no");
++        if (no < 0 || std::cmp_greater_equal(no, lists.size()) || seen[no]) {
++            throw std::runtime_error(std::format("list_no {} is out of range or listed twice", no));
++        }
++        seen[no] = true;
++        ITEM_PUT_SET &set = parsed[no];
++        if (config::Int(row, "dungeon") != lists[no].table % 7 || config::Int(row, "back_floors") != lists[no].table / 7 ||
++            config::Int(row, "floor") != set.floor) {
++            throw std::runtime_error(std::format("list {}: dungeon, back_floors and floor cannot change", no));
++        }
++        const config::Json &items = config::At(row, "items");
++        if (!items.is_array() || items.empty() || items.size() >= std::size(set.item)) {
++            throw std::runtime_error(std::format("list {}: items must hold 1 to {} items", no, std::size(set.item) - 1));
++        }
++        std::ranges::fill(set.item, -1);
++        for (std::size_t i = 0; i < items.size(); i++) {
++            const int item = items[i].is_number_integer() ? items[i].get<int>() : -1;
++            if (item - ITEM_ATTACH_START < 0 || item - ITEM_ATTACH_START >= 296 || item > kRateCount) {
++                throw std::runtime_error(std::format("list {}: {} is not an item a box can hold", no, items[i].dump()));
++            }
++            set.item[i] = item;
++        }
++        set.item_count = static_cast<int>(items.size());
++    }
++    return parsed;
++}
++
++} // namespace
++
++void LoadChestLists() {
++    std::vector<ITEM_PUT_SET> lists = CompiledChests();
++    config::Read("items/chests.json", "chests", [&](const config::Json &document) { lists = ParseChests(document); });
++    for (std::size_t i = 0; i < lists.size(); i++) {
++        ItemPutListPtr[ChestLists()[i].table][ChestLists()[i].list] = lists[i];
++    }
++}
++
++bool ExportChestLists(const std::filesystem::path &directory) {
++    config::Json rows = config::Json::array();
++    for (std::size_t i = 0; i < ChestLists().size(); i++) {
++        const ITEM_PUT_SET &set = CompiledChests()[i];
++        config::Json        items = config::Json::array();
++        for (int n = 0; n < set.item_count && set.item[n] != -1; n++) {
++            items.push_back(set.item[n]);
++        }
++        rows.push_back({
++            {"list_no",     i                            },
++            {"dungeon",     ChestLists()[i].table % 7    },
++            {"back_floors", ChestLists()[i].table / 7    },
++            {"floor",       set.floor                    },
++            {"items",       items                        },
++        });
++    }
++    const config::Json document = {
++        {"schema_version", config::kSchemaVersion},
++        {"kind",           "chests"              },
++        {"chests",         rows                  },
++    };
++    const std::filesystem::path file = directory / "gameplay" / "items" / "chests.json";
++    std::error_code             error;
++    std::filesystem::create_directories(file.parent_path(), error);
++    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
++    stream << document.dump(2) << '\n';
++    if (error || !stream) {
++        std::println(stderr, "cannot write {}", PathsDisplay(file));
++        return false;
++    }
++    return true;
++}
++
+ } // namespace dc::game
+--- a/port/src/main.cpp
++++ b/port/src/main.cpp
+@@ -35,6 +35,7 @@
+ #include "audio/soundtrack.hpp"
+ #include "battle_globals.hpp"
+ #include "dun/gameloop.hpp"
++#include "dungeonparts.hpp"
+ #include "gamemode.hpp"
+ #include "gfx/gfx.hpp"
+ #include "item/host.hpp"
+@@ -560,7 +561,9 @@
+     }
+     if (options.export_gameplay != nullptr) {
+         // The tables are compiled in, so this needs no disc data, no window and no game.
+-        return item::Export(PathsFromUtf8(options.export_gameplay)) ? kExitOk : kExitFailure;
++        return item::Export(PathsFromUtf8(options.export_gameplay)) && dc::game::ExportChestLists(PathsFromUtf8(options.export_gameplay))
++                   ? kExitOk
++                   : kExitFailure;
+     }
+     FirstRunIfNoData(options.headless);
+     DC_ANDROID_TRACE("Run: first-run check passed");
+@@ -592,6 +595,7 @@
+     DC_ANDROID_TRACE("Run: data available");
+     datapacks::Load(PathsDataRoot());
+     item::Load();
++    dc::game::LoadChestLists();
+     if (!options.headless) {
+         GameSetDataIcon();
+     }

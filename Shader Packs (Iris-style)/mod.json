@@ -1,0 +1,6 @@
+{
+  "name": "Shader Packs (Iris-style)",
+  "version": "0.7",
+  "author": "Claude",
+  "description": "Code mod: runs OptiFine/Iris shader packs in the PC port (dungeons, towns and interiors), between the 3D world and the HUD: the pack's own lighting per pixel from the game's real surfaces, real sun shadows from the game's models, the pack's water (waves and reflections) on the towns' rivers, canals and ponds, its own sky, clouds and stars, and its screen passes, with the town clock as the sun. Install a pack by dragging its .zip onto 'Dark Cloud Shader Pack.bat'. Needs a rebuild (Build & Play). v0.6: optional ray tracing (RTX) - packs with a ray-traced pass variant (the Dark Cloud pack) get ray-traced sun shadows and AO on GPUs with Vulkan ray queries; KZ_RAYTRACING=0 turns it off. v0.7: dungeon torches light the scene - the game hands each torch's position to the pack (dc_lights), and the Dark Cloud pack lights walls, floors and characters from them, with ray-traced shadows on RTX."
+}

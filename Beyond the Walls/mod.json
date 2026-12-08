@@ -1,0 +1,9 @@
+{
+  "name": "Beyond the Walls",
+  "version": "0.7",
+  "author": "Claude",
+  "description": "A secret gag dungeon: the Backrooms. Once you have reached the Sun and Moon Temple, pushing against a wall on a random dungeon floor for two seconds has a 1 in 300 chance that the wall starts to hum: keep pushing through the hum and you clip out of the world. Escape Powder does nothing in there (\"Nothing happened...\"). You land straight on Level 1: Level 0's rooms, remodelled from the Sun and Moon Temple's maze in Blender (tools/make_rooms.py) with solid (opaque, unblended) floor-to-ceiling chevron-wallpapered walls, painted baseboards, square corners and pillars (their collision squared to match), damp carpet and a low drop ceiling with fluorescent panels, aged with baked shading and stains, under fluorescent panels that glow and pool light, buzz the whole time you are in there and now and then sputter and dim, in a pale yellow haze. Textures: CC0 \"Backrooms PBR texture pack\" by methodical pixel (opengameart.org), rebuilt by tools/make_textures.py. The exit drops you in Norune. No monsters, no torches, no story scenes or boss, and the exit gate opens without a key; past level 18 the last level repeats for ever. Testing: BTW_NOCLIP_ODDS=1 makes every push clip, BTW_FLICKER=N makes the lights sputter every N frames, or start with --jump dungeon:backrooms. Needs a rebuild (Build & Play).",
+  "requires": [
+    "More Dungeons"
+  ]
+}

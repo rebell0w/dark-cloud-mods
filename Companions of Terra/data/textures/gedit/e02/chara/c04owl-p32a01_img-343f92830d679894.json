@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "name": "p32a01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "c04owl_0.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

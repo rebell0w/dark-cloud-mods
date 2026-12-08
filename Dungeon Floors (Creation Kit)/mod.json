@@ -1,0 +1,6 @@
+{
+  "name": "Dungeon Floors (Creation Kit)",
+  "version": "1.0",
+  "author": "Claude",
+  "description": "Code mod: lets the game load dungeon floors made in the World Editor (from any enabled project), and records every floor you play so the editor can open it. Needs a rebuild (Build & Play)."
+}

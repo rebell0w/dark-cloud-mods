@@ -1,0 +1,157 @@
+--- a/port/src/quest/custom_shop.hpp
++++ b/port/src/quest/custom_shop.hpp
+@@ -2,6 +2,7 @@
+ 
+ #include "common.h"
+ 
++#include <filesystem>
+ #include <map>
+ #include <string>
+ #include <utility>
+@@ -70,4 +71,15 @@
+  */
+ void PortItemShopGetImgFileName(int shop_kind, int shop_no, char *file_name);
+ 
++/**
++ * Fills the retail item shops' goods from gameplay/items/shops.json (kind "shops") in a datapack, else
++ * the compiled lists. Called with the item tables at start-up (item::Load).
++ */
++void LoadShopGoods();
++
++/**
++ * Writes gameplay/items/shops.json under directory with the compiled lists (--export-gameplay).
++ */
++bool ExportShopGoods(const std::filesystem::path &directory);
++
+ } // namespace dc::quest
+--- a/port/src/quest/custom_shop.cpp
++++ b/port/src/quest/custom_shop.cpp
+@@ -1,3 +1,6 @@
++#include "platform/native_config.hpp"
++#include "platform/paths.hpp"
++
+ #include "quest/custom_shop.hpp"
+ 
+ #include <algorithm>
+@@ -5,6 +8,9 @@
+ #include <cstdint>
+ #include <cstdio>
+ #include <format>
++#include <fstream>
++#include <stdexcept>
++#include <system_error>
+ #include <optional>
+ #include <print>
+ #include <ranges>
+@@ -66,6 +72,9 @@
+     {ITEM_ATTACH_ATTACK, ITEM_ATTACH_ENDURANCE, ITEM_ATTACH_SPEED, ITEM_ATTACH_MAGICAL_POWER, ITEM_ATTACH_DINOSLAYER, ITEM_ATTACH_UNDEAD_BUSTER, ITEM_ATTACH_SEA_KILLER, ITEM_ATTACH_STONE_BREAKER, ITEM_ATTACH_PLANT_BUSTER, ITEM_ATTACH_BEAST_BUSTER, ITEM_ATTACH_SKY_HUNTER, ITEM_ATTACH_MAGE_SLAYER, -1},
+ }};
+ 
++// The compiled lists, for --export-gameplay and for packs to fall back on.
++const auto kCompiledGoods = kRetailGoods;
++
+ // ItemShopGetPacFileName's and ItemShopGetImgFileName's shopkeepers, by shop kind and number.
+ constexpr std::array<std::array<const char *, kRetailShops>, 2> kRetailKeeperPacs = {{
+     {"p13", "p31", "p39", "p54", "p74", "c03", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+@@ -133,8 +142,74 @@
+     return shop_no >= 0 && shop_no < kRetailShops ? shop_no : 0;
+ }
+ 
++// gameplay/items/shops.json: every retail shop once, by shop_no, with up to twenty goods the price table covers.
++std::array<std::array<s16, kShopGoods>, kRetailShops> ParseShops(const platform::native_config::Json &document) {
++    namespace config = platform::native_config;
++    const config::Json &shops = config::At(document, "shops");
++    if (!shops.is_array() || shops.size() != kRetailShops) {
++        throw std::runtime_error(std::format("shops must list all {} shops", kRetailShops));
++    }
++    std::array<std::array<s16, kShopGoods>, kRetailShops> goods{};
++    std::array<bool, kRetailShops>                         seen{};
++    for (const config::Json &shop : shops) {
++        const int no = config::Int(shop, "shop_no");
++        if (no < 0 || no >= kRetailShops || seen[no]) {
++            throw std::runtime_error(std::format("shop_no {} is out of range or listed twice", no));
++        }
++        seen[no] = true;
++        const config::Json &list = config::At(shop, "goods");
++        if (!list.is_array() || list.size() > kShopGoods) {
++            throw std::runtime_error(std::format("shop {}: goods must be a list of at most {} items", no, kShopGoods));
++        }
++        goods[no].fill(-1);
++        for (std::size_t i = 0; i < list.size(); i++) {
++            const int item = list[i].is_number_integer() ? list[i].get<int>() : -1;
++            if (item - ITEM_ATTACH_START < 0 || item - ITEM_ATTACH_START >= kPricedItems) {
++                throw std::runtime_error(std::format("shop {}: {} is not an item with a price", no, list[i].dump()));
++            }
++            goods[no][i] = static_cast<s16>(item);
++        }
++    }
++    return goods;
++}
++
+ } // namespace
+ 
++void LoadShopGoods() {
++    kRetailGoods = kCompiledGoods;
++    platform::native_config::Read("items/shops.json", "shops",
++                                  [](const platform::native_config::Json &document) { kRetailGoods = ParseShops(document); });
++}
++
++bool ExportShopGoods(const std::filesystem::path &directory) {
++    platform::native_config::Json shops = platform::native_config::Json::array();
++    for (int no = 0; no < kRetailShops; no++) {
++        platform::native_config::Json goods = platform::native_config::Json::array();
++        for (const s16 item : kCompiledGoods[no]) {
++            if (item == -1) {
++                break;
++            }
++            goods.push_back(item);
++        }
++        shops.push_back({{"shop_no", no}, {"goods", goods}});
++    }
++    const platform::native_config::Json document = {
++        {"schema_version", platform::native_config::kSchemaVersion},
++        {"kind",           "shops"                                },
++        {"shops",          shops                                  },
++    };
++    const std::filesystem::path file = directory / "gameplay" / "items" / "shops.json";
++    std::error_code             error;
++    std::filesystem::create_directories(file.parent_path(), error);
++    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
++    stream << document.dump(2) << '\n';
++    if (error || !stream) {
++        std::println(stderr, "cannot write {}", PathsDisplay(file));
++        return false;
++    }
++    return true;
++}
++
+ int CustomShopBegin(CustomShop shop) {
+     CustomShopEnd();
+     if (shop.look < 0 || shop.look >= kRetailShops) {
+--- a/port/src/item/host.cpp
++++ b/port/src/item/host.cpp
+@@ -28,6 +28,7 @@
+ #include "item/framework.hpp"
+ #include "itemdata.hpp"
+ #include "platform/native_config.hpp"
++#include "quest/custom_shop.hpp"
+ #include "platform/paths.hpp"
+ #include "shop.hpp"
+ 
+@@ -536,6 +537,7 @@
+             native_config::Report(std::format("gameplay/{}", table.path), "fields this version does not read: " + names);
+         }
+     }
++    quest::LoadShopGoods();
+     Clear();
+     for (const Row &row : EveryItem()) {
+         Register(VanillaDef(row.item));
+@@ -554,7 +556,7 @@
+             return false;
+         }
+     }
+-    return true;
++    return quest::ExportShopGoods(directory);
+ }
+ 
+ } // namespace dc::item

@@ -1,0 +1,199 @@
+--- a/port/src/game/dungeonmap.cpp	2026-12-06 07:01:20.894937816 -0600
++++ b/port/src/game/dungeonmap.cpp	2026-12-06 07:02:35.571912727 -0600
+@@ -1,3 +1,7 @@
++// The Creation Kit floor hooks read JSON; nlohmann comes before the game headers, whose macros it trips on.
++#include "platform/native_config.hpp"
++#include "platform/paths.hpp"
++
+ #include "dungeonmap.hpp"
+ 
+ #include <libvu0.h>
+@@ -7,6 +11,11 @@
+ #include <cmath>
+ #include <cstddef>
+ #include <cstdlib>
++#include <filesystem>
++#include <format>
++#include <fstream>
++#include <stdexcept>
++#include <string>
+ #include <memory>
+ #include <print>
+ #include <span>
+@@ -3228,6 +3237,137 @@
+     }
+ }
+ 
++// ---------------------------------------------------------------------------------------------
++// Dark Cloud Creation Kit - custom floors and floor capture (the "Dungeon Floors" code mod).
++//
++// A datapack may hold gameplay/dungeons/d<dungeon>/floor_<floor>.json, a floor laid out in the
++// Creation Kit: the builder grid before mapPartsFilter runs (each cell [kind, content, direction,
++// room links]) and the rooms. When one is there, it replaces the random rooms, corridors, objects
++// and stairs; everything after (parts, events, chests, monsters) runs as retail. A document that
++// fails a check prints "config: ..." and the floor is built at random as usual.
++//
++// Every floor the game builds is also written to <save>/dcck/floors/, so the editor can open it.
++// ---------------------------------------------------------------------------------------------
++namespace dcck_floors {
++
++namespace nc = dc::platform::native_config;
++
++std::array<BUILD_MAP_INFO, 400> pre_filter;
++
++int Links(const BUILD_MAP_INFO &cell) {
++    int bits = 0;
++    for (int j = 0; j < 16; j++) {
++        if (cell.link[j] != 0) {
++            bits |= 1 << j;
++        }
++    }
++    return bits;
++}
++
++bool LoadCustomFloor(int map_no, int floor_no) {
++    bool loaded = false;
++    nc::Read(std::format("dungeons/d{}/floor_{}.json", map_no, floor_no), "dungeon_floor", [&](const nc::Json &doc) {
++        const nc::Json &rooms = nc::Array(doc, "rooms");
++        const nc::Json &cells = nc::Array(doc, "cells");
++        if (rooms.empty() || rooms.size() > 16) {
++            throw std::runtime_error("a floor needs 1 to 16 rooms");
++        }
++        if (cells.size() != 400) {
++            throw std::runtime_error("cells must hold 400 entries (20 x 20, row by row)");
++        }
++        std::array<BUILD_MAP_INFO, 400> work{};
++        int stairs_down = 0;
++        int stairs_up = 0;
++        for (int i = 0; i < 400; i++) {
++            const nc::Json &c = cells[static_cast<std::size_t>(i)];
++            if (!c.is_array() || c.size() != 4) {
++                throw std::runtime_error(std::format("cell {} must be [kind, content, direction, links]", i));
++            }
++            BUILD_MAP_INFO &cell = work[static_cast<std::size_t>(i)];
++            cell.kind = c[0].get<int>();
++            cell.content = c[1].get<int>();
++            cell.direction = c[2].get<int>() & 3;
++            const int links = c[3].get<int>();
++            for (int j = 0; j < 16; j++) {
++                cell.link[j] = (links >> j) & 1;
++            }
++            const int col = i % 20;
++            const int row = i / 20;
++            const bool edge = col == 0 || row == 0 || col == 19 || row == 19;
++            if (edge && (cell.content & (BUILD_CELL_CORRIDOR | BUILD_CELL_DOOR | BUILD_CELL_STAIR_DOWN | BUILD_CELL_STAIR_UP)) != 0) {
++                throw std::runtime_error(std::format("cell {},{}: corridors, doors and stairs must stay off the outer edge", col, row));
++            }
++            if ((cell.content & BUILD_CELL_STAIR_DOWN) != 0) {
++                stairs_down++;
++            }
++            if ((cell.content & BUILD_CELL_STAIR_UP) != 0) {
++                stairs_up++;
++            }
++        }
++        if (stairs_down != 1 || stairs_up != 1) {
++            throw std::runtime_error(std::format("a floor needs exactly one way in and one way out (has {} and {})", stairs_down, stairs_up));
++        }
++        for (int i = 0; i < 400; i++) {
++            buildMapDat[i] = work[static_cast<std::size_t>(i)];
++        }
++        roomStackCnt = static_cast<s32>(rooms.size());
++        for (std::size_t r = 0; r < rooms.size(); r++) {
++            roomStack[r].x = nc::Int(rooms[r], "x");
++            roomStack[r].y = nc::Int(rooms[r], "y");
++            roomStack[r].width = nc::Int(rooms[r], "w");
++            roomStack[r].height = nc::Int(rooms[r], "h");
++        }
++        loaded = true;
++    });
++    if (loaded) {
++        std::println("dcck: custom floor d{} floor {} loaded", map_no, floor_no);
++    }
++    return loaded;
++}
++
++void SnapshotPreFilter() {
++    for (int i = 0; i < 400; i++) {
++        pre_filter[static_cast<std::size_t>(i)] = buildMapDat[i];
++    }
++}
++
++void Capture(const CDungeonMap &map, int floor_no, bool custom) {
++    try {
++        nc::Json doc;
++        doc["schema_version"] = nc::kSchemaVersion;
++        doc["kind"] = "dungeon_floor_capture";
++        doc["dungeon"] = selectMapNo;
++        doc["floor"] = floor_no;
++        doc["seed"] = map.map_seed;
++        doc["custom"] = custom;
++        nc::Json rooms = nc::Json::array();
++        for (int r = 0; r < roomStackCnt; r++) {
++            rooms.push_back({{"x", roomStack[r].x}, {"y", roomStack[r].y}, {"w", roomStack[r].width}, {"h", roomStack[r].height}});
++        }
++        doc["rooms"] = rooms;
++        nc::Json pre = nc::Json::array();
++        nc::Json post = nc::Json::array();
++        for (int i = 0; i < 400; i++) {
++            const BUILD_MAP_INFO &p = pre_filter[static_cast<std::size_t>(i)];
++            pre.push_back({p.kind, p.content, p.direction, Links(p)});
++            post.push_back({map.cells[i].parts_no, map.cells[i].direction});
++        }
++        doc["cells"] = pre;
++        doc["parts"] = post;
++        const std::filesystem::path dir = PathsSaveRoot() / "dcck" / "floors";
++        std::filesystem::create_directories(dir);
++        const std::string text = doc.dump();
++        for (const std::string &name : {std::format("d{}_floor_{}.json", static_cast<int>(selectMapNo), floor_no), std::string("last.json")}) {
++            std::ofstream out(dir / name, std::ios::binary | std::ios::trunc);
++            out << text << '\n';
++        }
++    } catch (const std::exception &error) {
++        std::println(stderr, "dcck: floor capture failed: {}", error.what());
++    }
++}
++
++} // namespace dcck_floors
++
+ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     int w;
+     int h;
+@@ -3286,6 +3426,15 @@
+         }
+     }
+ 
++    const bool custom_floor = first_build != 0 && dcck_floors::LoadCustomFloor(selectMapNo, UserStatus->cur_floor);
++    bool       has_ura_entrance = false;
++    if (custom_floor) {
++        for (int k = 0; k < 400; k++) {
++            has_ura_entrance = has_ura_entrance || (buildMapDat[k].content & BUILD_CELL_URA_ENTRANCE) != 0;
++        }
++    }
++
++    if (!custom_floor) {
+     // Two rooms have to stand before any other can join to one.
+     roomStackCnt = 0;
+     retry = 0;
+@@ -3374,7 +3523,11 @@
+     if (first_build != 0) {
+         setStair();
+     }
++    } else if (!has_ura_entrance) {
++        setUnderDungeonStart();
++    }
+ 
++    dcck_floors::SnapshotPreFilter();
+     mapPartsFilter();
+ 
+     this->room_num = roomStackCnt;
+@@ -3387,6 +3540,10 @@
+         }
+     }
+ 
++    if (first_build != 0) {
++        dcck_floors::Capture(*this, UserStatus->cur_floor, custom_floor);
++    }
++
+     if (selectMapNo == DUNGEON_MOON_SEA) {
+         this->buildDummyModel();
+     }
