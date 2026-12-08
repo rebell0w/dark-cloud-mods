@@ -414,7 +414,7 @@
      u_int  *index = view.strip;
      size_t  vertex = 0;
      size_t  strip_number = 0;
-+    const bool grass = visual->grass != nullptr; // Modern Grass & Relief: plants grow again when the ground moves
++    const bool grass = visual->grass != nullptr; // Modern Grass & Relief: plants grow again when the ground moves or roads change
 +    bool       moved = false;
 @@ -924,3 +927,4 @@
          for (uint32_t i = 0; i < count && vertex < visual->vertices.size(); i++, index += view.stride, vertex++) {
@@ -425,6 +425,27 @@
      if (visual->mesh != gfx::kNullMesh) {
          gfx::UpdateMeshVertices(visual->mesh, 0, visual->vertices);
      }
-+    if (moved) {
-+        render::GrassRecapture(*visual);
++    if (grass) {
++        render::GrassRecapture(*visual, data, moved);
 +    }
+--- a/port/src/game/editarea.cpp
++++ b/port/src/game/editarea.cpp
+@@ -19,1 +19,2 @@
+ #include "visualvu1.hpp"
++#include "render/grass.hpp"
+@@ -465,3 +466,15 @@
+     }
+ 
++    // Modern Grass & Relief: nothing grows under a road
++    std::vector<std::array<float, 4>> roads;
++    for (int x = 0; x < width; x++) {
++        for (int y = 0; y < height; y++) {
++            const auto index = static_cast<std::size_t>(x + y * width) * 4;
++            if (GetPartsExtra(x, y) == MAP_PARTS_SUBTYPE_ROAD && GetCode(x, y) != 0x81) {
++                roads.push_back({vertices[index][0], vertices[index][2], vertices[index + 3][0], vertices[index + 3][2]});
++            }
++        }
++    }
++    render::GrassSetBare(model, std::move(roads));
++
+     grid_frame->attr.remake_pending = 1;

@@ -206,6 +206,7 @@ struct Settings {
 };
 
 std::mutex       g_mutex;
+std::map<const void *, std::vector<std::array<float, 4>>> g_bare; // a ground model's data -> its road cells
 Settings         g_settings;
 std::uint64_t    g_settings_generation = ~0ull;
 float            g_player[3] = {};
@@ -706,10 +707,13 @@ struct GrassField {
     std::size_t             motes_strip = std::numeric_limits<std::size_t>::max(); // drawn with this strip
     std::vector<Motes>      motes;
     std::vector<uint32_t>   indices; // the visual's triangles (gone from it after upload), to grow again on a remake
+    std::vector<std::array<float, 4>> bare; // cells nothing grows on (roads), x0 z0 x1 z1
     ~GrassField();
 };
 
-void GrassCapture(Draw3DVisual &visual) {
+namespace {
+
+void Capture(Draw3DVisual &visual, std::vector<std::array<float, 4>> bare) {
     std::lock_guard lock(g_mutex);
     visual.grass.reset();
     const Settings &settings = Current();
@@ -746,11 +750,19 @@ void GrassCapture(Draw3DVisual &visual) {
                 }
             }
         }
+        std::vector<std::array<float, 4>> segments;
         for (const auto &[key, edge] : edges) {
-            if (edge.first != 3) {
-                continue;
+            if (edge.first == 3) {
+                segments.push_back(edge.second);
             }
-            const auto &seg = edge.second;
+        }
+        for (const auto &r : bare) { // a road's sides are paths too
+            segments.push_back({r[0], r[1], r[2], r[1]});
+            segments.push_back({r[2], r[1], r[2], r[3]});
+            segments.push_back({r[2], r[3], r[0], r[3]});
+            segments.push_back({r[0], r[3], r[0], r[1]});
+        }
+        for (const auto &seg : segments) {
             const int   id = static_cast<int>(paths.size());
             paths.push_back(seg);
             const float lo_x = std::min(seg[0], seg[2]) - kPathTaper, hi_x = std::max(seg[0], seg[2]) + kPathTaper;
@@ -776,6 +788,15 @@ void GrassCapture(Draw3DVisual &visual) {
             best = std::min(best, std::sqrt(dx * dx + dz * dz));
         }
         return best;
+    };
+    // shortcut: scans every road cell per plant; fine for a town's few dozen, bucket them like paths if that grows.
+    auto on_bare = [&](float x, float z) {
+        for (const auto &r : bare) {
+            if (x >= std::min(r[0], r[2]) && x <= std::max(r[0], r[2]) && z >= std::min(r[1], r[3]) && z <= std::max(r[1], r[3])) {
+                return true;
+            }
+        }
+        return false;
     };
     bool grows = false; // has growing ground, even if none grows now (all dug): kept to grow again later
     for (std::size_t s = 0; s < visual.strips.size(); s++) {
@@ -826,7 +847,7 @@ void GrassCapture(Draw3DVisual &visual) {
             }
             const float          per_area = 1.0f / (grass.kind.spacing * grass.kind.spacing);
             const GroundPicture *picture = strip.ground_world_uv || grass.kind.coloured ? nullptr : Picture(name);
-            std::size_t          moved = 0, dropped = 0;
+            std::size_t          moved = 0, dropped = 0, roads = 0;
             const std::uint32_t  salt = static_cast<std::uint32_t>(layer) * 0x68e31da4u;
             const std::uint32_t  patch_salt = Hash(static_cast<std::uint32_t>(layer) * 0x27d4eb2fu ^ Hash(static_cast<std::uint32_t>(name.size())));
             const bool           patchy = grass.kind.patches < 0.999f;
@@ -901,6 +922,10 @@ void GrassCapture(Draw3DVisual &visual) {
                         clump.grow = std::max(0.3f, 1.0f + vary * (tall - 0.5f) * 1.3f);
                         clump.dry = std::clamp(vary * (dry - 0.45f) * 2.2f, 0.0f, 1.0f);
                     }
+                    if (!bare.empty() && on_bare(clump.p[0], clump.p[2])) {
+                        roads++;
+                        continue; // under a road
+                    }
                     const float edge = path_distance(clump.p[0], clump.p[2]);
                     if (edge < kPathTaper) {
                         if (edge < 0.6f + Unit(state) * 1.2f) {
@@ -913,8 +938,8 @@ void GrassCapture(Draw3DVisual &visual) {
                 }
             }
             if (log) {
-                std::fprintf(stderr, "grass: %s layer %zu: %zu clumps (%zu moved off dark or clear texels, %zu dropped)\n", name.c_str(),
-                             layer, grass.clumps.size(), moved, dropped);
+                std::fprintf(stderr, "grass: %s layer %zu: %zu clumps (%zu moved off dark or clear texels, %zu dropped, %zu under roads)\n", name.c_str(),
+                             layer, grass.clumps.size(), moved, dropped, roads);
             }
             if (!grass.clumps.empty()) {
                 BuildGrid(grass);
@@ -924,19 +949,46 @@ void GrassCapture(Draw3DVisual &visual) {
     }
     if (!field->strips.empty() || !field->motes.empty() || grows) {
         field->indices = visual.indices;
+        field->bare = std::move(bare);
         visual.grass = std::move(field);
     }
 }
 
-void GrassRecapture(Draw3DVisual &visual) {
+} // namespace
+
+void GrassCapture(Draw3DVisual &visual) {
+    Capture(visual, {});
+}
+
+void GrassSetBare(const void *ground, std::vector<std::array<float, 4>> bare) {
+    std::lock_guard lock(g_mutex);
+    g_bare[ground] = std::move(bare);
+}
+
+void GrassRecapture(Draw3DVisual &visual, const void *ground, bool moved) {
     if (!visual.grass || visual.grass->indices.empty() || !visual.indices.empty()) {
         return;
     }
+    std::vector<std::array<float, 4>> bare;
+    {
+        std::lock_guard lock(g_mutex);
+        if (const auto found = g_bare.find(ground); found != g_bare.end()) {
+            bare = found->second;
+        }
+    }
+    if (!moved && bare == visual.grass->bare) {
+        return;
+    }
+    const std::size_t roads = bare.size();
+    float             road_area = 0.0f;
+    for (const auto &r : bare) {
+        road_area += std::fabs((r[2] - r[0]) * (r[3] - r[1]));
+    }
     visual.indices = visual.grass->indices;
-    GrassCapture(visual);
+    Capture(visual, std::move(bare));
     visual.indices = {};
     if (std::getenv("KZ_GRASS_LOG") != nullptr) {
-        std::fprintf(stderr, "grass: ground reshaped, grown again\n");
+        std::fprintf(stderr, "grass: ground reshaped, grown again (%zu road cells bare, area %.0f)\n", roads, road_area);
     }
 }
 

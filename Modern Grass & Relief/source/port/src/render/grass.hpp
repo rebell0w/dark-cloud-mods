@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 #include "gfx/gfx.hpp"
 
@@ -23,10 +25,17 @@ struct GrassField;
 void GrassCapture(Draw3DVisual &visual);
 
 /**
- * A visual's vertices moved in place (a remake): its plants grow again on the new shape. The town's ground is one
- * such grid; a river or a pond squashes the cells it digs, so no plants stand in the water. Nothing if it grows none.
+ * A visual was remade from its model data `ground` (its vertices `moved` in place, or not): its plants grow again if
+ * the shape or the ground's bare cells changed. The town's ground is one such grid; a river or a pond squashes the
+ * cells it digs, so no plants stand in the water. Nothing if it grows none.
  */
-void GrassRecapture(Draw3DVisual &visual);
+void GrassRecapture(Draw3DVisual &visual, const void *ground, bool moved);
+
+/**
+ * Where nothing grows on the ground model whose data is `ground`: the cells under its roads, rectangles {x0, z0, x1,
+ * z1} in the model's own space. Set each time the town remakes that ground; its plants follow at the next remake.
+ */
+void GrassSetBare(const void *ground, std::vector<std::array<float, 4>> bare);
 
 /**
  * Draws the grass of strips [first_strip, first_strip + strip_count) of `visual` right after they drew, with
