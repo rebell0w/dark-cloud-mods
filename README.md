@@ -17,6 +17,7 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 | [Dev Tools](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dev-Tools.zip) | 0.3 | Testing aids for mod makers (jump to any dungeon floor, autosave in test runs). |
 | [Dungeon Floors (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dungeon-Floors-Creation-Kit.zip) | 1.0 | Lets the game load dungeon floors made in the World Editor. |
 | [Enemies (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Enemies-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change enemy stats and drops. |
+| [Modern Grass & Relief](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Modern-Grass-Relief.zip) | 1.0 | Grass, flowers and mushrooms grow on town ground and sway in the wind; ground textures get 3D relief. On by default. |
 | [Modern Movement](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Modern-Movement.zip) | 0.1 | Jump in towns (Circle / right mouse) and walls only where buildings really are. |
 | [More Dungeons](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/More-Dungeons.zip) | 0.3 | Framework that lets mods add dungeons beyond the game's seven. |
 | [More Dungeons Example](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/More-Dungeons-Example.zip) | 0.1 | Small test dungeon showing how More Dungeons works. |
