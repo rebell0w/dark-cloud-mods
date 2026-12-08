@@ -1,6 +1,8 @@
 #pragma once
 
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -60,9 +62,36 @@ void ReunionStep(bool can_start);
 bool ReunionShowing();
 
 /**
- * Draws the arrival scene over the town.
+ * Shows the arrival scene's page in the talk bubble; false when no scene is showing.
  */
-void ReunionDraw();
+bool ReunionDraw();
+
+/**
+ * Shows text in the town's talk bubble (EditMes1, the paper speech bubble villagers talk in), borrowed while
+ * no villager is talking: wrapped as a villager's page is, then choices with the hand on cursor (none when
+ * choices is empty). Placed as retail places a choice prompt. Call each frame it shows, then BubbleDraw.
+ */
+void BubbleShow(std::string_view text, std::span<const std::string> choices = {}, int cursor = 0);
+
+/**
+ * Whether the bubble's text has typed out (Cross then turns the page).
+ */
+bool BubbleTyped();
+
+/**
+ * Shows the rest of the bubble's text at once, as Cross does in a villager's talk.
+ */
+void BubbleFinish();
+
+/**
+ * Steps and draws the bubble, from the town's 2D pass.
+ */
+void BubbleDraw();
+
+/**
+ * Gives the talk bubble back to the villagers.
+ */
+void BubbleHide();
 
 /**
  * Snaps the cursor when the Companions page opens from the Journal.
@@ -229,7 +258,7 @@ void TownInput(bool can_act);
 bool TownBusy();
 
 /**
- * Draws the arrival scene, the companion's menu and the talk hint over the town.
+ * Draws the arrival scene and the companion's menu and lines over the town, in the talk bubble.
  */
 void TownOverlayDraw();
 

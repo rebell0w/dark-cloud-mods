@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "name": "e50a01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "e50a_0.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

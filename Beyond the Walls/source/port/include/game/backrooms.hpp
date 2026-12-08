@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include "gfx/gfx.hpp"
@@ -57,6 +58,32 @@ class CFrame;
  * seed and the cell, so a level keeps its objects; about one cell in four has one. Elsewhere nothing happens.
  */
 void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed);
+
+struct BT_ENEMY_FLOOR;
+struct MONSTOR_MODEL;
+class CCharacter;
+
+/**
+ * On a Backrooms level, the entities that live there in place of the temple's monsters (Facelings, Smilers and
+ * Hounds by depth, the Stilt alone on the last level); elsewhere nullptr.
+ */
+const BT_ENEMY_FLOOR *BackroomsEnemyFloor();
+
+/**
+ * How many monsters a floor lays out: count, or fewer on a Backrooms level (one, the Stilt, on the last).
+ */
+int BackroomsMonsterCount(int count);
+
+/**
+ * A monster's .chr path: on a Backrooms level, an entity's remodelled copy (tools/make_entities.py) where there is
+ * one; elsewhere path as it is.
+ */
+std::string BackroomsMonsterFile(std::string path);
+
+/**
+ * After a kind of monster is loaded on a Backrooms level: an entity's own name, life and size.
+ */
+void BackroomsMonsterLoaded(MONSTOR_MODEL &model, CCharacter &body);
 
 } // namespace dc::game
 

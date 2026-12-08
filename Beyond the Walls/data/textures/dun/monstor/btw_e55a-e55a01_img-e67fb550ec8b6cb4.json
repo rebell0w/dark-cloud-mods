@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "name": "e55a02",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "e55a_0.png"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "e55a01",
+      "pictures": [
+        {
+          "animation": "copy_variant",
+          "levels": [
+            "e55a_1.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    0
+  ],
+  "schema_version": 3
+}

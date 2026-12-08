@@ -78,6 +78,14 @@
 @@ -2578,1 +2578,1 @@
 -        if (infoMap != 0 && NowDngMap->map_type == 1) {
 +        if (infoMap != 0 && NowDngMap->map_type == 1 && !BackroomsBigFixedMap()) { // Beyond the Walls: no mini-map
+@@ -3265,1 +3268,1 @@
+-    NowMonstorUnit->ArrangementPos(&MainDungeonMap, 15, -1, 0);
++    NowMonstorUnit->ArrangementPos(&MainDungeonMap, BackroomsMonsterCount(15), -1, 0); // Beyond the Walls: fewer
+@@ -3304,1 +3307,3 @@
+-    const BT_ENEMY_FLOOR &layout = floors[UserStatus->cur_floor];
++    // Beyond the Walls: a Backrooms level holds its entities, not the temple's monsters
++    const BT_ENEMY_FLOOR *backrooms = BackroomsEnemyFloor();
++    const BT_ENEMY_FLOOR &layout = backrooms != nullptr ? *backrooms : floors[UserStatus->cur_floor];
 --- a/port/src/game/dungeonparts.cpp
 +++ b/port/src/game/dungeonparts.cpp
 @@ -1810,3 +1810,5 @@
@@ -135,3 +143,20 @@
 +            w = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
 +            h = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
              x = static_cast<int>((static_cast<float>(16 - w) * static_cast<float>(rand())) / 2147483648.0f);
+--- a/port/src/game/monstorunit.cpp
++++ b/port/src/game/monstorunit.cpp
+@@ -13,2 +13,3 @@
+ #include "btactstatus.hpp"
++#include "backrooms.hpp"
+ #include "character.hpp"
+@@ -2389,1 +2390,2 @@
+-    std::string filename = MonstorFilePath(description->model_name[0], "chr");
++    // Beyond the Walls: in the Backrooms an entity's copy (dun/monstor/btw_<name>.chr) where there is one
++    std::string filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[0], "chr"));
+@@ -2400,1 +2402,1 @@
+-            filename = MonstorFilePath(description->model_name[j + 1], "chr");
++            filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[j + 1], "chr"));
+@@ -2441,2 +2443,3 @@
+ 
++    BackroomsMonsterLoaded(model[slot], base_chara[slot][0]); // Beyond the Walls: an entity's name, life and size
+     model_count++;

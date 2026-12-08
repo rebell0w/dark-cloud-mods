@@ -1,0 +1,114 @@
+{
+ "dun/monstor/btw_e07a.chr/e07a.mds": {
+  "bundle": "dun/monstor/btw_e07a.gltf",
+  "crc32": 2856928788,
+  "index": 0,
+  "kind": "model",
+  "size": 69552
+ },
+ "dun/monstor/btw_e07a.chr/e07a.mot": {
+  "bundle": "dun/monstor/btw_e07a.gltf",
+  "crc32": 9453899,
+  "index": 0,
+  "kind": "animations",
+  "size": 298624
+ },
+ "dun/monstor/btw_e07a.chr/e07s.mds": {
+  "bundle": "dun/monstor/btw_e07a.gltf",
+  "crc32": 3824830957,
+  "index": 1,
+  "kind": "model",
+  "size": 26672
+ },
+ "dun/monstor/btw_e07a.chr/e07s.mot": {
+  "bundle": "dun/monstor/btw_e07a.gltf",
+  "crc32": 1598264762,
+  "index": 1,
+  "kind": "animations",
+  "size": 304000
+ },
+ "dun/monstor/btw_e42a.chr/e42a.mds": {
+  "bundle": "dun/monstor/btw_e42a.gltf",
+  "crc32": 751435526,
+  "index": 0,
+  "kind": "model",
+  "size": 62800
+ },
+ "dun/monstor/btw_e42a.chr/e42a.mot": {
+  "bundle": "dun/monstor/btw_e42a.gltf",
+  "crc32": 1171777418,
+  "index": 0,
+  "kind": "animations",
+  "size": 200352
+ },
+ "dun/monstor/btw_e42a.chr/e42s.mds": {
+  "bundle": "dun/monstor/btw_e42a.gltf",
+  "crc32": 4145217879,
+  "index": 1,
+  "kind": "model",
+  "size": 23360
+ },
+ "dun/monstor/btw_e42a.chr/e42s.mot": {
+  "bundle": "dun/monstor/btw_e42a.gltf",
+  "crc32": 2263684657,
+  "index": 1,
+  "kind": "animations",
+  "size": 198432
+ },
+ "dun/monstor/btw_e50a.chr/e50a.mds": {
+  "bundle": "dun/monstor/btw_e50a.gltf",
+  "crc32": 3746164529,
+  "index": 0,
+  "kind": "model",
+  "size": 74320
+ },
+ "dun/monstor/btw_e50a.chr/e50a.mot": {
+  "bundle": "dun/monstor/btw_e50a.gltf",
+  "crc32": 1478630968,
+  "index": 0,
+  "kind": "animations",
+  "size": 455264
+ },
+ "dun/monstor/btw_e50a.chr/e50s.mds": {
+  "bundle": "dun/monstor/btw_e50a.gltf",
+  "crc32": 2904633702,
+  "index": 1,
+  "kind": "model",
+  "size": 20096
+ },
+ "dun/monstor/btw_e50a.chr/e50s.mot": {
+  "bundle": "dun/monstor/btw_e50a.gltf",
+  "crc32": 393519321,
+  "index": 1,
+  "kind": "animations",
+  "size": 318752
+ },
+ "dun/monstor/btw_e55a.chr/e55a.mds": {
+  "bundle": "dun/monstor/btw_e55a.gltf",
+  "crc32": 700471962,
+  "index": 0,
+  "kind": "model",
+  "size": 69696
+ },
+ "dun/monstor/btw_e55a.chr/e55a.mot": {
+  "bundle": "dun/monstor/btw_e55a.gltf",
+  "crc32": 3267814186,
+  "index": 0,
+  "kind": "animations",
+  "size": 280640
+ },
+ "dun/monstor/btw_e55a.chr/e55s.mds": {
+  "bundle": "dun/monstor/btw_e55a.gltf",
+  "crc32": 3265946249,
+  "index": 1,
+  "kind": "model",
+  "size": 21024
+ },
+ "dun/monstor/btw_e55a.chr/e55s.mot": {
+  "bundle": "dun/monstor/btw_e55a.gltf",
+  "crc32": 4268144309,
+  "index": 1,
+  "kind": "animations",
+  "size": 274176
+ }
+}

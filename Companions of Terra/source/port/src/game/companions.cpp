@@ -3,14 +3,22 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <cstdlib> // TEMPORARY TEST
 #include <iterator>
 #include <print>
 #include <string>
+#include <span>
 #include <string_view>
+#include <vector>
 
+#include "clsmes.hpp"
+#include "dialog/framework.hpp"
 #include "dngstatusdata.hpp"
 #include "dun/gameloop.hpp"
+#include "editloop.hpp"
+#include "mglib.hpp"
+#include "snd.hpp"
+#include "text/gametext.hpp"
+#include "texture.hpp"
 #include "gamepad.hpp"
 #include "localize/localize.hpp"
 #include "main.hpp"
@@ -258,6 +266,20 @@ std::string s_notice;
 int         s_notice_frames = 0;
 constexpr int kNoticeFrames = 330;
 
+// The item-get box the dungeon's own notices show in (sysmes.cpp's window), with room for two lines.
+ClsMes                      s_notice_mes;
+dc::text::GameTextFile      s_notice_file;
+std::array<char, 0x10000>   s_notice_glyphs{};
+bool                        s_notice_ready = false;
+
+// ---- Talk bubble ------------------------------------------------------------------------------
+
+// EditMes1 borrowed from the villagers, as the dialog framework borrows it (dialog/npc.cpp).
+short                 *s_bubble_retail = nullptr; // EditMes1's villager messages, put back by BubbleHide
+dc::text::GameTextFile s_bubble_file;
+std::string            s_bubble_shown;
+constexpr float        kBubbleWidth = 380.0f; // about as wide as retail's villager lines run (npc.cpp)
+
 // ---- Journal page -----------------------------------------------------------------------------
 
 int        s_selected = 0;
@@ -270,30 +292,6 @@ constexpr int kListSpacing = 22;
 constexpr const char *kJournalControls = "{up} / {down} Select   {cross} Accompany / Send home   {circle} Return";
 
 } // namespace
-
-// TEMPORARY TEST (testhare.py): sets the record up for the HARE_TEST mode once per run.
-std::string HareTest() {
-    const char *mode = std::getenv("HARE_TEST");
-    return mode != nullptr ? mode : "";
-}
-
-void HareTestSetup() {
-    static bool done = false;
-    const std::string mode = HareTest();
-    if (done || mode.empty()) {
-        return;
-    }
-    Record *r = GetRecord(true);
-    if (r == nullptr) {
-        return;
-    }
-    done = true;
-    r->reunion = 1;
-    if (mode == "join") r->quest = kHareAsked | kHareFound;
-    if (mode == "forest" || mode == "found") r->quest = kHareAsked;
-    if (mode == "follow") { r->quest = kHareAsked | kHareFound; r->met |= 4; r->active = 3; }
-    std::println("companions: TEST hare mode {}", mode);
-}
 
 bool Recovered(int index) {
     bool any = false;
@@ -347,7 +345,6 @@ const char *Id(int index) {
 }
 
 int ActiveIndex() {
-    HareTestSetup(); // TEMPORARY TEST
     const Record *record = GetRecord(false);
     if (record == nullptr || record->active == 0 || record->active > kRoster.size() || !Unlocked(record->active - 1)) {
         return -1;
@@ -356,7 +353,6 @@ int ActiveIndex() {
 }
 
 bool MenuUnlocked() {
-    HareTestSetup(); // TEMPORARY TEST
     const Record *record = GetRecord(false);
     return record != nullptr && record->reunion != 0;
 }
@@ -406,20 +402,25 @@ void ReunionStep(bool can_start) {
 
     if (s_scene == 0 && s_page == kName) {
         const int count = static_cast<int>(kDogNames.size());
-        if (GamePad.Down(PAD_LEFT)) {
+        if (GamePad.Down(PAD_UP)) {
             s_name = (s_name + count - 1) % count;
             ComMenuSePlay(MENU_SOUND_CURSOR);
         }
-        if (GamePad.Down(PAD_RIGHT)) {
+        if (GamePad.Down(PAD_DOWN)) {
             s_name = (s_name + 1) % count;
             ComMenuSePlay(MENU_SOUND_CURSOR);
         }
     }
 
     if (GamePad.Down(PAD_CROSS)) {
+        if (!BubbleTyped()) {
+            BubbleFinish();
+            return;
+        }
         ComMenuSePlay(MENU_SOUND_CONFIRM);
         s_frames = 0;
         if (++s_page >= PageCount(s_scene)) {
+            BubbleHide();
             switch (s_scene) {
                 case kOwlScene:
                     FinishOwl();
@@ -442,104 +443,78 @@ bool ReunionShowing() {
     return s_page >= 0 || s_release > 0;
 }
 
-void ReunionDraw() {
+bool ReunionDraw() {
     if (s_page < 0) {
-        return;
+        return false;
     }
 
-    const int alpha = std::min(0x80, s_frames * 0x80 / 12 + 0x10);
-    const ui::Rect box(64, 300, 512, 124);
-    constexpr float kBody = 0.9f;
+    // A speaker who is not on screen is named on the page's first line.
+    auto said = [](const std::string &speaker, const std::string &line) { return "{highlight}" + speaker + "{/color}\n" + line; };
+    auto news = [](const std::string &line) { return "{highlight}" + line + "{/color}"; };
 
-    std::string banner;
-    if (s_scene == kOwlScene && s_page == kJoined) {
-        banner = Text("owl.joined", "The Woodland Owl has joined your Companions");
-    } else if (s_scene == kHareAskScene && s_page == kErrand) {
-        banner = Text("hare.errand", "Errand: find the Moon Hare in Wise Owl Forest");
-    } else if (s_scene == kHareJoinScene && s_page == kHareJoined) {
-        banner = Text("hare.joined", "The Moon Hare has joined your Companions");
-    }
-    if (!banner.empty()) {
-        ui::TrackerWindow::DrawStoneBanner(ui::Rect(100, 170, 440, 40), alpha, 0x80, banner);
-        ui::Label(Text("next", "{cross} Next"), ui::ColorWhite, ui::Alignment::Center).Draw(320, 228, alpha);
-        return;
-    }
-    if (s_scene == 0 && s_page == kUnlocked) {
-        ui::TrackerWindow::DrawStoneBanner(ui::Rect(120, 170, 400, 40), alpha, 0x80,
-                                           Text("unlocked", "New system unlocked: Companions"));
-        ui::Label(Text("next", "{cross} Next"), ui::ColorWhite, ui::Alignment::Center).Draw(320, 228, alpha);
-        return;
-    }
-
-    ui::PaperWindow::Draw(box, alpha);
-
-    std::string speaker;
-    std::string body;
+    std::string text;
     switch (s_scene * 100 + s_page) {
         case kHareAskScene * 100 + kRustle:
-            body = Text("hare.rustle", "A Brownboo hurries over from the Moon Fruit chamber, holding a half-eaten fruit. Our ancestors came down from the moon, it says, and so did one hare.");
+            text = Text("hare.rustle", "A Brownboo hurries over from the Moon Fruit chamber, holding a half-eaten fruit. Our ancestors came down from the moon, it says, and so did one hare.");
             break;
         case kHareAskScene * 100 + kKeeper:
-            speaker = Text("speaker.keeper", "Moon Fruit Keeper");
-            body = Text("hare.keeper", "Human! Have you seen a hare with a moon on its brow? It ate my Moon Fruits for years, then fled to Wise Owl Forest when the monsters came. Please bring it home!");
+            text = said(Text("speaker.keeper", "Moon Fruit Keeper"),
+                        Text("hare.keeper", "Human! Have you seen a hare with a moon on its brow? It ate my Moon Fruits for years, then fled to Wise Owl Forest when the monsters came. Please bring it home!"));
+            break;
+        case kHareAskScene * 100 + kErrand:
+            text = news(Text("hare.errand", "Errand: find the Moon Hare in Wise Owl Forest"));
             break;
         case kHareJoinScene * 100 + kWaiting:
-            body = Text("hare.waiting", "A silver hare sits up among the Moon Fruits, ears high. It is the one you found in the forest, home at last.");
+            text = Text("hare.waiting", "A silver hare sits up among the Moon Fruits, ears high. It is the one you found in the forest, home at last.");
             break;
         case kHareJoinScene * 100 + kThanks:
-            speaker = Text("speaker.keeper", "Moon Fruit Keeper");
-            body = Text("hare.thanks", "You found it! It came home by itself, and look, it follows you. Take it along: Moon Hares bring luck, more Gilda and now and then something rare.");
+            text = said(Text("speaker.keeper", "Moon Fruit Keeper"),
+                        Text("hare.thanks", "You found it! It came home by itself, and look, it follows you. Take it along: Moon Hares bring luck, more Gilda and now and then something rare."));
+            break;
+        case kHareJoinScene * 100 + kHareJoined:
+            text = news(Text("hare.joined", "The Moon Hare has joined your Companions"));
             break;
         case kOwlScene * 100 + kHoot:
-            body = Text("owl.hoot", "Hoo... hoo...\nA soft call drifts down from beside the Wise Owl shop.");
+            text = Text("owl.hoot", "Hoo... hoo...\nA soft call drifts down from beside the Wise Owl shop.");
             break;
         case kOwlScene * 100 + kLands:
-            body = Text("owl.lands", "A small brown owl glides down and lands on your arm. Its wing, hurt when you found it in the forest, has mended, and its nest is safe in Matataki.");
+            text = Text("owl.lands", "A small brown owl glides down and lands on your arm. Its wing, hurt when you found it in the forest, has mended, and its nest is safe in Matataki.");
             break;
         case kOwlScene * 100 + kElder:
-            speaker = Text("speaker.moustache", "Mr. Moustache");
-            body = Text("owl.elder", "Hoo-hoo! That one has been watching for you. Sharp eyes, too: take it along and it will spy out treasure chests you have not found yet.");
+            text = said(Text("speaker.moustache", "Mr. Moustache"),
+                        Text("owl.elder", "Hoo-hoo! That one has been watching for you. Sharp eyes, too: take it along and it will spy out treasure chests you have not found yet."));
+            break;
+        case kOwlScene * 100 + kJoined:
+            text = news(Text("owl.joined", "The Woodland Owl has joined your Companions"));
             break;
         case kBark:
-            body = Text("reunion.bark", "Woof! Woof!\nBarking rings out from the direction of your house.");
+            text = Text("reunion.bark", "Woof! Woof!\nBarking rings out from the direction of your house.");
             break;
         case kRun:
-            body = Text("reunion.run", "A dog bounds across the square and leaps up at you, tail wagging. It is the dog you grew up with, back from the Atla at last.");
+            text = Text("reunion.run", "A dog bounds across the square and leaps up at you, tail wagging. It is the dog you grew up with, back from the Atla at last.");
             break;
         case kRenee:
-            speaker = Text("speaker.renee", "Renee");
-            body = Text("reunion.renee", "It waited for you all this time, dear. Even sealed away, it never stopped looking for you.");
+            text = said(Text("speaker.renee", "Renee"),
+                        Text("reunion.renee", "It waited for you all this time, dear. Even sealed away, it never stopped looking for you."));
             break;
-        case kName:
-            body = Text("reunion.name", "What will you call the dog?");
+        case kUnlocked:
+            text = news(Text("unlocked", "New system unlocked: Companions"));
             break;
         case kFairyKing:
-            speaker = Text("speaker.fairy_king", "Fairy King");
-            body = Text("reunion.fairy_king", "A friend at your side lightens the road. Open the Journal and choose Companions to decide who travels with you. Only one may come along at a time.");
+            text = said(Text("speaker.fairy_king", "Fairy King"),
+                        Text("reunion.fairy_king", "A friend at your side lightens the road. Open the Journal and choose Companions to decide who travels with you. Only one may come along at a time."));
             break;
         default:
             break;
     }
 
-    int y = box.y + 16;
-    if (!speaker.empty()) {
-        ui::Label(speaker, ui::ColorYellow, ui::Alignment::Left, true, kBody).Draw(box.x + 24, y, alpha);
-        y += 26;
-    }
-    for (std::string_view rest = body; !rest.empty();) {
-        const std::size_t end = rest.find('\n');
-        y = Paragraph(rest.substr(0, end), box.x + 24, y, box.w - 48, kBody, ui::ColorWhite, alpha);
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-    }
-
     if (s_scene == kDogScene && s_page == kName) {
-        const std::string choice = std::string("<   ") + kDogNames[s_name] + "   >";
-        ui::Label(choice, ui::ColorYellow, ui::Alignment::Center, true, 1.0f).Draw(320, y + 8, alpha);
-        ui::Label(Text("name_controls", "{left} / {right} Choose   {cross} Confirm"), ui::ColorWhite, ui::Alignment::Center, true, 0.8f)
-            .Draw(320, box.y + box.h + 10, alpha);
+        const std::vector<std::string> names(kDogNames.begin(), kDogNames.end());
+        BubbleShow(Text("reunion.name", "What will you call the dog?"), names, s_name);
     } else {
-        ui::Label(Text("next", "{cross} Next"), ui::ColorWhite, ui::Alignment::Right, true, 0.8f).Draw(box.x + box.w - 20, box.y + box.h - 28, alpha);
+        BubbleShow(text);
     }
+    return true;
 }
 
 std::string Name(int index) {
@@ -582,7 +557,6 @@ int HareGilda(int gold) {
     if (gold <= 0 || !Active("hare")) {
         return gold;
     }
-    std::println("companions: TEST hare Gilda {} -> {}", gold, gold + std::max(1, gold * (Loyal("hare") ? 30 : 15) / 100)); // TEMPORARY TEST
     return gold + std::max(1, gold * (Loyal("hare") ? 30 : 15) / 100);
 }
 
@@ -591,14 +565,13 @@ int HareLuck() {
 }
 
 bool HareInForest(int map_no) {
-    HareTestSetup(); // TEMPORARY TEST
     const Record *record = GetRecord(false);
     return map_no == 1 && record != nullptr && MenuUnlocked() && (record->quest & kHareAsked) != 0 &&
            (record->quest & kHareFound) == 0;
 }
 
 float HareWaitAway() {
-    return HareTest() == "found" ? 0.0f : HareTest() == "forest" ? 30.0f : 80.0f; // TEMPORARY TEST
+    return 80.0f;
 }
 
 void HareFound() {
@@ -620,10 +593,118 @@ void DungeonNoticeDraw() {
         s_notice.clear();
         return;
     }
-    const int fade = std::min(s_notice_frames, kNoticeFrames - s_notice_frames);
-    const int alpha = std::clamp(fade * 0x80 / 12, 0, 0x80);
-    ui::PaperWindow::Draw(ui::Rect(72, 316, 496, 70), alpha);
-    ui::Label(s_notice, ui::ColorWhite, ui::Alignment::Center, true, 0.86f).Draw(320, 338, alpha);
+    if (!s_notice_ready) {
+        // As InitSystemMes sets up the item-get window, with two lines.
+        s_notice_ready = true;
+        s_notice_mes.Preset(MES_PRESET_SYSTEM);
+        s_notice_mes.fukidashi = false;
+        s_notice_mes.stay_frame = true;
+        s_notice_mes.text_rate = 0;
+        s_notice_mes.text_rate_set = 0;
+        s_notice_mes.page_arrow = false;
+        s_notice_mes.fade_speed = 1.0f;
+        s_notice_mes.columns = 40;
+        s_notice_mes.rows = 2;
+        s_notice_mes.centre_rows = false;
+        s_notice_mes.style = MES_EDGE_BLACK;
+        s_notice_mes.tex_buff = s_notice_glyphs.data();
+        s_notice_mes.tex_block = 26;
+    }
+    if (s_notice_frames == 1) {
+        std::string lines;
+        for (const std::string &line : dc::dialog::BuildWrappedSlice(s_notice, 300.0f).wrapped_markup_lines) {
+            lines += (lines.empty() ? "" : "\n") + line;
+        }
+        s_notice_file.Set(0, lines);
+        s_notice_mes.SetBuff(s_notice_file.Data());
+        if (SystemMes != nullptr) {
+            s_notice_mes.SetBuff_system(SystemMes);
+        }
+        s_notice_mes.mes_made = -1;
+        s_notice_mes.MakeMesWin(0);
+    }
+    s_notice_mes.Step();
+    TexManager.ReloadTexture(Vif1Packet, s_notice_mes.tex_block);
+    setbilinear(0);
+    // Centred as SystemMesDraw centres the item-get line, raised by the second line.
+    s_notice_mes.text_x = 320 - s_notice_mes.text_columns * 14 / 2;
+    s_notice_mes.text_y = 345 - (s_notice_mes.text_rows - 1) * s_notice_mes.char_height;
+    s_notice_mes.auto_pos = MES_POS_BOTTOM;
+    s_notice_mes.DrawMesWin();
+}
+
+void BubbleShow(std::string_view text, std::span<const std::string> choices, int cursor) {
+    std::string page;
+    int         rows = 0;
+    auto        add = [&](std::string_view line) {
+        page += rows++ > 0 ? "\n" : "";
+        page += line;
+    };
+    for (const std::string &line : dc::dialog::BuildWrappedSlice(text, kBubbleWidth).wrapped_markup_lines) {
+        add(line);
+    }
+    const int first_choice = rows;
+    for (const std::string &choice : choices) {
+        add(choice);
+    }
+
+    if (page != s_bubble_shown) {
+        if (s_bubble_retail == nullptr) {
+            s_bubble_retail = EditMes1.buff;
+            EditMes1.fade = 0.0f; // grows in as a villager's bubble does
+            EditMes1.fade_in = true;
+        }
+        s_bubble_shown = page;
+        s_bubble_file.Set(0, page);
+        EditMes1.SetBuff(s_bubble_file.Data());
+        // Choices show whole, as retail's prompt does; a page of text types out.
+        EditMes1.text_rate = choices.empty() ? EditMes1.text_rate_set : 0.0f;
+        EditMes1.mes_made = -1;
+        EditMes1.MakeMesWin(0);
+    }
+    EditMes1.cursor_row = choices.empty() ? -1 : first_choice + cursor;
+    ClsMesSetChoiceRows(choices.empty() ? nullptr : &EditMes1, first_choice);
+
+    // Placed as retail places a choice prompt: no tail, at the bottom of the screen.
+    int position[4];
+    EditMes1.tail_on = false;
+    EditMes1.auto_pos = MES_POS_BOTTOM;
+    EditMes1.AutoSetSub(Chara, Chara, position);
+    EditMes1.AutoSet(position);
+}
+
+bool BubbleTyped() {
+    return s_bubble_retail != nullptr && EditMes1.State() == CLSMES_SHOWN;
+}
+
+void BubbleFinish() {
+    EditMes1.text_rate = 0.0f;
+}
+
+void BubbleDraw() {
+    if (s_bubble_retail == nullptr) {
+        return;
+    }
+    EditMes1.Step();
+    TexManager.ReloadTexture(Vif1Packet, EditMes1.tex_block);
+    EditMes1.DrawMesWin();
+}
+
+void BubbleHide() {
+    if (s_bubble_retail == nullptr) {
+        return;
+    }
+    // Left as EdCloseTalkMes leaves it, ready for the next villager.
+    EditMes1.SetBuff(s_bubble_retail);
+    s_bubble_retail = nullptr;
+    s_bubble_shown.clear();
+    EditMes1.cursor_row = -1;
+    ClsMesSetChoiceRows(nullptr, 0);
+    EditMes1.text_rate = EditMes1.text_rate_set;
+    EditMes1.mes_made = -1;
+    EditMes1.waiting = false;
+    EditMes1.fade = 0.0f;
+    EditMes1.fade_in = true;
 }
 
 bool OwlMarksChest(const float *pos) {
@@ -809,7 +890,7 @@ void JournalDraw() {
 }
 
 void AppendStrings(std::vector<std::pair<std::string, std::string>> &out) {
-    const std::array<std::pair<const char *, const char *>, 26> entries = {{
+    const std::array<std::pair<const char *, const char *>, 24> entries = {{
         {"companions.title", "JOURNAL: COMPANIONS"},
         {"companions.list", "COMPANIONS"},
         {"companions.locked", "Not found yet. Each companion waits somewhere in its own region."},
@@ -827,8 +908,6 @@ void AppendStrings(std::vector<std::pair<std::string, std::string>> &out) {
         {"companions.action.party", "Accompany party"},
         {"companions.controls", kJournalControls},
         {"companions.unlocked", "New system unlocked: Companions"},
-        {"companions.next", "{cross} Next"},
-        {"companions.name_controls", "{left} / {right} Choose   {cross} Confirm"},
         {"companions.speaker.renee", "Renee"},
         {"companions.speaker.fairy_king", "Fairy King"},
         {"companions.reunion.bark", "Woof! Woof!\nBarking rings out from the direction of your house."},
@@ -840,13 +919,12 @@ void AppendStrings(std::vector<std::pair<std::string, std::string>> &out) {
     for (const auto &[key, english] : entries) {
         out.emplace_back(key, english);
     }
-    const std::array<std::pair<const char *, const char *>, 23> town = {{
+    const std::array<std::pair<const char *, const char *>, 22> town = {{
         {"companions.town.pet", "Pet"},
         {"companions.town.feed", "Feed"},
         {"companions.town.send_home", "Send home"},
         {"companions.town.take_along", "Take along"},
         {"companions.town.leave", "Leave it be"},
-        {"companions.town.talk", "{cross} %1"},
         {"companions.town.dog.fed", "%1 gobbles it up and licks the bowl clean."},
         {"companions.town.dog.no_food", "Nothing %1 would eat. Bread, Cheese or Premium Chicken would do."},
         {"companions.town.dog.not_hungry", "%1 has eaten today and isn't hungry."},

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <memory>
 #include <numbers>
 #include <print>
@@ -355,6 +356,84 @@ int BackroomsLevelSeed() {
     return test != nullptr ? std::atoi(test) : 1009 + 7919 * UserStatus->cur_floor;
 }
 
+namespace {
+
+// The Backrooms' entities: monsters whose copies tools/make_entities.py remodelled (dun/monstor/btw_<file>.chr).
+// Their names are messages 3000 + name_no, which the mod's lang files add.
+struct Entity {
+    int              monster_no;
+    std::string_view file;
+    s16              name_no;
+    int              life_times;
+    float            size;
+};
+constexpr Entity kEntities[] = {
+    {44, "e50a", 170, 1, 1.0f},  // Faceling: the Mummy
+    {36, "e42a", 171, 12, 1.0f}, // Smiler: the Ghost (15 life of its own)
+    {4, "e07a", 172, 2, 1.0f},   // Hound: the Werewolf
+    {47, "e55a", 173, 5, 1.7f},  // the Stilt: Living Armor, alone on the last level
+};
+constexpr int kLastLevel = 17; // cur_floor of the level the Backrooms end on (and repeat)
+
+} // namespace
+
+const BT_ENEMY_FLOOR *BackroomsEnemyFloor() {
+    if (!InBackrooms()) {
+        return nullptr;
+    }
+    // Facelings from the start, Smilers from level 3, Hounds from 6, no Facelings past 11; the Stilt alone at the end
+    const int        level = UserStatus->cur_floor;
+    std::vector<int> kinds = level >= kLastLevel ? std::vector{3}
+                             : level < 2         ? std::vector{0}
+                             : level < 5         ? std::vector{0, 1}
+                             : level < 11        ? std::vector{0, 1, 2}
+                                                 : std::vector{1, 2};
+    static BT_ENEMY_FLOOR floor;
+    floor = {};
+    std::size_t i = 0;
+    for (const int kind : kinds) {
+        floor.monster[i++] = {1, kEntities[kind].monster_no, 0};
+    }
+    floor.monster[i] = {1, -1, 0};
+    return &floor;
+}
+
+int BackroomsMonsterCount(int count) {
+    if (!InBackrooms()) {
+        return count;
+    }
+    const int level = UserStatus->cur_floor;
+    return level >= kLastLevel ? 1 : std::min(count, 5 + level / 3);
+}
+
+std::string BackroomsMonsterFile(std::string path) {
+    if (InBackrooms()) {
+        for (const Entity &entity : kEntities) {
+            if (path == std::format("dun/monstor/{}.chr", entity.file)) {
+                return std::format("dun/monstor/btw_{}.chr", entity.file);
+            }
+        }
+    }
+    return path;
+}
+
+void BackroomsMonsterLoaded(MONSTOR_MODEL &model, CCharacter &body) {
+    if (!InBackrooms()) {
+        return;
+    }
+    for (const Entity &entity : kEntities) {
+        if (std::string_view(model.model_name[0]) != entity.file) {
+            continue;
+        }
+        model.name_no = entity.name_no;
+        model.max_hp *= entity.life_times;
+        model.collision_radius *= entity.size;
+        if (entity.size != 1.0f) {
+            body.SetScale(entity.size, entity.size, entity.size);
+        }
+    }
+}
+
 void BackroomsLighting() {
     if (!InBackrooms()) {
         return;
@@ -403,11 +482,13 @@ using Json = nlohmann::json;
 // The temple's other textures (doors, steps, odd bits left unremodelled) turn yellow.
 // The odd objects (tools/make_rooms.py) name the mini-map's picture, which the Backrooms never draws in 3D (and,
 // mini-map off, not at all): it draws their atlas, textures/backrooms/props.png, instead.
-enum class Role { kWall, kCarpet, kCeiling, kBase, kProps, kTint };
+// The entities (tools/make_entities.py, only loaded here) draw their monster's textures' names in white, under
+// their vertex colours, with the monster's own material and blending (its fade).
+enum class Role { kWall, kCarpet, kCeiling, kBase, kProps, kEntity, kTint };
 
 constexpr std::string_view kPictures[] = {"textures/backrooms/wallpaper.png", "textures/backrooms/carpet.png",
                                           "textures/backrooms/ceiling.png", "textures/backrooms/baseboard.png",
-                                          "textures/backrooms/props.png"};
+                                          "textures/backrooms/props.png", "textures/backrooms/white.png"};
 
 Role RoleOf(std::string_view name) {
     if (name == "d04b01") {
@@ -424,6 +505,11 @@ Role RoleOf(std::string_view name) {
     }
     if (name == "minimap1") {
         return Role::kProps;
+    }
+    // the entities' parts (tools/make_entities.py) name their monster's textures: vertex colours over white
+    if (name == "e50a01" || name == "e42a01" || name == "e07a01" || name == "e07a02" || name == "e55a01" ||
+        name == "e55a02") {
+        return Role::kEntity;
     }
     return Role::kTint;
 }
@@ -591,7 +677,7 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
             binding.wrap_v = wrap;
         }
     }
-    if (role != Role::kTint) {
+    if (role != Role::kTint && role != Role::kEntity) {
         // A remodelled surface draws with whichever temple material its piece had (some see-through, each its
         // own tint), which made walls ghostly and pieces differ: one opaque, neutral material for all of them;
         // the shading baked into the rooms' vertex colours does the rest.
@@ -610,7 +696,7 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
     }
     // Solid surfaces don't blend: whatever alpha reaches them (the temple pictures', the dungeon's distance fade),
     // a wall never shows what's behind it. The temple's leftovers keep the game's blending (cut-outs).
-    state.blend = role == Role::kTint;
+    state.blend = role == Role::kTint || role == Role::kEntity;
 }
 
 } // namespace dc::render

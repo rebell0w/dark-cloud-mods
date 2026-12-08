@@ -516,10 +516,10 @@ std::array<std::string, kMenuRows> MenuRows(const TownPet &pet) {
             Text("leave", "Leave it be")};
 }
 
-// Shows text, with any bond stage just reached on a second line.
+// Shows text, with any bond stage just reached on a line of its own.
 void ShowMessage(std::string text) {
     const std::string news = TakeBondNews();
-    s_message = news.empty() ? std::move(text) : text + "\n" + news;
+    s_message = news.empty() ? std::move(text) : text + "\n{highlight}" + news + "{/color}";
     s_message_frames = 0;
 }
 
@@ -627,7 +627,6 @@ void TownLoad() {
 }
 
 void TownStep() {
-    { static int n = 0; if (MapNo == kBrownboo && Chara != nullptr && n++ % 30 == 0) { sceVu0FVECTOR p; Chara->GetPosition(p); std::println("companions: TEST toan at {:.1f} {:.1f} {:.1f} mode {}", p[0], p[1], p[2], GameMode); } } // TEMPORARY TEST
     Refresh(s_home, Resident());
     Refresh(s_party, ActiveIndex());
 
@@ -665,6 +664,10 @@ void TownInput(bool can_act) {
 
     if (!s_message.empty()) {
         if (++s_message_frames > 20 && GamePad.Down(PAD_CROSS | PAD_CIRCLE)) {
+            if (!BubbleTyped()) {
+                BubbleFinish();
+                return;
+            }
             ComMenuSePlay(MENU_SOUND_CONFIRM);
             s_message.clear();
             s_release = 10;
@@ -732,7 +735,7 @@ void TownInput(bool can_act) {
         const std::string news = TakeBondNews();
         if (!news.empty()) {
             ComMenuSePlay(MENU_SOUND_CONFIRM);
-            s_message = news;
+            s_message = "{highlight}" + news + "{/color}";
             s_message_frames = 0;
             return;
         }
@@ -761,37 +764,20 @@ bool TownBusy() {
 }
 
 void TownOverlayDraw() {
-    ReunionDraw();
-
-    if (!s_message.empty()) {
-        const int alpha = std::min(0x80, s_message_frames * 0x80 / 10 + 0x10);
-        // Labels draw one line, so the second line (bond news) is drawn below the first.
-        const std::size_t split = s_message.find('\n');
-        const bool        two_lines = split != std::string::npos;
-        ui::PaperWindow::Draw(ui::Rect(72, two_lines ? 316 : 330, 496, two_lines ? 92 : 70), alpha);
-        ui::Label(s_message.substr(0, split), ui::ColorWhite, ui::Alignment::Center, true, 0.86f)
-            .Draw(320, two_lines ? 334 : 352, alpha);
-        if (two_lines) {
-            ui::Label(s_message.substr(split + 1), ui::ColorYellow, ui::Alignment::Center, true, 0.86f).Draw(320, 362, alpha);
-        }
-        return;
-    }
-
-    if (s_menu >= 0 && s_talk != nullptr) {
+    bool shown = ReunionDraw();
+    if (!shown && !s_message.empty()) {
+        BubbleShow(s_message);
+        shown = true;
+    } else if (!shown && s_menu >= 0 && s_talk != nullptr) {
+        // As a villager's choice prompt: the companion's name, then the choices with the hand.
         const auto rows = MenuRows(*s_talk);
-        ui::PaperWindow::Draw(ui::Rect(220, 262, 200, 156), 0x80);
-        ui::Label(Name(s_talk->index), ui::ColorYellow, ui::Alignment::Center, true, 0.92f).Draw(320, 274, 0x80);
-        for (int i = 0; i < kMenuRows; i++) {
-            ui::Label(rows[i], i == s_menu ? ui::ColorYellow : ui::ColorWhite, ui::Alignment::Left, true, 0.86f)
-                .Draw(262, 304 + i * 26, 0x80);
-        }
-        ui::Label(">", ui::ColorYellow, ui::Alignment::Left, true, 0.86f).Draw(242, 304 + s_menu * 26, 0x80);
-        return;
+        BubbleShow(Name(s_talk->index), rows, s_menu);
+        shown = true;
     }
-
-    if (s_hint != nullptr) {
-        ui::Label(LocalizeFormat(Text("talk", "{cross} %1"), {Name(s_hint->index)}), ui::ColorWhite, ui::Alignment::Center, true, 0.86f)
-            .Draw(320, 400, 0x80);
+    if (shown) {
+        BubbleDraw();
+    } else {
+        BubbleHide();
     }
 }
 
