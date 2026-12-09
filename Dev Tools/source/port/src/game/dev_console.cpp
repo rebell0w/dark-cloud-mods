@@ -1065,6 +1065,9 @@ void ShowHud(bool shown) {
 
 // Once a frame, at the mode's draw: noclip puts the player, and the camera on moves from the keys and mouse.
 CCamera *ShownCamera(CCamera *game, bool play) {
+    if (V.hud_hidden) {
+        draw_clock = 0; // the town's EdSetFlag sets it again from the config every frame, after DevConsoleStep
+    }
     CCameraFollow &camera = ConsoleCamera();
     const int      place = MapKey();
     if (place != V.place || (C.frames - V.stepped > 2 && !V.pinned)) { // another map or room (loading draws nothing)
