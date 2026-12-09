@@ -160,13 +160,20 @@ decided by the ground's texture name. A mod changes it with one file, `data\gras
 
 With the **Fishing Overhaul** code mod on, hooked fish fight (a tension bar, runs to steer against, a line that can
 snap), which fish swim at a spot depends on the time of day (and the weather and season with the **Weather** and
-**Seasons** mods on), each spot has a rare legend, and Triangle at a fishing spot opens the Fish Guide (pages: Fish,
-Tackle, Prizes). Rods bought with fishing points take harder fights, lures change which fish come, and goals (kinds
-caught, legends, catches, one fish, the whole guide) give items, lures, rods or points. All of it is data. A mod
-changes it with one file, `data\fishing.json`; everything left out stays as it is.
+**Seasons** mods on), each spot has rare legends, and Triangle at a fishing spot opens the Fish Guide (pages: Fish,
+Tackle, Prizes, Aquarium, Contests, Requests). Rods bought with fishing points take harder fights; like Dark Cloud's
+weapons they build up from catches (+1 to +5) and grow into the next rod of their family. In the fight, L1/R1 set the
+drag, the fish's strength shows, and striking quickly when it takes the hook sets it well. Lures change which fish
+come, goals (kinds caught, legends, catches, one fish, the whole guide) give items, lures, rods or points, and
+villagers ask for fish on the Requests page. Now and then
+a fish comes in a rare colouring, or the bait catches something that is no fish at all. A fish just caught can be kept
+in the aquarium, fed bait to train it, bred, and raced against the villagers' fish (Dark Cloud 2's race, brought over
+whole); fishing contests run at set spots and hours. All of it is data. A mod changes it with one file,
+`data\fishing.json`; everything left out stays as it is.
 
 **The easy way: the Fishing Editor** (Creation Kit → **Fishing...**, or `pyw ModManager\fishkit.py`). It shows the
-fishing data in pages (Fish; Spots, with each fish's chance at each hour; Tackle; Prizes and Ranks), checks it, and
+fishing data in pages (Fish; Spots, with each fish's chance at each hour; Tackle, with rod experience; Prizes and
+Ranks; Aquarium and Races; Colourings, Odd Catches and Contests; Requests), checks it, and
 saves the whole file into the mod you pick (**New Mod...** makes one that loads after Fishing Overhaul). Its starting
 point is `Fishing Overhaul\defaults\fishing.json`, the mod's built-in data. With the game started from the Mod
 Manager, a save reaches the running game: the guide, tackle and prizes at once, the fish in the water at your next
@@ -179,14 +186,14 @@ By hand:
   "fights": true,
   "fish": {
     "1":  { "size": [10, 20], "points": [20, 50], "fight": 0.3 },
-    "23": { "name": "Ghost Carp", "looks_like": 6, "size": [20, 30], "points": [300, 500],
+    "55": { "name": "Ghost Carp", "looks_like": 6, "size": [20, 30], "points": [300, 500],
             "bait": { "Mimi": 1.0, "Evy": 0.5 }, "fight": 0.9, "legend": true }
   },
   "spots": {
     "0": { "name": "Norune", "count": 4, "rain_bonus": 1, "fish": [
       { "fish": 1, "weight": 25 },
       { "fish": 6, "weight": 25, "time": { "night": 0.5, "morning": 2 } },
-      { "fish": 23, "weight": 3, "time": { "day": 0, "evening": 0, "morning": 0 },
+      { "fish": 55, "weight": 3, "time": { "day": 0, "evening": 0, "morning": 0 },
         "weather": { "rain": 3 }, "season": { "winter": 0 } }
     ] }
   }
@@ -195,22 +202,34 @@ By hand:
 
 - **Fish** are numbered. 0-17 are the game's own (0 Bobo, 1 Gobbler, 2 Nonky, 3 Kaji, 4 Baku Baku, 5 Mardan Garayan,
   6 Gummy, 7 Niler, 9 Umadakara, 10 Tarton, 11 Piccoly, 12 Bon, 13 Hamahama, 14 Negie, 15 Den, 16 Heela, 17 Baron
-  Garayan); 18-22 are the mod's legends (Norune Lord, Mossback, Twilight Nonky, Old Salt, Sand Sovereign). A new
-  number up to 45 is a new fish; it needs `looks_like`, the game fish whose model (and name in the catch message)
-  it uses. Fields: `name`, `size` [usual, largest] (the catch shows size × 10 as cm), `points` [smallest, largest
+  Garayan); 18-22 are the mod's first legends (Norune Lord, Mossback, Twilight Nonky, Old Salt, Sand Sovereign);
+  23-46 are the mod's own kinds (five or so for each town's water) and 47-54 its great legends (Old Man Nonky,
+  Ancient Umadakara, Lunar Garayan, Queen's Leviathan, Pharaoh Garayan, Celestial, Eternal and Abyssal Garayan). A new
+  number up to 63 is a new fish; it needs `looks_like`, the game fish whose model (and name in the game's own catch
+  message) it uses. Fields: `name`, `size` [usual, largest] (the catch shows size × 10 as cm), `points` [smallest, largest
   fish], `bait` (how much it likes each bait, 0-1; a bait left out is 0: Evy, Mimi, Prickly, Throbbing Cherry, Gooey
   Peach, Bomb Nuts, Poisonous Apple, Mellow Banana, Carrot, Potato Cake, Minon, Battan, Petite Fish), `fight` (0 a
-  minnow, 1.25 a legend; bigger fish of a kind fight harder) and `legend` (the guide marks it and tells its rumour
-  before it is caught).
+  minnow, 1.25 a legend; bigger fish of a kind fight harder), `legend` (the guide marks it and tells its rumour
+  before it is caught), `tint` [r, g, b] (light added to its borrowed model when held up, 0-255, so a kind of its own
+  looks its own), `magic` (0-1: a rod with less magic cannot hold it, and it slips the hook) and `heft` (its weight
+  in kg at 100cm; the guide and the catch show weight from the length, cubed).
 - **Spots** are numbered as the towns' scripts load them: 0 Norune, 1 and 2 Matataki, 3 Queens, 4 Muska Lacka. A
   spot you list replaces that spot's `fish` list. `count` is how many fish swim (1-6), `rain_bonus` adds that many in
   the rain. Each entry's `weight` is its share; `time` (day, evening, night, morning), `weather` (clear, rain, storm,
   snow, sand) and `season` (spring, summer, autumn, winter) multiply it (left out: 1; 0: never then). Without the
   Weather or Seasons mod, weather and season don't count.
 - The guide writes its hints (where, bait, when) from this data, so a new fish documents itself.
-- **Rods** (`"rods": [{"name", "price", "line", "reel"}]`, up to 8): bought on the guide's Tackle page with fishing
-  points; the first is everyone's and free. `line` is how much strain the line takes and `reel` how fast it reels in
-  (1 = the first rod's; 0.5-3). **Lures** (`"lures": [{"name", "legend", "size", "points", "fish": {"5": 4}}]`, up
+- **Rods** (`"rods": [{"name", "price", "line", "reel", "sensitivity", "control", "magic", "evolves": [{"rod",
+  "level", "fish"}]}]`, up to 12): bought on the guide's Tackle page with fishing points (`price` -1: never sold);
+  the first is everyone's and free. `line` is how much strain the line takes and `reel` how fast it reels in (1 = the
+  first rod's; 0.5-3). `sensitivity` (0-1) widens the moment to strike (12 frames + 30 × sensitivity after the fish
+  takes the hook) and from 0.3 shows "STRIKE!", from 0.45 also "Nibbling... wait"; `control` (0-1) takes up to 40% off
+  a run's pull; `magic` (0-1) holds fish with that much magic. Each fish landed gives the rod in use 1 + fight × 10
+  experience; `"rod_levels"` (five numbers, default 10, 30, 60, 100, 160) is the experience for +1 to +5, and each
+  level adds 4% line and reel and 0.04 sensitivity and control. `evolves`: at `level`, once `fish` is caught (-1: no
+  fish needed), the rod can grow into rod `rod` (Square on the Tackle page); it stays yours too, so a family can
+  branch. The default rods: Old, Oak, Steel, Master's (sold) and Bamboo, River, Ocean, Moonlight, Lunar, Hunter's,
+  Spirit, Ancient Royal (grown). **Lures** (`"lures": [{"name", "legend", "size", "points", "fish": {"5": 4}}]`, up
   to 16): only won as prizes; one on at a time. `legend` multiplies every legend's odds, `size` (0-1) draws bigger
   fish, `points` multiplies fishing points, `fish` multiplies those fish's odds.
 - **Prizes** (`"prizes": [{"goal", "count", "fish", "item", "lure", "rod", "points"}]`, up to 32): `goal` is `kinds`
@@ -219,12 +238,47 @@ By hand:
   `lure` and `rod` are places in those lists (from 0), `points` adds fishing points. **Ranks**
   (`"ranks": [{"name", "kinds"}]`, fewest first) are the title the guide shows for kinds caught. A list you give
   replaces the whole default list.
+- **Colourings** (`"mutations": [{"name", "chance", "tint": [r, g, b], "points"}]`, up to 7): each fish landed has
+  `chance` (0.01 = 1%) to come in that colouring: it is held up tinted (light added, 0-255), gives `points` times the
+  fishing points, and the guide lists the colourings caught of each fish. A kept one races a tenth better.
+- **Odd catches** (`"odd_catches": [{"name", "chance", "spot", "item", "points", "rumour"}]`, up to 32): each bite
+  has `chance` to be this instead of a fish, at `spot` (-1 anywhere). It fights weakly, gives a game `item` (if the
+  bag has room) and/or `points`, and `"rumour": true` tells where and when a legend not caught yet takes the bait.
+- **The aquarium.** After the catch message: keep the fish (it costs the points it just gave) or let it go. Kept fish
+  have Dark Cloud 2's five racing figures (boost, endurance, tenacity, stamina, battle; 0-100) from their kind's
+  fight and their size. **Foods** (`"foods": {"Mimi": {"boost": 2, "growth": 1}}`, by bait) say what each bait fed to
+  a fish raises (the five figures, -20 to 20), how much it grows it (past 10, it gets bigger), and `swap_sex` (Dark
+  Cloud 2's carrot). A fish eats about 30 times. Two of a kind and of each sex breed: the young get Dark Cloud 2's
+  mix (the better figure and a seventh of the other) and may get a colouring. Letting a kept fish go gives its points.
+  `"tank"` is how many it holds (1-10).
+- **Races** (`"races": [{"name", "level", "points", "item", "rivals": ["Macho", ...]}]`, up to 4): Dark Cloud 2's
+  race simulation, six fish, with its six tactics. Rivals' fish have figures around `level`. The winner gets `points`
+  (second a quarter, third a tenth) and the first win `item`; each class opens when the one before is won. Racing
+  tires a fish (less stamina); each fish caught and each feeding rests it.
+- **Contests** (`"contests": [{"name", "spot", "time": {"morning": 1}, "goal", "catches", "rivals": [{"name",
+  "skill"}], "item", "points", "needs"}]`, up to 8): entered on the Contests page at `spot` (-1 any) in those hours.
+  The next `catches` fish landed there score by `goal` (`biggest`, `length` in all, `points`, or `rare` fish); the
+  rivals' scores (skill 0-1) show while it runs. Winning gives `points`, and `item` the first time; `needs` is how
+  many other contests must be won first.
+- **Requests** (`"quests": [{"giver", "text", "fish", "min_cm", "colour", "time", "spot", "item", "points",
+  "after"}]`, up to 32): a villager's request on the guide's Requests page: land `fish` (-1 any) at least `min_cm` long,
+  in colouring `colour`, at hour `time` (0 day, 1 evening, 2 night, 3 morning) and at `spot` (each -1: any). The
+  first fish that meets it completes it and gives `item` (it waits while the bag is full) and `points`. `after` keeps it
+  hidden until that request (its place in the list) is done.
+- **The fight.** Hold Cross to reel, steer against runs with the stick, and set the drag with L1 (looser: the line
+  runs out and strains less) and R1 (tighter: reels faster and tires the fish, but strains the line). The fish's
+  strength bar falls as it runs against the line. A strike soon after the fish takes the hook starts it closer and a
+  little tired ("Good strike!"); a late one starts it farther out.
 - `"fights": false` brings back the game's own automatic landing.
-- To check: `KZ_FISHING_LOG=1` logs each fish picked for a spot and why, how each fight starts and ends, and each
-  prize given; `KZ_FISHING_CHECK=1` plays every fish's fight 200 times with a careful and a greedy test angler and
-  prints how often each lands, snaps or escapes (legends with every rod); `KZ_FISHING_AUTOPILOT=careful` fights in
-  the game as that careful angler; `KZ_FISHING_EXPORT=FILE` writes the whole data the game uses. The guide's record
-  and the tackle are kept in the save slot; turning the mod off leaves the save as it was.
+- To check: `KZ_FISHING_LOG=1` logs each fish picked for a spot and why, how each fight starts and ends, each
+  colouring and odd catch, each fish kept, race and contest, and each prize given; `KZ_FISHING_CHECK=1` plays every
+  fish's fight 200 times with a careful and a greedy test angler and prints how often each lands, snaps or escapes
+  (legends with every rod and every drag); `KZ_FISHING_AUTOPILOT=careful` fights in the game as that careful angler;
+  `KZ_FISHING_STRIKE=<frames>` counts every strike as that many frames after the hook;
+  `KZ_FISHING_ODD=<n>` / `KZ_FISHING_COLOUR=<n>` make every bite that odd catch / colouring (numbers from 0);
+  `KZ_FISHING_KEEP=1` keeps every fish (0 lets each go) without asking; `KZ_FISHING_EXPORT=FILE` writes the whole
+  data the game uses. The guide's record, the tackle, the aquarium, the contests, rod experience and requests are kept
+  in the save slot's spare bytes; turning the mod off leaves the save as it was.
 
 ### 3D models – furniture, characters, anything
 
