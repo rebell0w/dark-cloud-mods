@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, '.cache', 'catalog.json')
-VERSION = 7
+VERSION = 8
 
 PARTY = {'c01d': 'Toan', 'c04b': 'Xiao', 'c06b': 'Goro', 'c05a': 'Ruby', 'c10b': 'Ungaga', 'c18a': 'Osmond'}
 CHARA_CODE = {'TOAN': 'c01', 'XIAO': 'c04', 'GORO': 'c06', 'RUBY': 'c05', 'UNGAGA': 'c10', 'OSMOND': 'c18'}
@@ -162,6 +162,12 @@ def models_of(path):
     return out
 
 
+def villager_no(scene):
+    """'14' for the Mayor's e02p14a / p14a: villagers share one skeleton and part names, so only this tells them apart."""
+    m = re.search(r'p(\d\d)[a-z]$', scene)
+    return m.group(1) if m else None
+
+
 def build(data):
     monsters, weapons = monster_names(), weapon_names(data)
     groups = {}  # signature -> entry
@@ -194,7 +200,7 @@ def build(data):
         home = None
         if e['skin']:
             for m in merged:
-                if m['skin'] == e['skin']:
+                if m['skin'] == e['skin'] and villager_no(m['scene']) == villager_no(e['scene']):
                     a, b = set(m['meshes']), set(e['meshes'])
                     if len(a & b) >= 0.6 * max(len(a), len(b)):
                         home = m
