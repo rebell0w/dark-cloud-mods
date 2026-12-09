@@ -1,0 +1,16 @@
+--- a/port/src/game/texture.cpp
++++ b/port/src/game/texture.cpp
+@@ -575,7 +575,12 @@
+                                          resolution_error, entry_index, bpp);
+             canvas_backing = !baked && resolution_error == "canvas texture keeps its runtime backing";
+             if (!baked && !canvas_backing) {
+-                StopBakedTexture(name, resolution_error);
++                if (!resolution_error.starts_with("missing texture document")) {
++                    StopBakedTexture(name, resolution_error);
++                }
++                // Game Fixes mod: an image the bake has no file for (Toan in the scene after you fall in a dungeon
++                // asks for one) is drawn from the game's own bytes instead of stopping the game.
++                unsourced = true;
+             }
+         } else {
+             // Pixels outside any data source (a synthetic or runtime image) have no baked document

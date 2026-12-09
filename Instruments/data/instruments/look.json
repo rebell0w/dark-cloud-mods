@@ -1,0 +1,206 @@
+{
+  "_how": "Where each instrument sits and where Toan's hands go. Space: his own, x to his left, y up, z ahead, in game units (he is about 16 tall; his shoulders are at y 12.8, x +-1.1). pieces: mesh, at, turn (degrees about x, y, z), scale, follow (moves with that hand's play). hands: left / right, at = where the wrist goes, elbow = which way the elbow points, play = how far the wrist moves on each note. Saved while the game runs, it is read again.",
+  "keys": {
+    "pieces": [
+      {
+        "mesh": "instruments/keys.dcim",
+        "at": [0, 9.1, 2.6],
+        "scale": 1.0
+      }
+    ],
+    "hands": {
+      "right": {
+        "at": [-0.5, 9.0, 1.5],
+        "play": [0.35, -0.15, 0]
+      },
+      "left": {
+        "at": [2.7, 8.9, 2.5]
+      }
+    },
+    "notes_from": [-0.6, 12.8, 2.6],
+    "play_frames": 8
+  },
+  "lute": {
+    "pieces": [
+      {
+        "mesh": "instruments/lute.dcim",
+        "at": [-2.1, 8.0, 2.3],
+        "turn": [0, 0, -55],
+        "scale": 0.9
+      }
+    ],
+    "hands": {
+      "right": {
+        "at": [-0.5, 9.4, 2.9],
+        "play": [0, -0.7, 0.2]
+      },
+      "left": {
+        "at": [1.4, 10.0, 2.2]
+      }
+    }
+  },
+  "fiddle": {
+    "pieces": [
+      {
+        "mesh": "instruments/fiddle.dcim",
+        "at": [0.8, 12.9, 0.3],
+        "turn": [-100, 207, 0],
+        "scale": 0.8
+      },
+      {
+        "mesh": "instruments/bow.dcim",
+        "at": [-0.15, 13.05, 2.3],
+        "turn": [-90, -62, 0],
+        "scale": 0.8,
+        "follow": "right"
+      }
+    ],
+    "hands": {
+      "left": {
+        "at": [2.4, 11.9, 3.4]
+      },
+      "right": {
+        "at": [-0.4, 12.7, 2.4],
+        "play": [1.3, 0, -0.66]
+      }
+    },
+    "play_frames": 18
+  },
+  "harp": {
+    "pieces": [
+      {
+        "mesh": "instruments/harp.dcim",
+        "at": [1.6, 8.0, 2.8],
+        "turn": [-15, 180, 0],
+        "scale": 0.9
+      }
+    ],
+    "hands": {
+      "left": {
+        "at": [0.6, 10.2, 2.3],
+        "play": [-0.2, 0, 0.2]
+      },
+      "right": {
+        "at": [-0.9, 10.8, 2.0],
+        "play": [0.3, 0, 0.2]
+      }
+    }
+  },
+  "flute": {
+    "pieces": [
+      {
+        "mesh": "instruments/flute.dcim",
+        "at": [0, 11.1, 3.4],
+        "turn": [-41, 0, 0],
+        "scale": 1
+      }
+    ],
+    "hands": {
+      "left": {
+        "at": [0.6, 12.3, 1.9]
+      },
+      "right": {
+        "at": [-0.6, 11.4, 2.6],
+        "play": [0, 0.15, 0]
+      }
+    },
+    "notes_from": [0, 10.6, 4.0]
+  },
+  "ocarina": {
+    "pieces": [
+      {
+        "mesh": "instruments/ocarina.dcim",
+        "at": [0, 13.0, 2.6],
+        "turn": [0, 90, 0],
+        "scale": 1.3
+      }
+    ],
+    "hands": {
+      "left": {
+        "at": [0.75, 11.8, 2.3]
+      },
+      "right": {
+        "at": [-0.75, 11.8, 2.3],
+        "play": [0, 0.1, 0]
+      }
+    },
+    "notes_from": [0, 13.6, 3.6]
+  },
+  "bells": {
+    "pieces": [
+      {
+        "mesh": "instruments/bells.dcim",
+        "at": [-2.1, 11.9, 2.6],
+        "scale": 1,
+        "follow": "right"
+      }
+    ],
+    "hands": {
+      "right": {
+        "at": [-2.0, 11.1, 2.2],
+        "play": [0, 0.8, 0.4]
+      }
+    },
+    "play_frames": 12
+  },
+  "drum": {
+    "pieces": [
+      {
+        "mesh": "instruments/drum.dcim",
+        "at": [1.6, 9.3, 2.6],
+        "turn": [0, -25, 0],
+        "scale": 1
+      }
+    ],
+    "hands": {
+      "left": {
+        "at": [1.6, 9.6, 2.4]
+      },
+      "right": {
+        "at": [0.6, 11.0, 3.6],
+        "play": [0.3, 0.2, -0.6]
+      }
+    },
+    "play_frames": 8
+  },
+  "horn": {
+    "pieces": [
+      {
+        "mesh": "instruments/horn.dcim",
+        "at": [0.3, 13.7, 0.9],
+        "turn": [70, 0, 0],
+        "scale": 1.3
+      }
+    ],
+    "hands": {
+      "left": {
+        "at": [1.3, 13.0, 2.0]
+      },
+      "right": {
+        "at": [-0.4, 12.9, 1.6],
+        "play": [0, 0.1, 0]
+      }
+    },
+    "notes_from": [0.3, 15.5, 2.5]
+  },
+  "accordion": {
+    "pieces": [
+      {
+        "mesh": "instruments/accordion.dcim",
+        "at": [0, 9.8, 2.4],
+        "scale": 1.1
+      }
+    ],
+    "hands": {
+      "left": {
+        "at": [1.5, 9.8, 2.2],
+        "play": [-0.25, 0, 0]
+      },
+      "right": {
+        "at": [-1.5, 9.8, 2.2],
+        "play": [0.25, 0, 0]
+      }
+    },
+    "play_frames": 16
+  }
+}

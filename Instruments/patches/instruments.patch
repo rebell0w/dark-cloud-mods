@@ -1,0 +1,173 @@
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -33,4 +33,5 @@
+ #include "gamepad.hpp"
+ #include "hot_reload.hpp"
++#include "instrument.hpp"
+ #include "camerafollow.hpp"
+ #include "character.hpp"
+@@ -1021,4 +1022,6 @@
+                 result = 1;
+             }
++            // Instruments mod: may be taken out walking in a town or on a dungeon floor
++            InstrumentFrame(TownWalking(), mode == GAME_MODE_DUNGEON && BtGameModeFlag == BT_GAME_MODE_PLAY && BtEventMode == 0);
+ 
+             PlaceAfterTownReload();
+--- a/port/src/game/gamepad.cpp
++++ b/port/src/game/gamepad.cpp
+@@ -12,4 +12,5 @@
+ #include "platform/input.hpp"
+ #include "ui/menu_pointer.hpp"
++#include "instrument.hpp" // Instruments mod
+ 
+ namespace dc::game {
+@@ -252,4 +253,8 @@
+     }
+ 
++    if (port == 0) {
++        InstrumentPad(status); // Instruments mod: the pad plays the instrument while it is out
++    }
++
+     return 0;
+ }
+--- a/port/src/game/sound.cpp
++++ b/port/src/game/sound.cpp
+@@ -821,3 +821,38 @@
+ }
+ 
++// Instruments mod: the bank and songs the music plays, so the player's instrument plays with them: the BGM's, else
++// (on a dungeon floor, whose music is its ambient loop) the ambient port's.
++int MusicSlot() {
++    const bool ambient = !Player().IsPlaying(MIDI_PORT_BGM) && Player().IsPlaying(MIDI_PORT_AMBIENT);
++    return g_slot_banks[0] == nullptr || (ambient && g_slot_banks[2] != nullptr) ? 2 : 0;
++}
++
++int SoundMusicPort() {
++    return MusicSlot() == 2 ? MIDI_PORT_AMBIENT : MIDI_PORT_BGM;
++}
++
++std::shared_ptr<const audio::Bank> SoundMusicBank() {
++    return g_slot_banks[MusicSlot()];
++}
++
++std::uint64_t SoundMusicBankHash() { // FNV-1a 64 over the HD then the BD, as ApplySoundMods
++    std::uint64_t hash = 0xcbf29ce484222325ULL;
++    for (const auto *bytes : {&g_slot_bytes[MusicSlot()].first, &g_slot_bytes[MusicSlot()].second}) {
++        for (const std::uint8_t b : *bytes) {
++            hash = (hash ^ b) * 0x100000001b3ULL;
++        }
++    }
++    return hash;
++}
++
++std::vector<std::shared_ptr<const audio::SqFile>> SoundMusicSongs() {
++    std::vector<std::shared_ptr<const audio::SqFile>> songs;
++    for (const auto &song : g_slot_sequences[MusicSlot()]) {
++        if (song != nullptr) {
++            songs.push_back(song);
++        }
++    }
++    return songs;
++}
++
+ } // namespace dc::game
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -60,2 +60,3 @@
+ #include "gameutil.hpp"
++#include "instrument.hpp"
+ #include "gfx/gfx.hpp"
+@@ -2596,2 +2597,3 @@
+                 const auto draw_start = draw_trace.Start();
++                InstrumentLookDraw(Chara); // Instruments mod: what he plays, in his hands (Companions adds a line after)
+                 EdDrawCharacter(Chara, detail, 0xA, EdVillager, marks, shadow_on, event);
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -49,4 +49,5 @@
+ #include "gamepad.hpp"
+ #include "gameutil.hpp"
++#include "instrument.hpp"
+ #include "gfx/gfx.hpp"
+ #include "healeffect.hpp"
+@@ -2117,4 +2118,5 @@
+         NowWeapon->Draw();
+     }
++    InstrumentLookDraw(&CharaMain); // Instruments mod: what he plays, in his hands
+ 
+     MGSetAmbient(saved_ambient);
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -36,2 +36,3 @@
+ #include "mod_animation.hpp"
++#include "instrument.hpp"
+ #include "skin_replacement.hpp"
+@@ -560,2 +561,3 @@
+         }
++        InstrumentPoseMotion(frame); // Instruments mod: his arms hold the instrument
+         ModAnimationApply(frame, motion, state); // a mod's animation in place of the game's (mod_animation.hpp)
+@@ -585,2 +587,3 @@
+     }
++    InstrumentPoseMotion(frame); // Instruments mod
+     ModAnimationApply(frame, motion, state);
+--- a/tools/kazarov/include/platform/input.hpp
++++ b/tools/kazarov/include/platform/input.hpp
+@@ -387,2 +387,5 @@
+ // does not also act on the action it was given to.
+ bool InputBindSourceHeld(std::string_view name);
++
++// Instruments mod: pad 0's first touchpad finger, x and y from 0 to 1 (y downward); false while untouched.
++bool InputTouchFinger(float &x, float &y);
+--- a/tools/kazarov/src/cpp/platform/input.cpp
++++ b/tools/kazarov/src/cpp/platform/input.cpp
+@@ -1880,2 +1880,9 @@
+     return move;
+ }
++
++bool InputTouchFinger(float &x, float &y) {
++    SDL_Gamepad *gamepad = g_slots[0].gamepad;
++    bool         down = false;
++    return gamepad != nullptr && SDL_GetNumGamepadTouchpads(gamepad) > 0 &&
++           SDL_GetGamepadTouchpadFinger(gamepad, 0, 0, &down, &x, &y, nullptr) && down;
++}
+--- a/tools/kazarov/include/audio/sequencer.hpp
++++ b/tools/kazarov/include/audio/sequencer.hpp
+@@ -56,4 +56,7 @@
+     std::uint64_t Tick() const { return tick_; }
+ 
++    // Instruments mod: the song's ticks per beat.
++    int Division() const { return division_; }
++
+     void SetTraceName(int port) { trace_port_ = port; }
+ 
+--- a/tools/kazarov/include/audio/mixer.hpp
++++ b/tools/kazarov/include/audio/mixer.hpp
+@@ -64,4 +64,8 @@
+ 
+     bool IsPlaying(int port) const;
++
++    // Instruments mod: where the sequence on port is, ticks played (loops included), ticks per beat and microseconds
++    // per beat; false when it plays none.
++    bool SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const;
+ 
+     // 0 to 256, 256 at full scale.
+--- a/tools/kazarov/src/cpp/audio/mixer.cpp
++++ b/tools/kazarov/src/cpp/audio/mixer.cpp
+@@ -749,3 +749,18 @@
+ }
+ 
++bool Mixer::SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const {
++    if (!ValidPort(port)) {
++        return false;
++    }
++    std::lock_guard lock(mutex_);
++    const Sequencer &sequencer = ports_[port].sequencer;
++    if (ports_[port].stream != nullptr || !sequencer.Playing()) {
++        return false;
++    }
++    ticks = sequencer.Tick();
++    division = sequencer.Division();
++    tempo = sequencer.Tempo();
++    return division > 0 && tempo > 0;
++}
++
+ } // namespace audio

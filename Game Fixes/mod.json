@@ -1,0 +1,6 @@
+{
+  "name": "Game Fixes",
+  "version": "0.1",
+  "author": "Claude",
+  "description": "Code mod. Fixes for crashes in the port itself. 0.1: falling in a dungeon no longer crashes to the desktop. The scene that follows (Toan found and carried back) asked for a texture file the game data has no copy of and the game stopped; now that picture is drawn from the game's own image data instead. Needs a rebuild (Build & Play)."
+}

@@ -1,0 +1,8 @@
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -1046,4 +1046,4 @@
+             }
+             // Instruments mod: may be taken out walking in a town or on a dungeon floor
+-            InstrumentFrame(TownWalking(), mode == GAME_MODE_DUNGEON && BtGameModeFlag == BT_GAME_MODE_PLAY && BtEventMode == 0);
++            InstrumentFrame(!DevConsoleHoldsPad() && TownWalking(), !DevConsoleHoldsPad() && mode == GAME_MODE_DUNGEON && BtGameModeFlag == BT_GAME_MODE_PLAY && BtEventMode == 0);
+ 

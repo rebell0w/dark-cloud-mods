@@ -1,0 +1,2753 @@
+{
+ "_how": "Fix a wrong one by changing its \"name\" (shown in the game) and \"holds\" (what Toan holds). Listen to it in \"Dark Cloud Music Kit\\instrument clips\\<bank>_<program>.wav\", or in the game: the instrument panel shows the bank and program. \"guess\" is the automatic tag, kept for reference. Saved changes are picked up the next time the music changes (or at once with the Mod Manager live reload).",
+ "_holds": [
+  "lute",
+  "harp",
+  "keys",
+  "flute",
+  "ocarina",
+  "fiddle",
+  "bells",
+  "drum",
+  "horn",
+  "accordion",
+  "voice",
+  "none"
+ ],
+ "banks": {
+  "o04c_a": {
+   "hashes": [
+    "1125b8f9ed36088c"
+   ],
+   "music": [
+    "bgm0"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 30%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 28%, else Piano"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 26%, else Piano"
+    },
+    "3": {
+     "name": "Theremin",
+     "holds": "ocarina",
+     "auto": [
+      "Theremin",
+      "ocarina"
+     ],
+     "guess": "Theremin 54%, else Synthesizer"
+    },
+    "4": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 68%, else Bowed string instrument"
+    },
+    "6": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 28%, else Piano"
+    }
+   }
+  },
+  "e01a_a": {
+   "hashes": [
+    "d954a78cc2d43d1d"
+   ],
+   "music": [
+    "bgm1"
+   ],
+   "programs": {
+    "0": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 1%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Theremin",
+     "holds": "ocarina",
+     "auto": [
+      "Theremin",
+      "ocarina"
+     ],
+     "guess": "Theremin 15%, else Synthesizer"
+    }
+   }
+  },
+  "e02a_a": {
+   "hashes": [
+    "f6d5392b375c652d"
+   ],
+   "music": [
+    "bgm2"
+   ],
+   "programs": {
+    "0": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 31%, else Brass instrument"
+    },
+    "1": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 51%, else Wind instrument"
+    },
+    "2": {
+     "name": "Electric piano",
+     "holds": "keys",
+     "auto": [
+      "Electric piano",
+      "keys"
+     ],
+     "guess": "Electric piano 33%, else Piano"
+    },
+    "4": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 30%, else Piano"
+    },
+    "5": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 68%, else Bowed string instrument"
+    }
+   }
+  },
+  "e03a_a": {
+   "hashes": [
+    "64334d425636e196"
+   ],
+   "music": [
+    "bgm3"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 22%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 34%, else Piano"
+    },
+    "3": {
+     "name": "Harmonica",
+     "holds": "accordion",
+     "auto": [
+      "Harmonica",
+      "accordion"
+     ],
+     "guess": "Harmonica 82%, else Wind instrument"
+    }
+   }
+  },
+  "e04a_a": {
+   "hashes": [
+    "c0e173db39f3938e"
+   ],
+   "music": [
+    "bgm4"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 28%, else Piano"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 6%, else Harpsichord"
+    },
+    "2": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 3%, else Marimba"
+    },
+    "3": {
+     "name": "Wind instrument",
+     "holds": "flute",
+     "auto": [
+      "Wind instrument",
+      "flute"
+     ],
+     "guess": "Wind instrument 65%, else Flute"
+    }
+   }
+  },
+  "o04a_a": {
+   "hashes": [
+    "dca9ded139397015"
+   ],
+   "music": [
+    "bgm5",
+    "bgm13"
+   ],
+   "programs": {
+    "0": {
+     "name": "Flute",
+     "holds": "flute",
+     "auto": [
+      "Flute",
+      "flute"
+     ],
+     "guess": "Flute 26%, else Whistle"
+    },
+    "1": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 19%, else Keyboard (musical)"
+    },
+    "3": {
+     "name": "Singing bowl",
+     "holds": "bells",
+     "auto": [
+      "Singing bowl",
+      "bells"
+     ],
+     "guess": "Singing bowl 3%, else Gong"
+    },
+    "4": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 12%, else Keyboard (musical)"
+    },
+    "5": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 12%, else Keyboard (musical)"
+    },
+    "6": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 12%, else Keyboard (musical)"
+    },
+    "7": {
+     "name": "Vibraphone",
+     "holds": "bells",
+     "auto": [
+      "Vibraphone",
+      "bells"
+     ],
+     "guess": "Vibraphone 2%, else Marimba"
+    },
+    "8": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 4%, else Marimba"
+    }
+   }
+  },
+  "s04a_a": {
+   "hashes": [
+    "8df6748030cce293"
+   ],
+   "music": [
+    "bgm6"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 28%, else Piano"
+    },
+    "1": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 9%, else Keyboard (musical)"
+    },
+    "2": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 10%, else Bell"
+    },
+    "3": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 6%, else Glockenspiel"
+    },
+    "4": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 59%, else Accordion"
+    },
+    "5": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 15%, else Violin"
+    }
+   }
+  },
+  "v03a_a": {
+   "hashes": [
+    "f2cb9ba4e0b87af1"
+   ],
+   "music": [
+    "bgm7"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 22%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 13%, else Piano"
+    },
+    "2": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 14%, else Keyboard (musical)"
+    },
+    "3": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 33%, else Piano"
+    },
+    "4": {
+     "name": "Plucked string instrument",
+     "holds": "lute",
+     "auto": [
+      "Plucked string instrument",
+      "lute"
+     ],
+     "guess": "Plucked string instrument 1%, else Pizzicato"
+    },
+    "5": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 5%, else Theremin"
+    }
+   }
+  },
+  "o01a_a": {
+   "hashes": [
+    "ff47d5c7c44cab89"
+   ],
+   "music": [
+    "bgm8"
+   ],
+   "programs": {
+    "0": {
+     "name": "Wind chime",
+     "holds": "bells",
+     "auto": [
+      "Wind chime",
+      "bells"
+     ],
+     "guess": "Wind chime 0%, else Chime"
+    },
+    "1": {
+     "name": "Singing bowl",
+     "holds": "bells",
+     "auto": [
+      "Singing bowl",
+      "bells"
+     ],
+     "guess": "Singing bowl 1%, else Whistle"
+    },
+    "2": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 3%, else Harmonica"
+    },
+    "4": {
+     "name": "Singing",
+     "holds": "voice",
+     "auto": [
+      "Singing",
+      "voice"
+     ],
+     "guess": "Singing 2%, else Sampler"
+    },
+    "5": {
+     "name": "Singing",
+     "holds": "voice",
+     "auto": [
+      "Singing",
+      "voice"
+     ],
+     "guess": "Singing 3%, else Humming"
+    },
+    "6": {
+     "name": "Choir",
+     "holds": "voice",
+     "auto": [
+      "Choir",
+      "voice"
+     ],
+     "guess": "Choir 62%, else Chant"
+    },
+    "7": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 3%, else Harmonica"
+    }
+   }
+  },
+  "o01b_a": {
+   "hashes": [
+    "86c2a4754d4650be"
+   ],
+   "music": [
+    "bgm9"
+   ],
+   "programs": {
+    "0": {
+     "name": "Trumpet",
+     "holds": "horn",
+     "auto": [
+      "Trumpet",
+      "horn"
+     ],
+     "guess": "Trumpet 16%, else Trombone"
+    },
+    "1": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 4%, else Violin"
+    },
+    "2": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 6%, else Keyboard (musical)"
+    },
+    "3": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 17%, else Vibraphone"
+    },
+    "4": {
+     "name": "Singing",
+     "holds": "voice",
+     "auto": [
+      "Singing",
+      "voice"
+     ],
+     "guess": "Singing 8%, else Choir"
+    },
+    "6": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 22%, else Bass drum"
+    },
+    "8": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Drum kit"
+    }
+   }
+  },
+  "o03a_a": {
+   "hashes": [
+    "970241604bbad9a1"
+   ],
+   "music": [
+    "bgm10"
+   ],
+   "programs": {
+    "0": {
+     "name": "Theremin",
+     "holds": "ocarina",
+     "auto": [
+      "Theremin",
+      "ocarina"
+     ],
+     "guess": "Theremin 33%, else Synthesizer"
+    },
+    "2": {
+     "name": "Whistle",
+     "holds": "ocarina",
+     "auto": [
+      "Whistle",
+      "ocarina"
+     ],
+     "guess": "Whistle 43%, else Flute"
+    },
+    "3": {
+     "name": "Harpsichord",
+     "holds": "keys",
+     "auto": [
+      "Harpsichord",
+      "keys"
+     ],
+     "guess": "Harpsichord 3%, else Keyboard (musical)"
+    },
+    "4": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 7%, else Synthesizer"
+    },
+    "5": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 4%, else Glockenspiel"
+    },
+    "6": {
+     "name": "Wood block",
+     "holds": "drum",
+     "auto": [
+      "Wood block",
+      "drum"
+     ],
+     "guess": "Wood block 0%, else Percussion"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 67%, else Percussion"
+    }
+   }
+  },
+  "o02a_a": {
+   "hashes": [
+    "e030755d1ca04ec4"
+   ],
+   "music": [
+    "bgm11"
+   ],
+   "programs": {
+    "0": {
+     "name": "Theremin",
+     "holds": "ocarina",
+     "auto": [
+      "Theremin",
+      "ocarina"
+     ],
+     "guess": "Theremin 33%, else Synthesizer"
+    },
+    "2": {
+     "name": "Whistle",
+     "holds": "ocarina",
+     "auto": [
+      "Whistle",
+      "ocarina"
+     ],
+     "guess": "Whistle 43%, else Flute"
+    },
+    "4": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 6%, else Glockenspiel"
+    },
+    "5": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 7%, else Glockenspiel"
+    },
+    "6": {
+     "name": "Wood block",
+     "holds": "drum",
+     "auto": [
+      "Wood block",
+      "drum"
+     ],
+     "guess": "Wood block 0%, else Percussion"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 73%, else Bass drum"
+    }
+   }
+  },
+  "o03b_a": {
+   "hashes": [
+    "fd8c291d450f0578"
+   ],
+   "music": [
+    "bgm12"
+   ],
+   "programs": {
+    "0": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 5%, else Organ"
+    },
+    "1": {
+     "name": "Harmonica",
+     "holds": "accordion",
+     "auto": [
+      "Harmonica",
+      "accordion"
+     ],
+     "guess": "Harmonica 10%, else Accordion"
+    },
+    "2": {
+     "name": "Trumpet",
+     "holds": "horn",
+     "auto": [
+      "Trumpet",
+      "horn"
+     ],
+     "guess": "Trumpet 24%, else Brass instrument"
+    },
+    "4": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 64%, else Wind instrument"
+    },
+    "5": {
+     "name": "Singing bowl",
+     "holds": "bells",
+     "auto": [
+      "Singing bowl",
+      "bells"
+     ],
+     "guess": "Singing bowl 1%, else Flute"
+    },
+    "6": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 12%, else Drum kit"
+    }
+   }
+  },
+  "e05a_a": {
+   "hashes": [
+    "dace5391140f9d4e"
+   ],
+   "music": [
+    "bgm14"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 29%, else Electric piano"
+    },
+    "1": {
+     "name": "Timpani",
+     "holds": "drum",
+     "auto": [
+      "Timpani",
+      "drum"
+     ],
+     "guess": "Timpani 4%, else Drum"
+    },
+    "3": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 80%, else Bowed string instrument"
+    },
+    "4": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 4%, else Organ"
+    }
+   }
+  },
+  "s13a_a": {
+   "hashes": [
+    "df59a9a34f1e53fb"
+   ],
+   "music": [
+    "bgm15"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 24%, else Piano"
+    },
+    "1": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 1%, else Bell"
+    },
+    "2": {
+     "name": "Jingle bell",
+     "holds": "bells",
+     "auto": [
+      "Jingle bell",
+      "bells"
+     ],
+     "guess": "Jingle bell 0%, else Sampler"
+    }
+   }
+  },
+  "v04a_a": {
+   "hashes": [
+    "524e16093e4b7d3f"
+   ],
+   "music": [
+    "bgm16"
+   ],
+   "programs": {
+    "0": {
+     "name": "French horn",
+     "holds": "horn",
+     "auto": [
+      "French horn",
+      "horn"
+     ],
+     "guess": "French horn 5%, else Trumpet"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 33%, else Piano"
+    }
+   }
+  },
+  "v05a_a": {
+   "hashes": [
+    "b786604fb08f6ef6"
+   ],
+   "music": [
+    "bgm17"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 29%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 19%, else Piano"
+    },
+    "2": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 9%, else Theremin"
+    }
+   }
+  },
+  "v01a_a": {
+   "hashes": [
+    "234aa44e20d197de"
+   ],
+   "music": [
+    "bgm18"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 19%, else Clarinet"
+    },
+    "2": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 1%, else Keyboard (musical)"
+    }
+   }
+  },
+  "v06a_a": {
+   "hashes": [
+    "8c4b538deb40d18b"
+   ],
+   "music": [
+    "bgm19"
+   ],
+   "programs": {
+    "0": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 48%, else Electric piano"
+    },
+    "1": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 48%, else Electric piano"
+    }
+   }
+  },
+  "v07a_a": {
+   "hashes": [
+    "c0a57baee618d8ce"
+   ],
+   "music": [
+    "bgm20"
+   ],
+   "programs": {
+    "2": {
+     "name": "Trumpet",
+     "holds": "horn",
+     "auto": [
+      "Trumpet",
+      "horn"
+     ],
+     "guess": "Trumpet 5%, else Brass instrument"
+    },
+    "3": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 13%, else Trumpet"
+    }
+   }
+  },
+  "v08a_a": {
+   "hashes": [
+    "53d9ed6187fe95fd"
+   ],
+   "music": [
+    "bgm21"
+   ],
+   "programs": {
+    "0": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 5%, else Cello"
+    },
+    "1": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 50%, else Bowed string instrument"
+    },
+    "2": {
+     "name": "Bell",
+     "holds": "bells",
+     "auto": [
+      "Bell",
+      "bells"
+     ],
+     "guess": "Bell 2%, else Tubular bells"
+    },
+    "3": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Snare drum"
+    },
+    "5": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 46%, else Piano"
+    }
+   }
+  },
+  "v09a_a": {
+   "hashes": [
+    "4755a94c1acc616c"
+   ],
+   "music": [
+    "bgm22"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 32%, else Piano"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 32%, else Piano"
+    }
+   }
+  },
+  "v10a_a": {
+   "hashes": [
+    "a185ab370a3dfc7e"
+   ],
+   "music": [
+    "bgm23"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 28%, else Piano"
+    },
+    "1": {
+     "name": "Theremin",
+     "holds": "ocarina",
+     "auto": [
+      "Theremin",
+      "ocarina"
+     ],
+     "guess": "Theremin 12%, else Guitar"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 31%, else Piano"
+    },
+    "3": {
+     "name": "Electric piano",
+     "holds": "keys",
+     "auto": [
+      "Electric piano",
+      "keys"
+     ],
+     "guess": "Electric piano 7%, else Piano"
+    },
+    "4": {
+     "name": "Saxophone",
+     "holds": "horn",
+     "auto": [
+      "Saxophone",
+      "horn"
+     ],
+     "guess": "Saxophone 1%, else Trumpet"
+    },
+    "5": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 73%, else Bowed string instrument"
+    },
+    "6": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 54%, else Keyboard (musical)"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Snare drum"
+    }
+   }
+  },
+  "v11a_a": {
+   "hashes": [
+    "7df2fcf1ef294893"
+   ],
+   "music": [
+    "bgm24",
+    "bgm31"
+   ],
+   "programs": {
+    "1": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 80%, else Bowed string instrument"
+    },
+    "2": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 7%, else Keyboard (musical)"
+    },
+    "3": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 6%, else Trumpet"
+    },
+    "4": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 3%, else Bass drum"
+    },
+    "6": {
+     "name": "Organ",
+     "holds": "keys",
+     "auto": [
+      "Organ",
+      "keys"
+     ],
+     "guess": "Organ 4%, else Electronic organ"
+    }
+   }
+  },
+  "v02a_a": {
+   "hashes": [
+    "2a51eb3b3e391676"
+   ],
+   "music": [
+    "bgm25"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 12%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 9%, else Marimba"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 4%, else Piano"
+    },
+    "3": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 1%, else Keyboard (musical)"
+    },
+    "4": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 11%, else Trumpet"
+    },
+    "5": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 37%, else Flute"
+    }
+   }
+  },
+  "v12a_a": {
+   "hashes": [
+    "2438d6b48cbf7018"
+   ],
+   "music": [
+    "bgm26"
+   ],
+   "programs": {
+    "0": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 1%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 1%, else Keyboard (musical)"
+    }
+   }
+  },
+  "v13a_a": {
+   "hashes": [
+    "90c0d1d8a6d2b623"
+   ],
+   "music": [
+    "bgm27"
+   ],
+   "programs": {
+    "0": {
+     "name": "Cello",
+     "holds": "fiddle",
+     "auto": [
+      "Cello",
+      "fiddle"
+     ],
+     "guess": "Cello 3%, else Violin"
+    },
+    "3": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Snare drum"
+    },
+    "5": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 51%, else Wind instrument"
+    },
+    "6": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 53%, else Keyboard (musical)"
+    },
+    "7": {
+     "name": "Electric piano",
+     "holds": "keys",
+     "auto": [
+      "Electric piano",
+      "keys"
+     ],
+     "guess": "Electric piano 4%, else Piano"
+    }
+   }
+  },
+  "v14a_a": {
+   "hashes": [
+    "8d6599eb07ce3299"
+   ],
+   "music": [
+    "bgm28"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 28%, else Piano"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 34%, else Piano"
+    },
+    "3": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 6%, else Violin"
+    },
+    "5": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 83%, else Bowed string instrument"
+    },
+    "6": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 31%, else Synthesizer"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Snare drum"
+    },
+    "9": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 83%, else Bowed string instrument"
+    }
+   }
+  },
+  "v15a_a": {
+   "hashes": [
+    "677925b9e2130d40"
+   ],
+   "music": [
+    "bgm29"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 35%, else Piano"
+    },
+    "1": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 35%, else Keyboard (musical)"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 27%, else Piano"
+    },
+    "3": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 27%, else Piano"
+    },
+    "4": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 34%, else Piano"
+    },
+    "5": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 22%, else Keyboard (musical)"
+    }
+   }
+  },
+  "s30a_a": {
+   "hashes": [
+    "7a49bf6a16810187"
+   ],
+   "music": [
+    "bgm30"
+   ],
+   "programs": {
+    "0": {
+     "name": "Organ",
+     "holds": "keys",
+     "auto": [
+      "Organ",
+      "keys"
+     ],
+     "guess": "Organ 2%, else Electronic organ"
+    },
+    "3": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Snare drum"
+    },
+    "5": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 3%, else Bass drum"
+    },
+    "6": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 33%, else Piano"
+    },
+    "7": {
+     "name": "Organ",
+     "holds": "keys",
+     "auto": [
+      "Organ",
+      "keys"
+     ],
+     "guess": "Organ 2%, else Electronic organ"
+    }
+   }
+  },
+  "v16a_a": {
+   "hashes": [
+    "7238e112edf64762"
+   ],
+   "music": [
+    "bgm32"
+   ],
+   "programs": {
+    "0": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 17%, else Glockenspiel"
+    }
+   }
+  },
+  "v17a_a": {
+   "hashes": [
+    "bdf5f4ac4b376162"
+   ],
+   "music": [
+    "bgm33"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 29%, else Electric piano"
+    },
+    "1": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 48%, else Electric piano"
+    },
+    "5": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 48%, else Electric piano"
+    },
+    "6": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 36%, else Piano"
+    }
+   }
+  },
+  "v18a_a": {
+   "hashes": [
+    "8ebe5d83e264011c"
+   ],
+   "music": [
+    "bgm34"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 34%, else Piano"
+    }
+   }
+  },
+  "v19a_a": {
+   "hashes": [
+    "7875afc9e18a3dcf"
+   ],
+   "music": [
+    "bgm35"
+   ],
+   "programs": {
+    "0": {
+     "name": "Cello",
+     "holds": "fiddle",
+     "auto": [
+      "Cello",
+      "fiddle"
+     ],
+     "guess": "Cello 2%, else Violin"
+    },
+    "5": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 16%, else Glockenspiel"
+    },
+    "6": {
+     "name": "Plucked string instrument",
+     "holds": "lute",
+     "auto": [
+      "Plucked string instrument",
+      "lute"
+     ],
+     "guess": "Plucked string instrument 2%, else Guitar"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 2%, else Wood block"
+    },
+    "8": {
+     "name": "Rattle (instrument)",
+     "holds": "drum",
+     "auto": [
+      "Rattle (instrument)",
+      "drum"
+     ],
+     "guess": "Rattle (instrument) 0%, else Tambourine"
+    }
+   }
+  },
+  "s50a_a": {
+   "hashes": [
+    "35bf383dbf499b35"
+   ],
+   "music": [
+    "bgm36"
+   ],
+   "programs": {
+    "0": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 7%, else Bell"
+    }
+   }
+  },
+  "d01a_a": {
+   "hashes": [
+    "3eb76f6ac4a19b81"
+   ],
+   "music": [
+    "bgm100"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 29%, else Electric piano"
+    },
+    "1": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 25%, else Piano"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 13%, else Piano"
+    },
+    "3": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 24%, else Cello"
+    },
+    "5": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 4%, else Glockenspiel"
+    },
+    "6": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 6%, else Bell"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Wood block"
+    }
+   }
+  },
+  "d02a_a": {
+   "hashes": [
+    "72801136481f8796",
+    "67b7b92620cc2025"
+   ],
+   "music": [
+    "bgm101",
+    "bgm110"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 32%, else Piano"
+    },
+    "1": {
+     "name": "Flute",
+     "holds": "flute",
+     "auto": [
+      "Flute",
+      "flute"
+     ],
+     "guess": "Flute 67%, else Wind instrument"
+    },
+    "2": {
+     "name": "Electric piano",
+     "holds": "keys",
+     "auto": [
+      "Electric piano",
+      "keys"
+     ],
+     "guess": "Electric piano 34%, else Piano"
+    },
+    "3": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 1%, else Synthesizer"
+    },
+    "5": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 17%, else Violin"
+    },
+    "6": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 1%, else Synthesizer"
+    }
+   }
+  },
+  "d03a_a": {
+   "hashes": [
+    "1f38e829567734f0",
+    "75e532dda7ed5958"
+   ],
+   "music": [
+    "bgm102",
+    "bgm120"
+   ],
+   "programs": {
+    "0": {
+     "name": "Electric piano",
+     "holds": "keys",
+     "auto": [
+      "Electric piano",
+      "keys"
+     ],
+     "guess": "Electric piano 33%, else Piano"
+    },
+    "1": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 48%, else Electric piano"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 36%, else Piano"
+    },
+    "3": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 36%, else Piano"
+    },
+    "4": {
+     "name": "Whistle",
+     "holds": "ocarina",
+     "auto": [
+      "Whistle",
+      "ocarina"
+     ],
+     "guess": "Whistle 4%, else Flute"
+    }
+   }
+  },
+  "d04a_a": {
+   "hashes": [
+    "b605c03dae4a96c9",
+    "3c232719c4b9b18a"
+   ],
+   "music": [
+    "bgm103",
+    "bgm130"
+   ],
+   "programs": {
+    "0": {
+     "name": "Electric piano",
+     "holds": "keys",
+     "auto": [
+      "Electric piano",
+      "keys"
+     ],
+     "guess": "Electric piano 33%, else Piano"
+    },
+    "1": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 11%, else String section"
+    },
+    "2": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 11%, else Harpsichord"
+    },
+    "3": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 12%, else Piano"
+    },
+    "4": {
+     "name": "Whistle",
+     "holds": "ocarina",
+     "auto": [
+      "Whistle",
+      "ocarina"
+     ],
+     "guess": "Whistle 0%, else Bagpipes"
+    },
+    "6": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 16%, else Percussion"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 16%, else Percussion"
+    }
+   }
+  },
+  "d05a_a": {
+   "hashes": [
+    "1564cae2e4e11262"
+   ],
+   "music": [
+    "bgm104"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 23%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 7%, else Cello"
+    },
+    "2": {
+     "name": "Trumpet",
+     "holds": "horn",
+     "auto": [
+      "Trumpet",
+      "horn"
+     ],
+     "guess": "Trumpet 30%, else Brass instrument"
+    },
+    "3": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 3%, else Trumpet"
+    },
+    "4": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 8%, else Glockenspiel"
+    },
+    "5": {
+     "name": "Sampler",
+     "holds": "keys",
+     "auto": [
+      "Sampler",
+      "keys"
+     ],
+     "guess": "Sampler 1%, else Keyboard (musical)"
+    },
+    "6": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 14%, else Keyboard (musical)"
+    }
+   }
+  },
+  "d06a_a": {
+   "hashes": [
+    "f7b3c885cbee652e"
+   ],
+   "music": [
+    "bgm105"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 29%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Theremin",
+     "holds": "ocarina",
+     "auto": [
+      "Theremin",
+      "ocarina"
+     ],
+     "guess": "Theremin 30%, else Singing"
+    },
+    "2": {
+     "name": "Electronic organ",
+     "holds": "keys",
+     "auto": [
+      "Electronic organ",
+      "keys"
+     ],
+     "guess": "Electronic organ 1%, else Piano"
+    },
+    "3": {
+     "name": "Bell",
+     "holds": "bells",
+     "auto": [
+      "Bell",
+      "bells"
+     ],
+     "guess": "Bell 1%, else Glockenspiel"
+    },
+    "7": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 4%, else Cello"
+    },
+    "8": {
+     "name": "Flute",
+     "holds": "flute",
+     "auto": [
+      "Flute",
+      "flute"
+     ],
+     "guess": "Flute 3%, else Whistle"
+    },
+    "9": {
+     "name": "Double bass",
+     "holds": "fiddle",
+     "auto": [
+      "Double bass",
+      "fiddle"
+     ],
+     "guess": "Double bass 7%, else Cello"
+    }
+   }
+  },
+  "d07a_a": {
+   "hashes": [
+    "4afdb6d5777774b4"
+   ],
+   "music": [
+    "bgm106"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 22%, else Keyboard (musical)"
+    },
+    "1": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 4%, else Glockenspiel"
+    },
+    "2": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 6%, else Synthesizer"
+    },
+    "3": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 21%, else Keyboard (musical)"
+    },
+    "5": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 22%, else Bass drum"
+    }
+   }
+  },
+  "b01a_a": {
+   "hashes": [
+    "583c94fa92980817",
+    "2a6b8190ca8957f2"
+   ],
+   "music": [
+    "bgm150",
+    "bgm201"
+   ],
+   "programs": {
+    "0": {
+     "name": "Theremin",
+     "holds": "ocarina",
+     "auto": [
+      "Theremin",
+      "ocarina"
+     ],
+     "guess": "Theremin 3%, else Singing"
+    },
+    "1": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 5%, else Keyboard (musical)"
+    },
+    "4": {
+     "name": "Church bell",
+     "holds": "bells",
+     "auto": [
+      "Church bell",
+      "bells"
+     ],
+     "guess": "Church bell 0%, else Trumpet"
+    },
+    "5": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 30%, else Organ"
+    },
+    "6": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 33%, else Organ"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Drum kit"
+    },
+    "9": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 22%, else Bass drum"
+    }
+   }
+  },
+  "b02a_a": {
+   "hashes": [
+    "6cdb42e550d9a7f5"
+   ],
+   "music": [
+    "bgm151"
+   ],
+   "programs": {
+    "1": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 15%, else Keyboard (musical)"
+    },
+    "2": {
+     "name": "Wind instrument",
+     "holds": "flute",
+     "auto": [
+      "Wind instrument",
+      "flute"
+     ],
+     "guess": "Wind instrument 53%, else Harmonica"
+    },
+    "3": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Wood block"
+    }
+   }
+  },
+  "b03a_a": {
+   "hashes": [
+    "23d9ad9a1608bccb"
+   ],
+   "music": [
+    "bgm152"
+   ],
+   "programs": {
+    "0": {
+     "name": "Organ",
+     "holds": "keys",
+     "auto": [
+      "Organ",
+      "keys"
+     ],
+     "guess": "Organ 2%, else Electronic organ"
+    },
+    "3": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Snare drum"
+    },
+    "5": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 3%, else Bass drum"
+    },
+    "6": {
+     "name": "Organ",
+     "holds": "keys",
+     "auto": [
+      "Organ",
+      "keys"
+     ],
+     "guess": "Organ 2%, else Electronic organ"
+    },
+    "7": {
+     "name": "Double bass",
+     "holds": "fiddle",
+     "auto": [
+      "Double bass",
+      "fiddle"
+     ],
+     "guess": "Double bass 35%, else Cello"
+    },
+    "8": {
+     "name": "Choir",
+     "holds": "voice",
+     "auto": [
+      "Choir",
+      "voice"
+     ],
+     "guess": "Choir 11%, else Singing"
+    }
+   }
+  },
+  "b04a_a": {
+   "hashes": [
+    "e34573a4e8256a5a"
+   ],
+   "music": [
+    "bgm153"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 28%, else Piano"
+    },
+    "1": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 4%, else Glockenspiel"
+    },
+    "2": {
+     "name": "Choir",
+     "holds": "voice",
+     "auto": [
+      "Choir",
+      "voice"
+     ],
+     "guess": "Choir 2%, else Electronic organ"
+    },
+    "3": {
+     "name": "French horn",
+     "holds": "horn",
+     "auto": [
+      "French horn",
+      "horn"
+     ],
+     "guess": "French horn 3%, else Brass instrument"
+    },
+    "5": {
+     "name": "Marimba",
+     "holds": "bells",
+     "auto": [
+      "Marimba",
+      "bells"
+     ],
+     "guess": "Marimba 4%, else Glockenspiel"
+    }
+   }
+  },
+  "b05a_a": {
+   "hashes": [
+    "de6e9c64437a6513"
+   ],
+   "music": [
+    "bgm154"
+   ],
+   "programs": {
+    "0": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 29%, else Electric piano"
+    },
+    "1": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 48%, else Electric piano"
+    },
+    "2": {
+     "name": "Guitar",
+     "holds": "lute",
+     "auto": [
+      "Guitar",
+      "lute"
+     ],
+     "guess": "Guitar 1%, else Electric guitar"
+    },
+    "3": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 4%, else Sampler"
+    },
+    "5": {
+     "name": "Piano",
+     "holds": "keys",
+     "auto": [
+      "Piano",
+      "keys"
+     ],
+     "guess": "Piano 48%, else Electric piano"
+    }
+   }
+  },
+  "b06a_a": {
+   "hashes": [
+    "5148d6ab9742161a"
+   ],
+   "music": [
+    "bgm155"
+   ],
+   "programs": {
+    "0": {
+     "name": "Organ",
+     "holds": "keys",
+     "auto": [
+      "Organ",
+      "keys"
+     ],
+     "guess": "Organ 2%, else Electronic organ"
+    },
+    "3": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 11%, else Snare drum"
+    },
+    "5": {
+     "name": "Trumpet",
+     "holds": "horn",
+     "auto": [
+      "Trumpet",
+      "horn"
+     ],
+     "guess": "Trumpet 1%, else Brass instrument"
+    }
+   }
+  },
+  "b06b_a": {
+   "hashes": [
+    "c49596e90a916c67"
+   ],
+   "music": [
+    "bgm156"
+   ],
+   "programs": {
+    "0": {
+     "name": "Keyboard",
+     "holds": "keys",
+     "auto": [
+      "Keyboard",
+      "keys"
+     ],
+     "guess": "Keyboard 34%, else Electric piano"
+    },
+    "1": {
+     "name": "Trumpet",
+     "holds": "horn",
+     "auto": [
+      "Trumpet",
+      "horn"
+     ],
+     "guess": "Trumpet 26%, else Brass instrument"
+    },
+    "2": {
+     "name": "Synthesizer",
+     "holds": "keys",
+     "auto": [
+      "Synthesizer",
+      "keys"
+     ],
+     "guess": "Synthesizer 19%, else Keyboard (musical)"
+    },
+    "3": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 10%, else Electronic organ"
+    },
+    "4": {
+     "name": "Tubular bells",
+     "holds": "bells",
+     "auto": [
+      "Tubular bells",
+      "bells"
+     ],
+     "guess": "Tubular bells 14%, else Bell"
+    },
+    "5": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 7%, else Organ"
+    },
+    "6": {
+     "name": "Trumpet",
+     "holds": "horn",
+     "auto": [
+      "Trumpet",
+      "horn"
+     ],
+     "guess": "Trumpet 16%, else Brass instrument"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 16%, else Wood block"
+    }
+   }
+  },
+  "b07a_a": {
+   "hashes": [
+    "3d54dadcc63156c1"
+   ],
+   "music": [
+    "bgm157"
+   ],
+   "programs": {
+    "0": {
+     "name": "Clarinet",
+     "holds": "flute",
+     "auto": [
+      "Clarinet",
+      "flute"
+     ],
+     "guess": "Clarinet 11%, else Saxophone"
+    },
+    "1": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 79%, else Bowed string instrument"
+    },
+    "2": {
+     "name": "Accordion",
+     "holds": "accordion",
+     "auto": [
+      "Accordion",
+      "accordion"
+     ],
+     "guess": "Accordion 7%, else Organ"
+    },
+    "3": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 2%, else Bell"
+    },
+    "4": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 1%, else Bell"
+    },
+    "5": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 1%, else Bell"
+    },
+    "6": {
+     "name": "Sampler",
+     "holds": "keys",
+     "auto": [
+      "Sampler",
+      "keys"
+     ],
+     "guess": "Sampler 1%, else Plucked string instrument"
+    },
+    "7": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 68%, else Bass drum"
+    }
+   }
+  },
+  "m01a_e": {
+   "hashes": [
+    "537603c8ddd8f55d"
+   ],
+   "music": [
+    "bgm200"
+   ],
+   "programs": {
+    "0": {
+     "name": "Drum",
+     "holds": "drum",
+     "auto": [
+      "Drum",
+      "drum"
+     ],
+     "guess": "Drum 9%, else Drum kit"
+    },
+    "1": {
+     "name": "Wood block",
+     "holds": "drum",
+     "auto": [
+      "Wood block",
+      "drum"
+     ],
+     "guess": "Wood block 10%, else Percussion"
+    },
+    "2": {
+     "name": "Violin",
+     "holds": "fiddle",
+     "auto": [
+      "Violin",
+      "fiddle"
+     ],
+     "guess": "Violin 2%, else Bowed string instrument"
+    }
+   }
+  }
+ }
+}
