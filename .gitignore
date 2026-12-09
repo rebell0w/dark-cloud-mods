@@ -7,5 +7,7 @@ Dark Cloud Co-op Graphics/
 test/
 __pycache__/
 
-# Toan Model Swap output: made on each player's PC from the model they drop on the .bat (third-party models, ~240 MB)
-Toan Model Swap/data/
+# Model Swap output: made on each player's PC from the models they drop on the .bat (third-party models)
+Model Swap/data/
+Model Swap/swaps/
+Model Swap/tools/.cache/

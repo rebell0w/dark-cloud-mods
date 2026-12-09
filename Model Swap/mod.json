@@ -1,0 +1,8 @@
+{
+  "name": "Toan Model Swap",
+  "version": "0.1",
+  "author": "Claude",
+  "requires": ["HD Textures"],
+  "load_after": ["Remastered Textures"],
+  "description": "Content mod: Toan looks like any rigged character model you download (FBX from Mixamo or Sketchfab, GLB/glTF, VRM from VRoid, a .blend). Drop the model file on \"Make Toan From Model.bat\" in this mod's folder (needs Blender installed), then turn the mod on and Play; no rebuild. The model is fitted onto Toan's own skeleton: turned and scaled to him, every shoulder, elbow, hip and knee put exactly on his joints, so all of his animations (walking, running, every attack, guarding, climbing, fishing, cutscenes) move the new body. The right hand is closed into a fist round the grip of Toan's weapon, so every sword sits in the palm; the left hand rests half-closed. Feet stand on the ground, the head keeps its own size, and all the model's materials are baked onto one texture. Replaces every copy of Toan the game has: dungeons, towns, fishing, the menu model and the story scenes. Bone names it reads: Mixamo, VRoid/VRM, Unity, Unreal, Rigify, 3ds Max Biped and most others. A model without a skeleton has to be rigged first (free: mixamo.com Auto-Rigger). Needs HD Textures (the engine change that takes larger texture pictures). Large models are reduced to 40,000 triangles (set TOAN_MAX_TRIS to change)."
+}
