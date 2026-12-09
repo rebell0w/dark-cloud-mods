@@ -547,32 +547,56 @@ int BackroomsItemAs(int item) {
     }
 }
 
+namespace {
+
+// A well-mixed hash of the level's seed, a map cell and a number: the same every visit, so a level keeps its look.
+std::uint32_t CellHash(int seed, int cell, std::uint32_t salt) {
+    std::uint32_t h = static_cast<std::uint32_t>(seed) * 2654435761u ^ static_cast<std::uint32_t>(cell) * 2246822519u ^
+                      salt * 3266489917u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    h *= 3266489917u;
+    h ^= h >> 16;
+    return h;
+}
+
+} // namespace
+
 void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed) {
     if (!InBackrooms()) {
         return;
     }
-    constexpr std::string_view kPrefix = "btwp"; // make_rooms.py's names for the odd objects
-    constexpr std::uint32_t    kChance = 25;     // percent of cells that show one
-    CFrame                    *props[16];
+    // make_rooms.py's names: btwp<n> the odd arrangements (tools/props.py), btwf<n> the fittings (tools/fixtures.py)
+    constexpr std::string_view kOdd = "btwp";
+    constexpr std::string_view kFixture = "btwf";
+    constexpr std::uint32_t    kFirstOdd = 60;  // percent of cells with an odd arrangement
+    constexpr std::uint32_t    kSecondOdd = 30; // ... and of those, with a second
+    constexpr std::uint32_t    kFixtureShown = 65;
+    CFrame                    *odd[32];
     int                        n = 0;
     for (int i = 0; i < count; i++) {
-        for (CFrame *frame = frames[i] != nullptr ? frames[i]->child : nullptr; frame != nullptr && n < 16;
-             frame = frame->brother) {
-            if (std::string_view(frame->name, strnlen(frame->name, sizeof(frame->name))).starts_with(kPrefix)) {
-                props[n++] = frame;
+        for (CFrame *frame = frames[i] != nullptr ? frames[i]->child : nullptr; frame != nullptr; frame = frame->brother) {
+            const std::string_view name(frame->name, strnlen(frame->name, sizeof(frame->name)));
+            if (name.starts_with(kFixture)) {
+                const auto index = static_cast<std::uint32_t>(std::atoi(frame->name + kFixture.size()));
+                frame->attr.draw_on = CellHash(seed, cell, 1000 + index) % 100 < kFixtureShown ? 1 : 2; // 2: not drawn
+            } else if (name.starts_with(kOdd) && n < static_cast<int>(std::size(odd))) {
+                odd[n++] = frame;
             }
         }
     }
     if (n == 0) {
         return;
     }
-    std::uint32_t h = static_cast<std::uint32_t>(seed) * 2654435761u ^ static_cast<std::uint32_t>(cell) * 2246822519u;
-    h ^= h >> 15;
-    h *= 2246822519u;
-    h ^= h >> 13;
-    const int shown = h % 100 < kChance && !BackroomsBossLevel() ? static_cast<int>(h / 100 % static_cast<std::uint32_t>(n)) : -1;
+    const std::uint32_t a = CellHash(seed, cell, 1), b = CellHash(seed, cell, 2);
+    const bool          any = !BackroomsBossLevel(); // the Stilt's hall stays bare
+    const int           first = any && a % 100 < kFirstOdd ? static_cast<int>(a / 100 % static_cast<std::uint32_t>(n)) : -1;
+    const int           second = first >= 0 && n > 1 && b % 100 < kSecondOdd
+                                     ? (first + 1 + static_cast<int>(b / 100 % static_cast<std::uint32_t>(n - 1))) % n
+                                     : -1;
     for (int k = 0; k < n; k++) {
-        props[k]->attr.draw_on = k == shown ? 1 : 2; // 2: not drawn (nor anything under it)
+        odd[k]->attr.draw_on = k == first || k == second ? 1 : 2;
     }
 }
 

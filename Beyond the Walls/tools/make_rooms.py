@@ -31,6 +31,7 @@ import itertools
 import json
 import math
 import os
+import random
 import shutil
 import struct
 import sys
@@ -38,7 +39,7 @@ import zlib
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 CEIL = 60.0         # ceiling height; the Backrooms keep the dungeon camera's eye below about 52
@@ -50,7 +51,7 @@ FLOOR_TOP = 25.0    # level faces above this are ledges and wall tops: dropped
 BASE = 4.0          # baseboard height
 BASE_PERIOD = 40.0
 GRID = 10.0         # floors, ceilings and walls cut this fine for their baked shading
-MATS = {'wall': 'd04b01', 'floor': 'd04b02', 'ceiling': 'd04b03', 'base': 'd04b05'}
+MATS = {'wall': 'd04b01', 'floor': 'd04b02', 'ceiling': 'd04b03', 'base': 'd04b05', 'props': 'minimap1'}
 STAIRS_UP, STAIRS_DOWN = 'd04o01', 'd04o02'
 SKIP_TEXTURES = ('d04b04',)  # its upright faces are the crenellated wall tops (alpha cut-outs); its level ones floor
 LEVEL_TOP = 4.5     # floors up to this high (the temple's raised rooms and the ramps up to them) come down to 0
@@ -310,7 +311,58 @@ def piece_setup(name, world):
     top = highest + CEIL if up else CEIL
     walls = BVHTree.FromPolygons(wall_verts, [list(p) for p in wall_polys]) if wall_polys else None
     salt = zlib.crc32(name.rsplit('_', 1)[0].encode())  # picks the dead panels; a room's parts agree
-    return {'stairs': stairs, 'up': up, 'floor': floor, 'top': top, 'walls': walls, 'salt': salt}
+    piece = {'name': name, 'stairs': stairs, 'up': up, 'floor': floor, 'top': top, 'walls': walls, 'salt': salt}
+    piece['leaks'] = leaks(piece) if not stairs else []
+    return piece
+
+
+def leaks(piece):
+    """Where water has come down a wall from the ceiling: [(point on the wall, its normal, its run along the
+    wall, width, strength, length down)]."""
+    walls = piece['walls']
+    if walls is None:
+        return []
+    rng = random.Random(zlib.crc32(piece['name'].encode()) ^ 0x1EA4)
+    out = []
+    for _ in range(rng.randint(0, 3) * 6):
+        if len(out) >= 3:
+            break
+        hit = walls.find_nearest(Vector((rng.uniform(-70, 70), rng.uniform(-70, 70), piece['floor'] + 6.0)), 40.0)
+        if hit[0] is None or abs(hit[1].z) > 0.3 or abs(hit[0].x) > 75 or abs(hit[0].y) > 75:
+            continue
+        n = Vector((hit[1].x, hit[1].y, 0.0)).normalized()
+        if any((hit[0].xy - l[0].xy).length < 25 for l in out):
+            continue
+        out.append((hit[0].copy(), n, Vector((n.y, -n.x, 0.0)), rng.uniform(4.0, 9.0), rng.uniform(0.28, 0.5),
+                    rng.uniform(22.0, 44.0)))
+    return out
+
+
+def leak_stain(p, piece):
+    """How much the water stains a wall point (0..1)."""
+    total = 0.0
+    top = piece['top']
+    for at, n, t, w, strength, length in piece['leaks']:
+        off = p - at
+        if abs(off.dot(n)) > 1.0:
+            continue
+        depth = max(top - p.z, 0.0)
+        width = w * (0.5 + 0.8 * min(depth / length, 1.0))
+        along = off.dot(t)
+        # a soft tongue running down from the ceiling, a darker tide mark round its lower edge
+        body = math.exp(-(along / width) ** 2) * math.exp(-depth / length)
+        edge = math.exp(-((depth - length * 0.9) / 3.0) ** 2) * math.exp(-(along / (width * 1.3)) ** 2) * 0.5
+        total = max(total, strength * min(1.0, body + edge))
+    return total
+
+
+def damp_under(p, piece):
+    """How damp the carpet is where a leak came down (0..1)."""
+    total = 0.0
+    for at, n, t, w, strength, length in piece['leaks']:
+        d = (p.xy - (at + n * 5.0).xy).length
+        total = max(total, strength * 0.8 * math.exp(-(d / (w * 1.4)) ** 2))
+    return total
 
 
 def tri_key(t):
@@ -504,7 +556,9 @@ def shade(role, p, zf, piece):
         if role == 'wall':
             k *= 1.0 - 0.14 * noise(p.x + p.y, p.z, 1 / 23.0)
         k *= 0.84 + 0.28 * min(panel_light(role, p, top, piece['salt']), 1.3)
-        return (k, k * 0.98, k * 0.92, 1.0)
+        wet = leak_stain(p, piece) if role == 'wall' else 0.0
+        k *= 1.0 - 0.45 * wet
+        return (k, k * 0.98 * (1.0 - 0.1 * wet), k * 0.92 * (1.0 - 0.3 * wet), 1.0)
     walls = piece['walls']
     d = 40.0
     if walls is not None:
@@ -514,6 +568,7 @@ def shade(role, p, zf, piece):
     if role == 'floor':
         k = (1.0 - 0.35 * math.exp(-d / 4.0)) * (1.0 - 0.24 * noise(p.x, p.y, 1 / 31.0))
         k *= 0.76 + 0.40 * min(panel_light(role, p, top, piece['salt']), 1.3)
+        k *= 1.0 - 0.4 * damp_under(p, piece)
         return (k, k * 0.96, k * 0.86, 1.0)
     k = (1.0 - 0.25 * math.exp(-d / 4.0)) * (1.0 - 0.16 * noise(p.x + 17.0, p.y - 5.0, 1 / 27.0))
     glow = panel_light(role, p, top, piece['salt'])
@@ -521,6 +576,207 @@ def shade(role, p, zf, piece):
     if on_dead_panel(p, piece['salt']):
         k *= 0.42  # a dead tube: the diffuser grey
     return (k, k * (0.95 + 0.05 * glow), k * (0.82 + 0.18 * glow), 1.0)
+
+
+TILE = CEIL_PERIOD / 4  # a ceiling tile, 20 across
+PLENUM = 14.0           # how far up the dark above a missing tile goes
+
+
+def _box_faces(atlas, key, lo, hi, k, skip=()):
+    """A small box's faces (props role, a flat atlas colour or picture key), lit k (from below brighter)."""
+    x0, y0, z0 = lo
+    x1, y1, z1 = hi
+    sides = {
+        '-x': [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)],
+        '+x': [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)],
+        '-y': [(x0, y0, z0), (x0, y0, z1), (x1, y0, z1), (x1, y0, z0)],
+        '+y': [(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)],
+        '-z': [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)],
+        '+z': [(x0, y0, z1), (x0, y1, z1), (x1, y1, z1), (x1, y0, z1)],
+    }
+    out = []
+    for name, pts in sides.items():
+        if name in skip:
+            continue
+        kk = k * (1.12 if name == '-z' else 0.8 if name == '+z' else 0.95)
+        out.append(('props', [Vector(p) for p in pts], [atlas.uv(key, 0.5, 0.5)] * 4, [(kk, kk * 0.97, kk * 0.9, 1.0)] * 4))
+    return out
+
+
+def _stain(gx, gz, cx, cz, radius, phase):
+    """A water ring on a ceiling tile: 0 clean .. 1 the brown tide line."""
+    d = math.hypot(gx - cx, gz - cz)
+    a = math.atan2(gz - cz, gx - cx)
+    r = radius * (1.0 + 0.16 * math.sin(3 * a + phase) + 0.08 * math.sin(5 * a - 2 * phase))
+    inside = 0.22 * (0.55 + 0.45 * min(d / max(r, 0.1), 1.0)) if d < r else 0.0
+    return min(1.0, 0.6 * math.exp(-((d - r) / 1.1) ** 2) + inside)
+
+
+def ceiling_detail(bm, piece, slots):
+    """Breaks, sags and stains a few of this mesh's ceiling tiles (once a piece: at most one missing, one sagging,
+    three stained). A missing tile opens on the dark above the grid (insulation, a duct, a cable hanging out of
+    it) and lies broken on the carpet below; a sagging one bows down, brown with water; a stained one wears a
+    tide ring. Removes the tiles' faces from bm; returns their replacements [(role, points, uvs, colours)] in
+    world space (uvs as the remodel's: glTF u, v)."""
+    atlas = piece['atlas']
+    top, zf = piece['top'], piece['floor']
+    ceiling = slots.index('ceiling')
+    tiles = {}
+    for f in bm.faces:
+        if f.material_index != ceiling:
+            continue
+        c = f.calc_center_median()
+        if abs(c.z - top) > 0.01:
+            continue
+        tiles.setdefault((math.floor(c.x / TILE), math.floor(-c.y / TILE)), []).append(f)
+    taken = piece.setdefault('tiles_used', set())
+    free = []
+    for (kx, kz), fs in sorted(tiles.items()):
+        x, y = (kx + 0.5) * TILE, -(kz + 0.5) * TILE
+        if (kx % 4, kz % 4) in PANELS or (x, y) in taken or max(abs(x), abs(y)) > 70:
+            continue
+        if abs(sum(f.calc_area() for f in fs) - TILE * TILE) < 1.0:
+            free.append((kx, kz))
+    rng = random.Random(zlib.crc32(piece['name'].encode()) ^ 0xCE11 ^ len(taken) * 7919)
+    plan = piece.setdefault('ceiling_plan', {'missing': int(rng.random() < 0.5), 'sag': int(rng.random() < 0.45),
+                                            'stain': rng.randint(1, 3)})
+    rng.shuffle(free)
+    out = []
+    for kx, kz in free:
+        kind = next((k for k in ('missing', 'sag', 'stain') if plan[k] > 0), None)
+        if kind is None:
+            break
+        plan[kind] -= 1
+        x0, x1 = kx * TILE, (kx + 1) * TILE
+        y0, y1 = -(kz + 1) * TILE, -kz * TILE
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        taken.add((cx, cy))
+        bmesh.ops.delete(bm, geom=tiles[(kx, kz)], context='FACES')
+        if kind == 'missing':
+            out += _missing_tile(atlas, piece, rng, x0, x1, y0, y1)
+        else:
+            out += _bent_tile(piece, rng, x0, x1, y0, y1, kind == 'sag')
+    return out
+
+
+def _bent_tile(piece, rng, x0, x1, y0, y1, sag):
+    """A tile replaced by a finer grid: bowed down (sag) or flat, a water ring on it."""
+    top = piece['top']
+    depth = rng.uniform(1.6, 2.8) if sag else 0.0
+    ccx, ccz = (x0 + x1) / 2 + rng.uniform(-3, 3), -(y0 + y1) / 2 + rng.uniform(-3, 3)
+    radius = rng.uniform(5.5, 8.5) if sag else rng.uniform(3.0, 6.5)
+    phase = rng.uniform(0, 6.28)
+    g = 20
+    pts = [[None] * (g + 1) for _ in range(g + 1)]
+    cols = [[None] * (g + 1) for _ in range(g + 1)]
+    for i in range(g + 1):
+        for j in range(g + 1):
+            u, v = i / g, j / g
+            p = Vector((x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, top - depth * math.sin(math.pi * u) * math.sin(math.pi * v)))
+            r, gg, b, _ = shade('ceiling', Vector((p.x, p.y, top)), 0.0, piece)
+            a = _stain(p.x, -p.y, ccx, ccz, radius, phase) * (1.25 if sag else 1.0)
+            k = 1.0 - 0.33 * a
+            pts[i][j] = p
+            cols[i][j] = (r * k, gg * k * (1 - 0.08 * a), b * k * (1 - 0.3 * a), 1.0)
+    out = []
+    for i in range(g):
+        for j in range(g):
+            quad = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]  # faces down
+            ps = [pts[a][b] for a, b in quad]
+            out.append(('ceiling', ps, [(p.x / CEIL_PERIOD, -p.y / CEIL_PERIOD) for p in ps],
+                        [cols[a][b] for a, b in quad]))
+    return out
+
+
+def _missing_tile(atlas, piece, rng, x0, x1, y0, y1):
+    """The open tile's insides, its grid rails, a cable, and the tile itself broken on the carpet below."""
+    top, zf = piece['top'], piece['floor']
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    out = []
+    ins = 'insulation'
+    # the four sides of the dark above, facing in, darker further up; its roof
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    for i in range(4):
+        (ax, ay), (bx, by) = corners[i], corners[(i + 1) % 4]
+        pts = [Vector((ax, ay, top)), Vector((bx, by, top)), Vector((bx, by, top + PLENUM)), Vector((ax, ay, top + PLENUM))]
+        mid = (pts[0] + pts[1]) / 2
+        n = (pts[1] - pts[0]).cross(pts[3] - pts[0])
+        if n.dot(Vector((cx, cy, mid.z)) - mid) < 0:
+            pts = pts[::-1]
+        uvs = [atlas.uv(ins, (0.0 if p in (pts[0], pts[3]) else 1.0), (p.z - top) / PLENUM) for p in pts]
+        cols = [(k, k * 0.95, k * 0.88, 1.0) for k in (0.42 * (1.0 - 0.7 * (p.z - top) / PLENUM) for p in pts)]
+        out.append(('props', pts, uvs, cols))
+    roof = [Vector((x, y, top + PLENUM)) for x, y in reversed(corners)]
+    out.append(('props', roof[::-1] if (roof[1] - roof[0]).cross(roof[2] - roof[0]).z > 0 else roof,
+                [atlas.uv(ins, u, v) for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))], [(0.1, 0.095, 0.09, 1.0)] * 4))
+    # a duct crossing it
+    dy = cy + rng.uniform(-4.0, 4.0)
+    r = rng.uniform(2.5, 3.4)
+    sides = 12
+    for i in range(sides):
+        a0, a1 = 2 * math.pi * i / sides, 2 * math.pi * (i + 1) / sides
+        p0 = [Vector((x, dy + r * math.cos(a), top + 8.0 + r * math.sin(a))) for x, a in ((x0, a0), (x1, a0))]
+        p1 = [Vector((x, dy + r * math.cos(a), top + 8.0 + r * math.sin(a))) for x, a in ((x1, a1), (x0, a1))]
+        pts = [p0[0], p0[1], p1[0], p1[1]]
+        down = max(0.0, -math.sin((a0 + a1) / 2))
+        k = 0.22 + 0.3 * down
+        out.append(('props', pts, [atlas.uv('duct', u, v) for u, v in ((0, i / sides), (1, i / sides),
+                                                                         (1, (i + 1) / sides), (0, (i + 1) / sides))],
+                    [(k, k, k * 0.96, 1.0)] * 4))
+    # the grid's rails round the hole, standing a little below the tiles
+    rail = atlas.colour((0.6, 0.58, 0.52))
+    for lo, hi in (((x0 - 0.35, y0 - 0.35, top - 0.45), (x1 + 0.35, y0 + 0.35, top)),
+                   ((x0 - 0.35, y1 - 0.35, top - 0.45), (x1 + 0.35, y1 + 0.35, top)),
+                   ((x0 - 0.35, y0 + 0.35, top - 0.45), (x0 + 0.35, y1 - 0.35, top)),
+                   ((x1 - 0.35, y0 + 0.35, top - 0.45), (x1 + 0.35, y1 - 0.35, top))):
+        out += _box_faces(atlas, rail, lo, hi, 0.85, skip=('+z',))
+    # a cable come loose, hanging out of the hole
+    black = atlas.colour((0.08, 0.08, 0.08))
+    hx, hy = x0 + rng.uniform(4.0, 16.0), y0 + rng.uniform(4.0, 16.0)
+    length = rng.uniform(10.0, 20.0)
+    sway = rng.uniform(0, 6.28)
+    path = [Vector((hx + 2.2 * math.sin(t * 2.4 + sway) * t, hy + 1.6 * math.sin(t * 1.7) * t, top + 4.0 - length * t))
+            for t in (i / 10 for i in range(11))]
+    for a, b in zip(path, path[1:]):
+        d = (b - a).normalized()
+        u = d.orthogonal().normalized() * 0.24
+        v = d.cross(u)
+        ring = [u * math.cos(2 * math.pi * i / 6) + v * math.sin(2 * math.pi * i / 6) for i in range(6)]
+        for i in range(6):
+            j = (i + 1) % 6
+            out.append(('props', [a + ring[i], a + ring[j], b + ring[j], b + ring[i]], [atlas.uv(black, 0.5, 0.5)] * 4,
+                        [(0.5, 0.5, 0.5, 1.0)] * 4))
+    # the tile on the carpet, a corner broken off it and lying near by, crumbs round it
+    yaw = rng.uniform(0, 2 * math.pi)
+    at = Vector((cx + rng.uniform(-7, 7), cy + rng.uniform(-7, 7), zf))
+    tilt = math.radians(rng.uniform(2.0, 6.0))
+    m = (Matrix.Translation(at) @ Matrix.Rotation(yaw, 4, 'Z') @ Matrix.Translation((0, 0, 0.3)) @
+         Matrix.Rotation(tilt, 4, 'X'))
+    h = TILE / 2 - 0.3
+    cut = rng.uniform(4.0, 7.0)
+    outline = [(-h, -h), (h, -h), (h, h - cut), (h - cut, h), (-h, h)]
+    tile_k = lambda p: shade('floor', p, zf, piece)
+    top_pts = [m @ Vector((x, y, 0.25)) for x, y in outline]
+    out.append(('ceiling', top_pts, [((x + h) / (2 * h) * 0.25, (y + h) / (2 * h) * 0.25) for x, y in outline],
+                [tuple(c * 1.15 if i < 3 else c for i, c in enumerate(tile_k(p))) for p in top_pts]))
+    edge = atlas.colour((0.78, 0.76, 0.7))
+    for i in range(len(outline)):
+        (ax, ay), (bx, by) = outline[i], outline[(i + 1) % len(outline)]
+        pts = [m @ Vector(p) for p in ((ax, ay, -0.25), (bx, by, -0.25), (bx, by, 0.25), (ax, ay, 0.25))]
+        out.append(('props', pts, [atlas.uv(edge, 0.5, 0.5)] * 4, [(0.6, 0.58, 0.52, 1.0)] * 4))
+    corner = [(h - cut, h), (h, h - cut), (h, h)]
+    m2 = (Matrix.Translation(at + Vector((rng.uniform(-14, 14), rng.uniform(-14, 14), 0.25))) @
+          Matrix.Rotation(rng.uniform(0, 6.28), 4, 'Z') @ Matrix.Translation((-(h - cut / 3), -(h - cut / 3), 0)))
+    pts = [m2 @ Vector((x, y, 0.2)) for x, y in corner]
+    out.append(('ceiling', pts, [((x + h) / (2 * h) * 0.25, (y + h) / (2 * h) * 0.25) for x, y in corner],
+                [tile_k(p) for p in pts]))
+    crumb = atlas.colour((0.82, 0.8, 0.74))
+    for _ in range(rng.randint(4, 8)):
+        p = at + Vector((rng.uniform(-13, 13), rng.uniform(-13, 13), 0.0))
+        s = rng.uniform(0.4, 1.1)
+        out += _box_faces(atlas, crumb, (p.x - s, p.y - s * 0.7, zf), (p.x + s, p.y + s * 0.7, zf + s * 0.5), 0.75,
+                          skip=('-z',))
+    return out
 
 
 def remodel(ob, square, piece):
@@ -583,6 +839,10 @@ def remodel(ob, square, piece):
             for zf in sorted({round(f[zf_layer], 2) for f in bm.faces if f.material_index == 0}):
                 planes += [((0, 0, zf + BASE), (0, 0, 1)), ((0, 0, zf + 12.0), (0, 0, 1))]
         planes.append(((0, 0, top - 8.0), (0, 0, 1)))
+        if piece['leaks']:  # finer bands and columns where water runs down the walls
+            planes += [((0, 0, top - d), (0, 0, 1)) for d in (3.0, 14.0, 20.0, 27.0, 34.0, 42.0)]
+            for at, n, t, w, _, _ in piece['leaks']:
+                planes += [(tuple(at + t * (w * f)), tuple(t)) for f in (-1.6, -1.0, -0.5, 0.0, 0.5, 1.0, 1.6)]
         for co, no in planes:
             bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-4, plane_co=co,
                                    plane_no=no)
@@ -591,6 +851,7 @@ def remodel(ob, square, piece):
             z = f.calc_center_median().z
             if f[zf_layer] - 0.5 < z < f[zf_layer] + BASE:
                 f.material_index = slots.index('base')
+    extras = ceiling_detail(bm, piece, slots) if not piece['stairs'] and not piece['keep'] else []
     # One speck far under the floor: a mesh whose points are the temple's (a wall already below the ceiling)
     # would stay the temple's, stone texture and all.
     speck = bm.faces.new([bm.verts.new(p) for p in ((0, 0, -500), (0.01, 0, -500), (0, 0.01, -500))])
@@ -618,6 +879,15 @@ def remodel(ob, square, piece):
                     u, v = along / WALL_PERIOD, (CEIL - gy) / WALL_PERIOD
             loop[uv].uv = (u, 1.0 - v)  # Blender's v runs up; the exporter flips it back
             loop[col] = shade(role, p, zf, piece)
+    for role, pts, uvs, cols in extras:  # the ceiling's broken, sagging and stained tiles: their own UVs and light
+        try:
+            face = bm.faces.new([bm.verts.new(p) for p in pts])
+        except ValueError:
+            continue
+        face.material_index = slots.index(role)
+        for loop, (u, v), c in zip(face.loops, uvs, cols):
+            loop[uv].uv = (u, 1.0 - v)
+            loop[col] = c
     bm.transform(to_world.inverted())
 
     new = bpy.data.meshes.new(me.name + '_btw')
@@ -640,13 +910,16 @@ def main():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(mod_dir))), 'ModManager'))
     import modelkit
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import fixtures
     import props
     from glb import shading_first
 
     assets, models = copy_pack(data, mod_data)
     copy_textures(data, mod_data)
-    lib = props.library(data, mod_data)
-    placed = {}  # piece model: its odd objects [(slot, pose)]
+    atlas = props.Atlas()
+    lib = props.library(data, atlas)
+    fixtures.paint(atlas)
+    placed = {}  # piece model: its odd objects and fixtures [(object name, pose)]
     rel_assets = f'dun/mpd_pack/{NEW_MAP}.mpd.assets'
     temp = os.path.join(bpy.app.tempdir or os.path.dirname(os.path.abspath(__file__)), 'btw_room.glb')
     done, rooms = 0, []
@@ -670,6 +943,7 @@ def main():
         squared = [[(*square.get((round(x, 2), round(y, 2)), (x, y)), z) for x, y, z in t] for t in world]
         piece = piece_setup(name, squared)
         piece['keep'] = keep
+        piece['atlas'] = atlas
         coll = os.path.join(assets, name.rsplit('_', 1)[0] + '_a.gltf')
         piece['drop'], piece['pillars'] = fittings(squared, collision_walls(coll, keep) if os.path.exists(coll) else [],
                                                    piece['floor'], piece['stairs'])
@@ -680,12 +954,17 @@ def main():
             floor_slot = list(MATS).index('floor')
             floor = [ob.matrix_world @ poly.center for ob in meshes for poly in ob.data.polygons
                      if poly.material_index == floor_slot and abs((ob.matrix_world @ poly.center).z - piece['floor']) < 1.0]
+            # the walls as remodelled (raised to the ceiling, squared): where things hang and lean
+            piece['walls'] = finished_walls(meshes)
+            piece['free_tiles'] = free_tiles(meshes, piece)
             items = props.slots(name, piece, lib, floor)
-            for slot, prop, pose, mode in items:
-                props.add_slot(slot, prop, pose, piece)
-            if items:
-                placed[name] = [(slot, pose) for slot, _, pose, _ in items]
-                fitted += ', objects ' + ' '.join(f'{prop["name"]}/{mode}' for _, prop, _, mode in items)
+            placed[name] = [(slot, props.add_slot(slot, parts, piece)) for slot, parts, _ in items]
+            fits = fixtures.fixtures(name, piece, floor, atlas)
+            for obj, faces, mats, pose, _ in fits:
+                props.add_mesh(obj, faces, mats)
+                placed[name].append((obj, pose))
+            fitted += (f', {piece.get("ceiling_plan")} ceiling, {len(piece["leaks"])} leak(s), objects '
+                       + ' '.join(what for _, _, what in items) + '; fixtures ' + ', '.join(f[4] for f in fits))
         bpy.ops.export_scene.gltf(filepath=temp, export_format='GLB', export_yup=True, export_apply=False,
                                   export_texcoords=True, export_normals=True, export_materials='EXPORT',
                                   export_vertex_color='ACTIVE', export_image_format='NONE', export_animations=False, export_skins=False,
@@ -698,7 +977,35 @@ def main():
     print(f'btw: {done} room pieces remodelled')
     for suffix in ('_a', '_v'):
         square_collision(assets, os.path.join(mod_data, 'dun', 'mpd_pack', NEW_MAP + '.mpd'), rooms, suffix)
-    props.write_additions(mod_data, NEW_MAP + '.mpd', assets, placed)
+    props.write_additions(mod_data, NEW_MAP + '.mpd', assets, {k: v for k, v in placed.items() if v})
+    atlas.save(mod_data)
+
+
+def finished_walls(meshes):
+    """A BVH of the remodelled meshes' walls and baseboards, Blender world."""
+    verts, polys = [], []
+    roles = [list(MATS).index('wall'), list(MATS).index('base')]
+    for ob in meshes:
+        me = ob.data
+        for poly in me.polygons:
+            if poly.material_index in roles:
+                polys.append(list(range(len(verts), len(verts) + len(poly.vertices))))
+                verts += [ob.matrix_world @ me.vertices[i].co for i in poly.vertices]
+    return BVHTree.FromPolygons(verts, polys) if polys else None
+
+
+def free_tiles(meshes, piece):
+    """The centres (Blender x, y) of whole ceiling tiles still flat at the ceiling (not a light panel)."""
+    area = {}
+    ceiling = list(MATS).index('ceiling')
+    for ob in meshes:
+        for poly in ob.data.polygons:
+            c = ob.matrix_world @ poly.center
+            if poly.material_index == ceiling and abs(c.z - piece['top']) < 0.01:
+                k = (math.floor(c.x / TILE), math.floor(-c.y / TILE))
+                area[k] = area.get(k, 0.0) + poly.area
+    return [((kx + 0.5) * TILE, -(kz + 0.5) * TILE) for (kx, kz), a in sorted(area.items())
+            if abs(a - TILE * TILE) < 1.0 and (kx % 4, kz % 4) not in PANELS]
 
 
 main()
