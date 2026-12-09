@@ -1,6 +1,6 @@
 {
   "name": "Shops (Creation Kit)",
   "version": "1.0",
-  "author": "Claude",
+  "author": "rebel",
   "description": "Code mod: lets a project change what each shop sells (gameplay/items/shops.json, edited in the Creation Kit's Shops table). Needs a rebuild (Build & Play)."
 }
