@@ -1,6 +1,6 @@
 --- a/port/include/game/savedata.hpp
 +++ b/port/include/game/savedata.hpp
-@@ -342,4 +342,13 @@
+@@ -342,4 +342,17 @@
  
      /**
 +     * Fishing Overhaul mod: its fish guide's record (192 bytes) in the slot's spare bytes, which retail never reads
@@ -10,6 +10,10 @@
 +
 +    /** Fishing Overhaul mod: 112 more bytes (v0.4's record) in unk_5E0, which retail never reads or writes. */
 +    char *FishingMoreBytes() { return unk_5E0; }
++
++    /** Fishing Overhaul mod: the leaderboard and Mardan Garayan count, put back after a catch of a kind of its own. */
++    SV_FISH_DATA *FishingRanks() { return fish_data; }
++    s32          &FishingMardanCaught() { return mardan_garayan_caught; }
 +
 +    /**
       * Returns the state of the Mardan Garayan fishing quest.
@@ -43,7 +47,7 @@
      }
 --- a/port/src/game/ebattle.cpp
 +++ b/port/src/game/ebattle.cpp
-@@ -2073,4 +2073,9 @@
+@@ -2073,4 +2073,10 @@
      }
  
 +    // Fishing Overhaul mod, game/fishing_overhaul.cpp
@@ -51,9 +55,10 @@
 +    int        FishingFightStep(bool start, float *pull);
 +    bool       FishingCaught(int size_cm);
 +    bool       FishingKeepStep();
++    void       FishingCatchMes();
      float      float_weight = -1.0f;
      float      hook_weight = -1.0f;
-@@ -2105,4 +2110,10 @@
+@@ -2105,4 +2111,10 @@
                  break;
              case ED_FISHING_STAND:
 +                if (FishingGuideStand()) { // Fishing Overhaul mod: the fish guide is open
@@ -64,7 +69,7 @@
 +
                  if (st_cnt > 120) {
                      EdFishingWalkHelpMes(FishingGetEsaItemNo());
-@@ -2299,8 +2310,18 @@
+@@ -2299,8 +2311,18 @@
                  break;
              }
 -            case ED_FISHING_BATTLE:
@@ -86,7 +91,7 @@
 +                if (fight > 0 && st_cnt > 120 && ReadBGSync() == 0) {
                      BG_READ_INFO  *read_info = GetReadBGFile(0);
                      u_int         *fish_data = nullptr;
-@@ -2321,7 +2342,9 @@
+@@ -2321,7 +2343,9 @@
                  }
  
 -                GamePad.SetVibration(1, rand() % 40 + 80, 10);
@@ -97,7 +102,7 @@
 +            }
              case ED_FISHING_LANDED:
                  chara_fishing = ED_FISHING_RESULT;
-@@ -2366,4 +2389,9 @@
+@@ -2366,4 +2390,9 @@
                              int fish_kind = FishingGetAngleFishSize(&size, &fish_points);
  
 +                            if (fish_kind >= 0 && FishingCaught(size)) { // Fishing Overhaul mod: into the fish guide
@@ -107,7 +112,13 @@
 +
                              if (fish_kind < 0) {
                                  fishing_mes = ED_FISHING_MES_DONE;
-@@ -2400,4 +2428,8 @@
+@@ -2382,4 +2411,5 @@
+                                 EditMes1.values[1] = fish_points;
+                                 EditMes1.values[2] = SaveData->GetFishingPoint();
++                                FishingCatchMes(); // Fishing Overhaul mod: a kind of its own is named, not its model
+                                 EditMes1.tail_on = false;
+                                 EditMes1.auto_pos = MES_POS_TOP_LEFT;
+@@ -2400,4 +2430,8 @@
                              break;
                          case ED_FISHING_MES_DONE:
 +                            if (FishingKeepStep()) { // Fishing Overhaul mod: keep it in the aquarium, or let it go
@@ -118,14 +129,43 @@
                              chara->SetMotion(0, 0);
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -2245,4 +2245,6 @@
+@@ -2119,4 +2119,28 @@
+     }
+ 
++    // Fishing Overhaul mod: fishing at a spot fishing.json places, by the mod's own script (gedit/fishing/spot.stb)
++    if (GameMode != ED_MODE_EVENT && start_system_event <= 0) {
++        char *FishingSpotScene(int pending, int *program); // game/fishing_overhaul.cpp
++        int   program = 0;
++        if (char *scene = FishingSpotScene(start_event_no, &program); scene != nullptr) {
++            if (start_event_no <= 0) {
++                sceVu0FVECTOR camera_pos;
++                sceVu0FVECTOR camera_ref;
++                NowCamera->GetPos(camera_pos);
++                NowCamera->GetRef(camera_ref);
++                EventCamera.FollowOff();
++                EventCamera.SetPos(camera_pos);
++                EventCamera.SetRef(camera_ref);
++                EventCamera.Step(-1);
++            }
++            start_event_no = -1;
++            if (EdEventInit(program, &EdWorkBuffer, scene) != 0) {
++                EdInitMesParam();
++                EdInitDrawDay();
++                GameMode = ED_MODE_EVENT;
++            }
++        }
++    }
++
+     if (GameMode != ED_MODE_EVENT) {
+         auto *player = static_cast<CMainChara *>(Chara);
+@@ -2245,4 +2269,6 @@
  }
  
 +void FishingOverhaulDraw(); // Fishing Overhaul mod, game/fishing_overhaul.cpp
 +
  namespace {
  // How far from the player retail draws a villager (KeepNearVillagers, editloop3.cpp); the port
-@@ -2748,4 +2750,6 @@
+@@ -2748,4 +2774,6 @@
              }
          }
 +

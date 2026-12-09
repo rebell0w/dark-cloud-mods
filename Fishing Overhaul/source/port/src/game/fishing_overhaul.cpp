@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "battlemenu/internal.hpp"
+#include "clsmes.hpp"
+#include "dialog/framework.hpp"
 #include "data/data_read.hpp"
 #include "ebattle.hpp"
 #include "edit.hpp"
@@ -34,8 +36,12 @@
 #include "itemdata.hpp"
 #include "localize/localize.hpp"
 #include "menu_draw.hpp"
+#include "npcharacter.hpp"
 #include "dngstatusdata.hpp"
+#include "main.hpp"
+#include "editmapscript.hpp"
 #include "savedata.hpp"
+#include "text/gametext.hpp"
 #include "ui/framework.hpp"
 
 namespace dc::game {
@@ -89,11 +95,22 @@ struct Spawn {
     std::array<float, 4> season{1, 1, 1, 1};
 };
 
+// Where a spot of the mod's own is ("place" in fishing.json): in a town, by the water. The towns' own five spots
+// (0-4) have their boards; a placed one starts with {circle} where the angler stands (data/gedit/fishing/spot.stb).
+struct Place {
+    int                  town = -1;              // MapNo: 0 Norune, 1 Matataki, 2 Queens, 3 Muska Lacka, 4 Yellow Drops
+    std::array<float, 4> angler{};               // where he stands: x, y, z, and facing (radians)
+    std::array<float, 4> fish_area{};            // where the fish swim: min x, min z, max x, max z
+    std::array<float, 2> water{-13.0f, -45.0f}; // the water's level near and far, below the angler (the towns': -13, -30 to -45)
+    float                radius = 30.0f;         // how near his place Cross starts fishing
+};
+
 struct Spot {
     std::string        name;
     int                count = 4;
     int                rain_bonus = 0; // one more fish in the rain
     std::vector<Spawn> fish;
+    Place              place;
 };
 
 // A rod it can grow into, as Dark Cloud's weapons build up: at this +level, once that fish is caught (-1: any).
@@ -203,7 +220,37 @@ struct Quest {
     int         item = 0;
     int         points = 0;
     int         after = -1; // a quest done before this one is offered
+    int         town = -1, villager = -1; // who to talk to about it (the dialog framework's map and villager numbers)
 };
+
+// The towns' villagers by name (the game's own list, gedit.system.editsys 1000 + 100 * town + villager): a request's
+// giver named here is asked about in town, unless the request gives "town" and "villager" itself.
+struct Villager {
+    const char *name;
+    int         town, villager;
+};
+constexpr Villager kVillagers[] = {
+    {"Claude", 0, 1},  {"Komacho", 0, 2}, {"Macho", 0, 3},       {"Hag", 0, 4},          {"Pike", 0, 5},      {"Paige", 0, 6},
+    {"Carl", 0, 7},    {"Alnet", 0, 8},   {"Gina", 0, 9},        {"Laura", 0, 10},       {"Gaffer", 0, 11},   {"Renee", 0, 12},
+    {"Mayor", 0, 13},  {"Bunbuku", 1, 1}, {"Kululu", 1, 2},      {"Cacao", 1, 3},        {"Couscous", 1, 4},  {"Gob", 1, 5},
+    {"Mr. Mustache", 1, 6}, {"Pao", 1, 7}, {"Kye", 1, 8},        {"Momo", 1, 9},         {"Ro", 1, 10},       {"Annie", 1, 11},
+    {"Jack", 2, 0},    {"Ruty", 2, 1},    {"Lana", 2, 2},        {"Suzy", 2, 3},         {"Joker", 2, 4},     {"Basker", 2, 5},
+    {"King", 2, 6},    {"Stu", 2, 7},     {"Jake", 2, 8},        {"Yaya", 2, 9},         {"Wilder", 2, 10},   {"Sam", 2, 11},
+    {"Phil", 2, 12},   {"Chief Bonka", 3, 0}, {"Jibubu", 3, 1},  {"Zabo", 3, 2},         {"Mikara", 3, 3},    {"Nagita", 3, 4},
+    {"Devia", 3, 5},   {"Enga", 3, 6},    {"Brooke", 3, 7},      {"Gron", 3, 8},         {"Toto", 3, 9},      {"Gosuke", 3, 10},
+    {"Amuleo", 4, 0},  {"Gotch", 4, 1},   {"Tomahon", 4, 2},     {"Boon", 4, 3},
+};
+constexpr std::array<const char *, 5> kTownNames = {"Norune", "Matataki", "Queens", "Muska Lacka", "Yellow Drops"};
+
+void FindVillager(Quest &q) {
+    for (const Villager &v : kVillagers) {
+        if (q.giver == v.name) {
+            q.town = v.town;
+            q.villager = v.villager;
+            return;
+        }
+    }
+}
 
 constexpr int kMaxMutations = 7, kMaxOdd = 32, kMaxClasses = 4, kMaxContests = 8, kMaxTank = 10, kMaxQuests = 32;
 
@@ -395,6 +442,14 @@ std::vector<Quest> Quests() {
     };
 }
 
+std::vector<Quest> QuestsAsked() {
+    std::vector<Quest> list = Quests();
+    for (Quest &q : list) {
+        FindVillager(q);
+    }
+    return list;
+}
+
 Data Defaults() {
     Data d;
     // fish.cpp's fish_info, its names (meswin.system 30-49) and a fight for each.
@@ -459,10 +514,15 @@ Data Defaults() {
                         Sp(5, 1.6f, kRareHours), Sp(17, 0.4f, kRareHours),
                         Sp(22, 4, {0, 0, 1, 0}, {1, 1, 1, 1, 3}, {1, 2, 1, .5f})}});
     d.spots.back().fish.insert(d.spots.back().fish.end(), more[4].begin(), more[4].end());
+    // spot 5: Norune's pond from its south bank, the mod's own placed spot (Cross there): the reedy shallows
+    d.spots.push_back({"Norune Pond Bank", 3, 1,
+                       {Sp(23, 30), Sp(24, 30, {1, 1.5f, 1, 1}), Sp(25, 25), Sp(26, 25, {1, 1, 1, 1.5f}), Sp(7, 15, {1, 1, 2, 1}),
+                        Sp(27, 6, {0, .5f, 1.5f, 0})}});
+    d.spots.back().place = {0, {105, 0, 380, 1.571f}, {155, 320, 275, 440}};
 
     // Tackle: rods are bought with fishing points at the guide; lures come from prizes.
     d.rods = Rods();
-    d.quests = Quests();
+    d.quests = QuestsAsked();
     d.lures = {{"Heavy Spoon", 1.0f, 0.35f, 1.0f, {}},
                {"Glow Lure", 2.5f, 0.0f, 1.0f, {}},
                {"Gold Spinner", 1.0f, 0.0f, 1.5f, {}},
@@ -719,6 +779,11 @@ void ReadQuests(const Json &doc, Data &data) {
             q.item = std::max(0, Int(j, "item", 0));
             q.points = std::clamp(Int(j, "points", 0), 0, 9999);
             q.after = Int(j, "after", -1);
+            FindVillager(q); // by name; "town" and "villager" (0 and up) say who it is instead
+            if (Int(j, "town", -1) >= 0 && Int(j, "villager", -1) >= 0) {
+                q.town = Int(j, "town", -1);
+                q.villager = Int(j, "villager", -1);
+            }
             data.quests.push_back(std::move(q));
         }
     }
@@ -822,6 +887,36 @@ double Round(float v) { // 0.2f writes as 0.2, not 0.20000000298
     return std::round(static_cast<double>(v) * 10000.0) / 10000.0;
 }
 
+// "place": {"town", "angler": [x, y, z, facing], "fish_area": [min x, min z, max x, max z], "water": [near, far], "radius"}.
+template <std::size_t N>
+std::array<float, N> Floats(const Json &j, const char *key, std::array<float, N> fallback) {
+    if (j.contains(key) && j[key].is_array() && j[key].size() == N) {
+        for (std::size_t i = 0; i < N; i++) {
+            fallback[i] = j[key][i].is_number() ? j[key][i].get<float>() : fallback[i];
+        }
+    }
+    return fallback;
+}
+
+Place ReadPlace(const Json &j) {
+    Place p;
+    if (!j.is_object()) {
+        return p; // null: the spot has no place
+    }
+    p.town = std::clamp(Int(j, "town", -1), -1, 4);
+    p.angler = Floats(j, "angler", p.angler);
+    p.fish_area = Floats(j, "fish_area", p.fish_area);
+    if (p.fish_area[0] > p.fish_area[2]) {
+        std::swap(p.fish_area[0], p.fish_area[2]);
+    }
+    if (p.fish_area[1] > p.fish_area[3]) {
+        std::swap(p.fish_area[1], p.fish_area[3]);
+    }
+    p.water = Floats(j, "water", p.water);
+    p.radius = std::clamp(Num(j, "radius", p.radius), 5.0f, 200.0f);
+    return p;
+}
+
 template <std::size_t N>
 Json Keyed(const std::array<float, N> &values, const std::array<const char *, N> &keys, bool skip_zero) {
     Json out = Json::object();
@@ -857,6 +952,11 @@ Json ToJson(const Data &d) {
                             {"weather", Keyed(s.weather, kWeathers, false)}, {"season", Keyed(s.season, kSeasons, false)}});
         }
         doc["spots"][std::to_string(n)] = {{"name", spot.name}, {"count", spot.count}, {"rain_bonus", spot.rain_bonus}, {"fish", fish}};
+        if (const Place &p = spot.place; p.town >= 0) {
+            auto r = [](auto a) { Json out = Json::array(); for (float v : a) { out.push_back(Round(v)); } return out; };
+            doc["spots"][std::to_string(n)]["place"] = {{"town", p.town}, {"angler", r(p.angler)}, {"fish_area", r(p.fish_area)},
+                                                        {"water", r(p.water)}, {"radius", Round(p.radius)}};
+        }
     }
     doc["rods"] = Json::array();
     for (const Rod &r : d.rods) {
@@ -922,16 +1022,20 @@ Json ToJson(const Data &d) {
     doc["quests"] = Json::array();
     for (const Quest &q : d.quests) {
         doc["quests"].push_back({{"giver", q.giver}, {"text", q.text}, {"fish", q.fish}, {"min_cm", q.min_cm}, {"colour", q.colour},
-                                 {"time", q.time}, {"spot", q.spot}, {"item", q.item}, {"points", q.points}, {"after", q.after}});
+                                 {"time", q.time}, {"spot", q.spot}, {"item", q.item}, {"points", q.points}, {"after", q.after},
+                                 {"town", q.town}, {"villager", q.villager}});
     }
     return doc;
 }
 
+bool g_fish_reload = false; // the console's "fish reload": read fishing.json again
+
 const Data &FishData() {
     static Data data;
-    if (data.generation == dc::data::DataReadGeneration()) {
+    if (data.generation == dc::data::DataReadGeneration() && !g_fish_reload) {
         return data;
     }
+    g_fish_reload = false;
     data = Defaults();
     data.generation = dc::data::DataReadGeneration();
     std::vector<std::uint8_t> bytes;
@@ -964,6 +1068,9 @@ const Data &FishData() {
                 spot.name = value.value("name", spot.name);
                 spot.count = std::clamp(value.value("count", spot.count), 1, kSlots);
                 spot.rain_bonus = std::clamp(value.value("rain_bonus", spot.rain_bonus), 0, kSlots);
+                if (value.contains("place")) {
+                    spot.place = ReadPlace(value["place"]);
+                }
                 if (value.contains("fish") && value["fish"].is_array()) {
                     spot.fish.clear();
                     for (const Json &s : value["fish"]) {
@@ -1446,6 +1553,17 @@ int         g_odd_shown = -1;
 std::string g_odd_line;
 // Keeping the fish just landed: asked once the game's message is read.
 bool g_keep_ask = false;
+// A kind of the mod's own (a borrowed model): the game's message gets its name, and the game's leaderboard and
+// Mardan Garayan count (which go by the model) are put back as they were before the catch.
+bool                            g_own_catch = false;
+std::array<SV_FISH_DATA, 64>    g_ranks_before{};
+int                             g_mardan_before = 0, g_mardan_num_before = 0;
+dc::text::GameTextFile          g_catch_text;
+bool                            g_catch_overlay = false;
+// A placed spot (Place) being fished at, or -1.
+int                             g_placed = -1;
+// Tests and the console's "fish bite": every fish in the water is this one, or -1.
+int                             g_force_fish = -1;
 int  g_keep_frames = 0;
 int  g_keep_id = -1, g_keep_cm = 0, g_keep_colour = -1, g_fp_before = 0, g_keep_given = 0, g_keep_pick = 0;
 
@@ -3318,6 +3436,9 @@ void DrawQuests(int kX, int top) {
         line(LocalizeFormat(LocalizeText("fishing.quest.spot", "Caught at %1"), {SpotName(q.spot)}));
     }
     line(LocalizeFormat(LocalizeText("fishing.quest.reward", "Reward:  %1"), {PrizeText(QuestReward(q))}));
+    if (q.town >= 0 && q.town < static_cast<int>(kTownNames.size()) && !QuestDone(g_quest_sel)) {
+        line(LocalizeFormat(LocalizeText("fishing.quest.where", "Ask %1 about it in %2"), {q.giver, kTownNames[q.town]}), ui::ColorWhite, 0x70);
+    }
     dy += 8;
     line(QuestDone(g_quest_sel) ? LocalizeText("fishing.quest.thanks", "Done. They are very pleased.")
                                 : LocalizeText("fishing.quest.how", "Land one and it is theirs."),
@@ -3405,9 +3526,417 @@ void DrawFight() {
     PutText(hint, kX, kY + 88, g_fight.running || g_slip ? ui::ColorYellow : ui::ColorWhite, 0.66f);
 }
 
+// ---------------------------------------------------------------- v0.5: asked in town, placed spots, the console
+
+// What the villager says when asked about their request (the dialog framework's window wraps it).
+std::string QuestTalkText(int q) {
+    const Data  &d = FishData();
+    const Quest &r = d.quests[q];
+    const std::string fish = r.fish >= 0 && r.fish < static_cast<int>(d.fish.size()) ? d.fish[r.fish].name : LocalizeText("fishing.quest.any", "any fish");
+    if (QuestDone(q)) {
+        return LocalizeFormat(LocalizeText("fishing.quest.talk_done", "Thank you again for the %1!"), {r.fish >= 0 ? fish : LocalizeText("fishing.quest.fish_word", "fish")});
+    }
+    std::string text = r.text + "\n\n" + LocalizeFormat(LocalizeText("fishing.quest.fish", "Wants:  %1"), {fish});
+    if (r.min_cm > 0) {
+        text += ", " + LocalizeFormat(LocalizeText("fishing.quest.size", "At least %1cm"), {std::to_string(r.min_cm)});
+    }
+    return text + "\n" + LocalizeFormat(LocalizeText("fishing.quest.reward", "Reward:  %1"), {PrizeText(QuestReward(r))});
+}
+
+// A villager with a request (Quest town/villager) gets "About fishing..." in their talk menu.
+void RegisterTalk() {
+    dc::dialog::RegisterOptionProvider([](const dc::dialog::NpcContext &ctx, std::vector<dc::dialog::ChoiceItem> &out) {
+        const Data &d = FishData();
+        int         pick = -1;
+        for (int q = 0; q < static_cast<int>(d.quests.size()); q++) {
+            const Quest &r = d.quests[q];
+            if (r.town != ctx.map_no || r.villager != ctx.npc_id || (!QuestOpen(q) && !QuestDone(q))) {
+                continue;
+            }
+            if (pick < 0 || (QuestOpen(q) && !QuestOpen(pick))) { // the one still open first
+                pick = q;
+            }
+        }
+        if (std::getenv("KZ_FISHING_LOG") != nullptr) {
+            std::fprintf(stderr, "fishing: talking to town %d villager %d, request %d\n", ctx.map_no, ctx.npc_id, pick);
+        }
+        if (pick < 0) {
+            return;
+        }
+        dc::dialog::ChoiceItem c;
+        c.id = "fishing.request";
+        c.label_key = "fishing.quest.talk";
+        c.fallback_label = "About fishing...";
+        c.color = QuestOpen(pick) ? dc::dialog::ChoiceColor::Highlight : dc::dialog::ChoiceColor::White;
+        c.on_select = [pick](dc::dialog::ISessionController &session) { session.PushRawMessage(QuestTalkText(pick)); };
+        out.push_back(std::move(c));
+    });
+}
+
+// The villager (EdVillager) standing within range of the player, or -1.
+int NearVillager(float range) {
+    float pos[4] = {}, at[4] = {};
+    Chara->GetPosition(pos);
+    for (int i = 0; i < 10; i++) {
+        if (EdVillager[i].draw_enabled != 0) {
+            EdVillager[i].GetPosition(at);
+            if (std::hypot(pos[0] - at[0], pos[2] - at[2]) <= range) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+// The placed spot (Spot::place) the player stands at in this town, or -1; none with a villager close, whom Circle
+// talks to.
+int NearPlace() {
+    const Data &d = FishData();
+    if (Chara == nullptr || NearVillager(40.0f) >= 0) {
+        return -1;
+    }
+    float pos[4] = {};
+    Chara->GetPosition(pos);
+    for (int s = 0; s < static_cast<int>(d.spots.size()); s++) {
+        const Place &p = d.spots[s].place;
+        if (p.town >= 0 && p.town == MapNo && !d.spots[s].fish.empty() &&
+            std::hypot(pos[0] - p.angler[0], pos[2] - p.angler[2]) <= p.radius) {
+            return s;
+        }
+    }
+    return -1;
+}
+
+// gedit/fishing/spot.stb with spot s's numbers written over its 91xx stand-ins (see that script).
+std::vector<std::uint8_t> g_spot_script, g_spot_run;
+
+bool FillSpot(int s) {
+    const Data &d = FishData();
+    if (s < 0 || s >= static_cast<int>(d.spots.size()) || d.spots[s].place.town < 0) {
+        return false;
+    }
+    if (g_spot_script.empty() && !dc::data::DataReadReadFile("gedit/fishing/spot.stb", g_spot_script)) {
+        std::fprintf(stderr, "fishing: no gedit/fishing/spot.stb, so no placed spots\n");
+        return false;
+    }
+    const Place &p = d.spots[s].place;
+    const auto  &a = p.angler;
+    const auto  &f = p.fish_area;
+    g_spot_run = g_spot_script;
+    bool ok = true;
+    auto put = [&](auto stand_in, auto value) {
+        static_assert(sizeof(stand_in) == 4 && sizeof(value) == 4);
+        std::uint8_t from[4], to[4];
+        std::memcpy(from, &stand_in, 4);
+        std::memcpy(to, &value, 4);
+        const auto at = std::search(g_spot_run.begin(), g_spot_run.end(), from, from + 4);
+        ok = ok && at != g_spot_run.end();
+        if (at != g_spot_run.end()) {
+            std::copy(to, to + 4, at);
+        }
+    };
+    constexpr float kMargin = 100.0f; // the water's area: the fish's and the angler's, with room around (as the towns')
+    put(9101, s);
+    put(9102.0f, std::min(f[0], a[0]) - kMargin);
+    put(9103.0f, std::min(f[1], a[2]) - kMargin);
+    put(9104.0f, std::max(f[2], a[0]) + kMargin);
+    put(9105.0f, std::max(f[3], a[2]) + kMargin);
+    put(9106.0f, a[1] + p.water[0]);
+    put(9107.0f, a[1] + p.water[1]);
+    put(9108.0f, (f[0] + f[2]) * 0.5f);
+    put(9109.0f, a[1]);
+    put(9110.0f, (f[1] + f[3]) * 0.5f);
+    for (int i = 0; i < 4; i++) {
+        put(9111.0f + static_cast<float>(i), f[i]);
+        put(9115.0f + static_cast<float>(i), a[i]);
+    }
+    if (!ok) {
+        std::fprintf(stderr, "fishing: gedit/fishing/spot.stb lacks its stand-in numbers, so no placed spots\n");
+    }
+    return ok;
+}
+
+// The fight with one fish (its size) on one rod, as the self-check plays it: careful (reels below 72% tension,
+// steers against runs) or greedy (always reels). Out: landed and snapped of `runs`, and the careful's mean seconds.
+struct SimResult {
+    int   landed = 0, snapped = 0;
+    float seconds = 0.0f;
+};
+
+SimResult Simulate(const FishDef &def, float size, const Rod &rod, float drag, bool greedy, int runs, std::uint32_t seed) {
+    SimResult r;
+    int       frames = 0;
+    for (int run = 0; run < runs; run++) {
+        Fight f;
+        f.strength = StrengthOf(def, size);
+        f.line_strength = rod.line;
+        f.reel_speed = rod.reel;
+        f.control = rod.control;
+        f.drag = drag;
+        f.rng = 0x9e3779b9u * static_cast<std::uint32_t>(run + 1) + seed;
+        FightEnd end = kFighting;
+        int      t = 0;
+        for (; t < 60 * 180 && end == kFighting; t++) {
+            end = FightStep(f, greedy || f.tension < 0.72f, greedy ? 0.0f : -static_cast<float>(f.run_dir));
+        }
+        r.landed += end == kLanded;
+        r.snapped += end == kSnapped;
+        frames += t;
+    }
+    r.seconds = runs > 0 ? frames / static_cast<float>(runs) / 60.0f : 0.0f;
+    return r;
+}
+
+// A fish by number or by the start of its name; -1 for none.
+int FindFish(std::string_view word) {
+    const Data &d = FishData();
+    if (!word.empty() && std::isdigit(static_cast<unsigned char>(word[0]))) {
+        const int id = std::atoi(std::string(word).c_str());
+        return id >= 0 && id < static_cast<int>(d.fish.size()) && d.fish[id].model >= 0 ? id : -1;
+    }
+    auto lower = [](std::string s) {
+        std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    const std::string want = lower(std::string(word));
+    for (int id = 0; id < static_cast<int>(d.fish.size()); id++) {
+        if (d.fish[id].model >= 0 && !want.empty() && lower(d.fish[id].name).starts_with(want)) {
+            return id;
+        }
+    }
+    return -1;
+}
+
+int FindRod(std::string_view word) {
+    const Data &d = FishData();
+    if (!word.empty() && std::isdigit(static_cast<unsigned char>(word[0]))) {
+        const int i = std::atoi(std::string(word).c_str());
+        return i >= 0 && i < static_cast<int>(d.rods.size()) ? i : -1;
+    }
+    for (int i = 0; i < static_cast<int>(d.rods.size()); i++) {
+        std::string name = d.rods[i].name;
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::string want(word);
+        std::ranges::transform(want, want.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (!want.empty() && name.starts_with(want)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The console's "fish" command (Dev Tools mod); also KZ_FISHING_CMD="cmd; cmd" runs them at the first town frame.
+std::string FishCommand(std::string_view args) {
+    std::vector<std::string> w;
+    for (std::size_t at = 0; at < args.size();) {
+        const std::size_t end = std::min(args.find(' ', at), args.size());
+        if (end > at) {
+            w.emplace_back(args.substr(at, end - at));
+        }
+        at = end + 1;
+    }
+    const Data &d = FishData();
+    const std::string cmd = w.empty() ? "help" : w[0];
+    const std::string rest = w.size() > 1 ? std::string(args.substr(args.find(w[1]))) : std::string();
+    auto num = [&](std::size_t i, int fallback) { return i < w.size() ? std::atoi(w[i].c_str()) : fallback; };
+    std::size_t after = 2; // the word after the fish's name
+    auto fish_arg = [&]() {
+        for (std::size_t n = w.size(); n > 1; n--) {
+            std::string name;
+            for (std::size_t i = 1; i < n; i++) {
+                name += (i > 1 ? " " : "") + w[i];
+            }
+            if (const int id = FindFish(name); id >= 0) {
+                after = n;
+                return id;
+            }
+        }
+        return -1;
+    };
+    auto lower = [](std::string t) {
+        std::ranges::transform(t, t.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return t;
+    };
+    if (cmd == "list") {
+        std::string out;
+        for (int id = 0; id < static_cast<int>(d.fish.size()); id++) {
+            if (d.fish[id].model >= 0 && (rest.empty() || FindFish(rest) == id || lower(d.fish[id].name).find(lower(rest)) != std::string::npos)) {
+                out += std::format("{:2} {}{}  {:.0f}-{:.0f}cm  fight {:.2f}{}\n", id, d.fish[id].name, d.fish[id].legend ? " (legend)" : "",
+                                   d.fish[id].usual * 10, d.fish[id].largest * 10, d.fish[id].fight,
+                                   d.fish[id].magic > 0 ? std::format("  magic {:.1f}", d.fish[id].magic) : "");
+            }
+        }
+        return out.empty() ? "no such fish" : out;
+    }
+    if (cmd == "bite") {
+        if (rest == "off" || rest.empty()) {
+            g_force_fish = -1;
+            return "fish bite: off, the spots' own fish again";
+        }
+        g_force_fish = FindFish(rest);
+        return g_force_fish < 0 ? "fish bite: no such fish (fish list)"
+                                : std::format("fish bite: every fish is a {}, on any bait, from the next time fishing starts", d.fish[g_force_fish].name);
+    }
+    if (cmd == "give") {
+        const int id = fish_arg();
+        FishCount *r = Count(id, true);
+        if (id < 0 || r == nullptr) {
+            return "fish give <fish> [cm] [colour]: no such fish, or no save loaded";
+        }
+        const int cm = std::max(1, num(after, static_cast<int>(d.fish[id].usual * 10)));
+        const int colour = num(after + 1, -1);
+        r->caught = static_cast<std::uint16_t>(std::min(65535, r->caught + 1));
+        r->best_cm = static_cast<std::uint16_t>(std::max<int>(r->best_cm, std::min(cm, 65535)));
+        if (std::uint8_t *bits = ColoursOf(id, true); bits != nullptr && colour >= 0 && colour < 8) {
+            *bits = static_cast<std::uint8_t>(*bits | 1u << colour);
+        }
+        RodExperience(id);
+        QuestCatch(id, cm, colour);
+        GivePrizes();
+        return std::format("fish give: a {} of {}cm in the guide (requests and prizes checked)", Title(id, colour), cm);
+    }
+    if (cmd == "rod") {
+        const int i = FindRod(rest);
+        TackleRecord *t = Tackle(true);
+        if (i < 0 || t == nullptr) {
+            return "fish rod <rod>: no such rod, or no save loaded";
+        }
+        GiveRod(t, i);
+        t->rod = static_cast<std::uint8_t>(i);
+        return std::format("fish rod: the {} is yours and in use", d.rods[i].name);
+    }
+    if (cmd == "xp") {
+        std::uint16_t *xp = RodXp(RodIndex(), true);
+        if (xp == nullptr) {
+            return "fish xp <n>: no save loaded";
+        }
+        *xp = static_cast<std::uint16_t>(std::clamp(*xp + num(1, 10), 0, 65535));
+        return std::format("fish xp: {} has {} experience, +{}", d.rods[RodIndex()].name, *xp, RodLevel(RodIndex()));
+    }
+    if (cmd == "fp") {
+        SaveData->SetFishingPoint(std::max(0, num(1, 0)));
+        return std::format("fish fp: {} fishing points", SaveData->GetFishingPoint());
+    }
+    if (cmd == "villagers") {
+        if (Chara == nullptr || MapNo < 0 || MapNo > 4) {
+            return "fish villagers: stand in a town";
+        }
+        float pos[4] = {}, at[4] = {};
+        Chara->GetPosition(pos);
+        std::string out;
+        for (int i = 0; i < 10; i++) {
+            if (EdVillager[i].draw_enabled == 0) {
+                continue;
+            }
+            const int id = EdVillager[i].villager_id;
+            const char *name = "?";
+            for (const Villager &v : kVillagers) {
+                if (v.town == MapNo && v.villager == id) {
+                    name = v.name;
+                }
+            }
+            EdVillager[i].GetPosition(at);
+            out += std::format("{} (town {}, villager {}) at {:.0f} {:.0f}, {:.0f} away\n", name, MapNo, id, at[0], at[2],
+                               std::hypot(pos[0] - at[0], pos[2] - at[2]));
+        }
+        return out.empty() ? "no villagers about" : out;
+    }
+    if (cmd == "quests") {
+        std::string out;
+        for (int q = 0; q < static_cast<int>(d.quests.size()); q++) {
+            const Quest &r = d.quests[q];
+            out += std::format("{:2} {:8} {}  {}\n", q, QuestDone(q) ? "done" : QuestOpen(q) ? "open" : "waiting", r.giver,
+                               r.town >= 0 && r.town < 5 ? std::format("({} villager {})", kTownNames[r.town], r.villager) : "(not in town)");
+        }
+        return out.empty() ? "no requests" : out;
+    }
+    if (cmd == "quest") {
+        const int q = num(1, -1);
+        MoreRecord *m = More(true);
+        if (q < 0 || q >= static_cast<int>(d.quests.size()) || q >= 32 || m == nullptr || w.size() < 3) {
+            return "fish quest <n> done|open";
+        }
+        m->quests_done = w[2] == "done" ? m->quests_done | 1u << q : m->quests_done & ~(1u << q);
+        return std::format("fish quest: {}'s request is {}", d.quests[q].giver, QuestDone(q) ? "done" : "not done");
+    }
+    if (cmd == "sim") {
+        const int id = fish_arg();
+        const int rod = w.size() > after ? FindRod(w[after]) : RodIndex();
+        const float drag = w.size() > after + 1 ? static_cast<float>(std::atof(w[after + 1].c_str())) : 1.0f;
+        if (id < 0 || rod < 0) {
+            return "fish sim <fish> [rod] [drag]";
+        }
+        const FishDef &f = d.fish[id];
+        std::string out = std::format("{} on the {} (drag {:.1f}), 200 fights each:\n", f.name, d.rods[rod].name, drag);
+        for (const float size : {f.usual, f.largest}) {
+            const SimResult careful = Simulate(f, size, d.rods[rod], drag, false, 200, static_cast<std::uint32_t>(id));
+            const SimResult greedy = Simulate(f, size, d.rods[rod], drag, true, 200, static_cast<std::uint32_t>(id));
+            out += std::format("  {}cm: careful lands {}% in {:.0f}s, greedy lands {}%, snaps {}%\n", static_cast<int>(size * 10),
+                               careful.landed / 2, careful.seconds, greedy.landed / 2, greedy.snapped / 2);
+        }
+        if (f.magic > d.rods[rod].magic + 0.01f) {
+            out += "  its magic is more than the rod's: it slips the hook\n";
+        }
+        return out;
+    }
+    if (cmd == "spot") {
+        if (Chara == nullptr) {
+            return "fish spot: stand in a town";
+        }
+        float pos[4] = {}, rot[4] = {};
+        Chara->GetPosition(pos);
+        Chara->GetRotation(rot);
+        // The fish swim ahead of him: 60 to 160 out, 100 wide.
+        const float fx = std::sin(rot[1]), fz = std::cos(rot[1]);
+        const float cx = pos[0] + fx * 110.0f, cz = pos[2] + fz * 110.0f;
+        return std::format("\"place\": {{\"town\": {}, \"angler\": [{:.0f}, {:.0f}, {:.0f}, {:.2f}], \"fish_area\": [{:.0f}, {:.0f}, {:.0f}, {:.0f}], "
+                           "\"water\": [-13, -45], \"radius\": 30}}\n(in fishing.json under a spot of 5 to 15; the log has it too)",
+                           MapNo, pos[0], pos[1], pos[2], rot[1], cx - 60.0f, cz - 60.0f, cx + 60.0f, cz + 60.0f);
+    }
+    if (cmd == "reload") {
+        g_fish_reload = true;
+        const Data &now = FishData();
+        return std::format("fish reload: {} fish, {} spots, {} rods, {} requests", now.fish.size(), now.spots.size(), now.rods.size(),
+                           now.quests.size());
+    }
+    return "fish list [name] | bite <fish>|off | give <fish> [cm] [colour] | rod <rod> | xp <n> | fp <n> | quests | quest <n> done|open | villagers\n"
+           "     | sim <fish> [rod] [drag] | spot | reload";
+}
+
+// Once, the first town frame: the villagers' menus, the console's command, KZ_FISHING_CMD.
+void SetUpOnce() {
+    static bool done = false;
+    if (done) {
+        return;
+    }
+    done = true;
+    RegisterTalk();
+    if (const char *cmds = std::getenv("KZ_FISHING_CMD"); cmds != nullptr) {
+        std::string all = cmds;
+        for (std::size_t at = 0; at <= all.size();) {
+            std::size_t end = std::min(all.find(';', at), all.size());
+            std::string one = all.substr(at, end - at);
+            one.erase(0, one.find_first_not_of(' '));
+            if (!one.empty()) {
+                std::fprintf(stderr, "fishing: fish %s\n%s\n", one.c_str(), FishCommand(one).c_str());
+            }
+            at = end + 1;
+        }
+    }
+}
+
 } // namespace
 
 // ---------------------------------------------------------------- hooks
+
+// The Dev Tools console's "fish" command (patches/with/Dev Tools/fishing_console.patch).
+std::string FishingConsole(std::string_view args) {
+    std::string out = FishCommand(args);
+    while (!out.empty() && out.back() == '\n') {
+        out.pop_back();
+    }
+    return out;
+}
 
 // fishing.cpp, FishingLoadFish: how many fish swim at this spot now (the game's count without data for the spot).
 int FishingSpotCount(int spot, int count) {
@@ -3433,6 +3962,10 @@ int FishingPickFish(int spot, int slot, int kind) {
         return kind;
     }
     g_slot[slot] = kind;
+    if (g_force_fish >= 0 && g_force_fish < static_cast<int>(d.fish.size()) && d.fish[g_force_fish].model >= 0) { // "fish bite"
+        g_slot[slot] = g_force_fish;
+        return d.fish[g_force_fish].model;
+    }
     if (spot < 0 || spot >= static_cast<int>(d.spots.size()) || d.spots[spot].fish.empty()) {
         return kind;
     }
@@ -3477,6 +4010,9 @@ void FishingSetUpFish(CFish *fish, int slot) {
     fish->info.min_fp = f.points_min;
     fish->info.max_fp = f.points_max;
     std::ranges::copy(f.bait, fish->info.food_affinity);
+    if (g_force_fish >= 0) { // "fish bite": a test fish takes any bait
+        std::ranges::fill(fish->info.food_affinity, 1.0f);
+    }
     const Lure *lure = LureNow();
     if (lure != nullptr) {
         fish->info.min_fp = static_cast<int>(std::lround(f.points_min * lure->points));
@@ -3749,6 +4285,12 @@ bool FishingCaught(int size_cm) {
     g_banner_id = id;
     g_banner_cm = size_cm;
     const Data &d = FishData();
+    g_own_catch = id >= 0 && id < static_cast<int>(d.fish.size()) && d.fish[id].model != id;
+    if (g_own_catch) {
+        std::copy_n(SaveData->FishingRanks(), 64, g_ranks_before.begin());
+        g_mardan_before = SaveData->FishingMardanCaught();
+        g_mardan_num_before = GetFishMardanGarayanNum();
+    }
     g_banner_frames = id < static_cast<int>(d.fish.size()) && (d.fish[id].legend || g_banner_new || g_banner_record || colour >= 0) ? 300 : 0;
     RodExperience(id);
     QuestCatch(id, size_cm, colour);
@@ -3757,8 +4299,77 @@ bool FishingCaught(int size_cm) {
     return false;
 }
 
+// ebattle.cpp, ED_FISHING_MES_EVALUATE, once the game has scored a catch and set up its message: a kind of the mod's own
+// names itself there (the game's message names the model it borrows: "Bon"), and the game's leaderboard and Mardan
+// Garayan count, which go by the model, are put back as they were.
+void FishingCatchMes() {
+    if (!g_own_catch) {
+        return;
+    }
+    g_own_catch = false;
+    std::copy(g_ranks_before.begin(), g_ranks_before.end(), SaveData->FishingRanks());
+    SaveData->FishingMardanCaught() = g_mardan_before;
+    if (const int extra = GetFishMardanGarayanNum() - g_mardan_num_before; extra != 0) {
+        SetFishMardanGarayanNum(-extra);
+    }
+    short *mes = EditMes1.GetTextLineDataTop(2000);
+    if (mes == nullptr) {
+        std::fprintf(stderr, "fishing: no catch message 2000 to name the %s in\n", FishData().fish[g_keep_id].name.c_str());
+        return;
+    }
+    std::string text = dc::text::GameTextDecode(mes);
+    std::string name;
+    for (const char c : Title(g_keep_id, g_keep_colour)) {
+        name += c == '{' ? std::string("{{") : std::string(1, c);
+    }
+    bool named = false;
+    for (std::size_t at = text.find("{insert1}"); at != std::string::npos; at = text.find("{insert1}", at + name.size())) {
+        text.replace(at, 9, name); // {insert1}: the window's first name slot, which holds the model's name
+        named = true;
+    }
+    if (std::getenv("KZ_FISHING_LOG") != nullptr) {
+        std::fprintf(stderr, "fishing: catch message: %s\n", text.c_str());
+    }
+    if (named && g_catch_text.Set(2000, text) >= 0) {
+        ClsMesSetMessageOverlay(&EditMes1, g_catch_text.Data());
+        g_catch_overlay = true;
+    }
+}
+
+// The catch message's own text is taken off again once it has been read.
+void ClearCatchOverlay() {
+    if (g_catch_overlay) {
+        ClsMesSetMessageOverlay(nullptr, nullptr);
+        g_catch_overlay = false;
+    }
+}
+
+// editloop.cpp, each frame outside an event: a placed spot's script to run as an event, and its program, or null.
+// pending: the event the game is about to start (0x85 quit and 0x86 change bait at a placed spot are the mod's own).
+char *FishingSpotScene(int pending, int *program) {
+    if ((pending == 0x85 || pending == 0x86) && g_placed >= 0) {
+        if (!FillSpot(g_placed)) {
+            return nullptr;
+        }
+        *program = pending;
+        return reinterpret_cast<char *>(g_spot_run.data());
+    }
+    if (pending > 0 || GameMode != ED_MODE_WALK || GamePad.Down(PAD_CROSS) == 0 || EdCheckItem(185) < 0) {
+        return nullptr;
+    }
+    const int s = NearPlace();
+    if (s < 0 || !FillSpot(s)) {
+        return nullptr;
+    }
+    g_placed = s;
+    *program = 1;
+    std::fprintf(stderr, "fishing: fishing at placed spot %d (%s)\n", s, FishData().spots[s].name.c_str());
+    return reinterpret_cast<char *>(g_spot_run.data());
+}
+
 // ebattle.cpp, ED_FISHING_MES_DONE: after the catch message, keep the fish or let it go. True while it asks.
 bool FishingKeepStep() {
+    ClearCatchOverlay();
     if (!g_keep_ask) {
         return false;
     }
@@ -3809,7 +4420,16 @@ bool FishingKeepStep() {
 // editloop.cpp, the town's 2D pass: the guide, the fight, and what just happened.
 void FishingOverhaulDraw() {
     g_frame++;
+    SetUpOnce();
     if (EdMoveCharaInfo.fishing == 0) {
+        ClearCatchOverlay();
+        if (GameMode == ED_MODE_WALK) {
+            g_placed = -1;
+            if (NearPlace() >= 0 && EdCheckItem(185) >= 0) { // a placed spot: fishing starts here
+                ui::Label(LocalizeText("fishing.place.hint", "{cross} Fish here"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
+                    .Draw(480, 392, 0x78); // beside the game's own Edit Mode prompt
+            }
+        }
         g_guide = false;
         g_fighting = false;
         g_banner_frames = 0;

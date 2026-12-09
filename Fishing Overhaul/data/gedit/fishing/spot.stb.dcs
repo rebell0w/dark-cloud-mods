@@ -1,0 +1,129 @@
+// Fishing Overhaul: fishing at a spot fishing.json places ("spots" -> "place"), in any town. The mod runs this script
+// itself (fishing_overhaul.cpp, FishingSpotScene) and writes the spot's numbers over the 91xx stand-ins below before
+// it runs: change them only together with kSpotSlots there. Program 1 starts fishing as the towns' own boards do
+// (gedit/e02/event.stb, Matataki's two spots); 133 and 134 are what the fishing mode asks for (quit, change bait),
+// here so they work in every town, including those whose own script has none.
+script event;
+main = main;
+program 1 = program_1;
+program 133 = program_133;
+program 134 = program_134;
+
+func main() {
+    return 0;
+}
+
+func wait_fade() {
+    int v0;
+    v0 = 0;
+    wait;
+    while (!v0) {
+        wait;
+        CHECK_FADE(&v0);
+    }
+    return 0;
+}
+
+func wait_sound() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        LOAD_SND_SYNC(&v0);
+    }
+    return 0;
+}
+
+func wait_load() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        wait;
+        LOAD_SYNC(&v0);
+    }
+    return 0;
+}
+
+// Start: Toan with his rod at the spot, its fish in the water.
+func program_1() {
+    INITIALIZE();
+    FADE_OUT(30);
+    wait;
+    wait_fade();
+    CLEAR_VILLAGER_BUFF();
+    NPC_DRAW(0, -1);
+    LOAD_MAIN_CHARA("chara/c01d_turi.chr", "c01d_turi.cfg", 1);
+    CLEAR_EVENT_BUFF();
+    LOAD_VOICE_SET(6);
+    wait_sound();
+    // spot; the water's area (min x, min z, max x, max z); the water's level near and far
+    LOAD_FISHING_DATA(9101, 9102.0, 9103.0, 9104.0, 9105.0, 9106.0, 9107.0);
+    SET_CLIP_POINT(9108.0, 9109.0, 9110.0, 100.0);
+    // where the fish swim (min x, min z, max x, max z)
+    INIT_FISH(9111.0, 9112.0, 9113.0, 9114.0);
+    NPC_DRAW(1, -1);
+    SET_NPC_POS(-1, 9115.0, 9116.0, 9117.0);
+    SET_NPC_ROT(-1, 0.0, 9118.0, 0.0);
+    GOTO_FISHING();
+    FADE_IN(60);
+    return 0;
+}
+
+// Quit: Toan as he walks, where he stands, and the town's villagers back.
+func program_133() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    wait;
+    FADE_OUT(30);
+    wait;
+    wait_fade();
+    INITIALIZE();
+    CLEAR_VILLAGER_BUFF();
+    NPC_DRAW(0, -1);
+    GET_NPC_POS(-1, &v0, &v1, &v2);
+    GET_NPC_ROT(-1, &v3, &v4, &v5);
+    wait;
+    wait;
+    LOAD_MAIN_CHARA("chara/c01d.chr", "info.cfg", 0);
+    SET_NPC_POS(-1, v0, v1, v2);
+    SET_NPC_ROT(-1, v3, v4, v5);
+    NPC_DRAW(1, -1);
+    EXIT_FISHING();
+    INITIALIZE();
+    FADE_IN(60);
+    LOAD_VILLAGER();
+    return 0;
+}
+
+// Change bait, as the towns' own program 134.
+func program_134() {
+    int v0;
+    int v1[8];
+    wait;
+    v1[0] = 166;
+    v1[1] = 167;
+    v1[2] = 168;
+    v1[3] = 169;
+    v1[4] = 170;
+    v1[5] = 193;
+    v1[6] = 197;
+    v1[7] = 199;
+    GOTO_CHANGE_ESA(&v0, v1[0], v1[1], v1[2], v1[3], v1[4], v1[5], v1[6], v1[7]);
+    wait;
+    if (v0 > 0) {
+        LOAD_ITEM_FILE(v0);
+        wait_load();
+        CLEAR_EVENT_BUFF();
+        ACTIVE_FILE_BUFFER(0, 0);
+        LOAD_ITEM(0);
+        wait;
+        SET_FISHING_ESA(v0);
+        GOTO_FISHING();
+        wait;
+    }
+    GOTO_FISHING();
+    return 0;
+}

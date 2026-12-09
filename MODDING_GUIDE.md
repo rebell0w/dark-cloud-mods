@@ -165,7 +165,8 @@ Tackle, Prizes, Aquarium, Contests, Requests). Rods bought with fishing points t
 weapons they build up from catches (+1 to +5) and grow into the next rod of their family. In the fight, L1/R1 set the
 drag, the fish's strength shows, and striking quickly when it takes the hook sets it well. Lures change which fish
 come, goals (kinds caught, legends, catches, one fish, the whole guide) give items, lures, rods or points, and
-villagers ask for fish on the Requests page. Now and then
+villagers ask for fish (talk to them in town, or see the Requests page), and new fishing spots can be placed by
+the water in any town. Now and then
 a fish comes in a rare colouring, or the bait catches something that is no fish at all. A fish just caught can be kept
 in the aquarium, fed bait to train it, bred, and raced against the villagers' fish (Dark Cloud 2's race, brought over
 whole); fishing contests run at set spots and hours. All of it is data. A mod changes it with one file,
@@ -173,11 +174,13 @@ whole); fishing contests run at set spots and hours. All of it is data. A mod ch
 
 **The easy way: the Fishing Editor** (Creation Kit → **Fishing...**, or `pyw ModManager\fishkit.py`). It shows the
 fishing data in pages (Fish; Spots, with each fish's chance at each hour; Tackle, with rod experience; Prizes and
-Ranks; Aquarium and Races; Colourings, Odd Catches and Contests; Requests), checks it, and
+Ranks; Aquarium and Races; Colourings, Odd Catches and Contests; Requests; Fight Test, which fights a fish 100 times
+with every rod, careful and greedy, and shows how often it lands, snaps and how long it takes), checks it, and
 saves the whole file into the mod you pick (**New Mod...** makes one that loads after Fishing Overhaul). Its starting
 point is `Fishing Overhaul\defaults\fishing.json`, the mod's built-in data. With the game started from the Mod
 Manager, a save reaches the running game: the guide, tackle and prizes at once, the fish in the water at your next
-visit to the spot. `py ModManager\fishkit.py --check FILE` checks a file by hand.
+visit to the spot. `py ModManager\fishkit.py --check FILE` checks a file by hand; `py ModManager\fishkit.py --sim
+FISH [ROD] [DRAG] [FILE]` prints the fight test.
 
 By hand:
 
@@ -205,8 +208,9 @@ By hand:
   Garayan); 18-22 are the mod's first legends (Norune Lord, Mossback, Twilight Nonky, Old Salt, Sand Sovereign);
   23-46 are the mod's own kinds (five or so for each town's water) and 47-54 its great legends (Old Man Nonky,
   Ancient Umadakara, Lunar Garayan, Queen's Leviathan, Pharaoh Garayan, Celestial, Eternal and Abyssal Garayan). A new
-  number up to 63 is a new fish; it needs `looks_like`, the game fish whose model (and name in the game's own catch
-  message) it uses. Fields: `name`, `size` [usual, largest] (the catch shows size × 10 as cm), `points` [smallest, largest
+  number up to 63 is a new fish; it needs `looks_like`, the game fish whose model it uses. The game's catch message
+  names the fish itself, and the game's own record board (and its Mardan Garayan count) only counts the game's own
+  fish. Fields: `name`, `size` [usual, largest] (the catch shows size × 10 as cm), `points` [smallest, largest
   fish], `bait` (how much it likes each bait, 0-1; a bait left out is 0: Evy, Mimi, Prickly, Throbbing Cherry, Gooey
   Peach, Bomb Nuts, Poisonous Apple, Mellow Banana, Carrot, Potato Cake, Minon, Battan, Petite Fish), `fight` (0 a
   minnow, 1.25 a legend; bigger fish of a kind fight harder), `legend` (the guide marks it and tells its rumour
@@ -218,6 +222,16 @@ By hand:
   the rain. Each entry's `weight` is its share; `time` (day, evening, night, morning), `weather` (clear, rain, storm,
   snow, sand) and `season` (spring, summer, autumn, winter) multiply it (left out: 1; 0: never then). Without the
   Weather or Seasons mod, weather and season don't count.
+- **New spots** are 5 to 15, each with its own `fish` and a `place` by the water in a town. The mod's own spot 5,
+  Norune Pond Bank, is `"place": {"town": 0, "angler": [105, 0, 380, 1.571], "fish_area": [155, 320, 275, 440],
+  "water": [-13, -45], "radius": 30}`. `town` is 0
+  Norune, 1 Matataki, 2 Queens, 3 Muska Lacka, 4 Yellow Drops; `angler` is where Toan stands and which way he faces (x,
+  y, z, radians); `fish_area` is where the fish swim (min x, min z, max x, max z); `water` is the water's level near and
+  far, below where he stands; within `radius` of his place "Cross Fish here" shows and Cross starts fishing (he needs
+  the fishing rod, as at the towns' boards; not with a villager close by). To get the numbers: stand there in the game,
+  face the water, and type `fish spot` in the Dev Tools console; it prints the place (the fish area a little ahead of
+  him). The mod runs its own script for it (`Fishing Overhaul\data\gedit\fishing\spot.stb.dcs`), so it works in every
+  town, and quitting and changing bait work there as at the towns' own spots.
 - The guide writes its hints (where, bait, when) from this data, so a new fish documents itself.
 - **Rods** (`"rods": [{"name", "price", "line", "reel", "sensitivity", "control", "magic", "evolves": [{"rod",
   "level", "fish"}]}]`, up to 12): bought on the guide's Tackle page with fishing points (`price` -1: never sold);
@@ -261,7 +275,11 @@ By hand:
   rivals' scores (skill 0-1) show while it runs. Winning gives `points`, and `item` the first time; `needs` is how
   many other contests must be won first.
 - **Requests** (`"quests": [{"giver", "text", "fish", "min_cm", "colour", "time", "spot", "item", "points",
-  "after"}]`, up to 32): a villager's request on the guide's Requests page: land `fish` (-1 any) at least `min_cm` long,
+  "after", "town", "villager"}]`, up to 32): a villager's request. Talking to them in town gives a choice "About
+  fishing...", where they say `text` and what they want (and thank you once it is done); the guide's Requests page
+  lists them all. A `giver` named as the game names a villager (Laura, Pike, Gob, Basker, Toto, ...) is found by the
+  name; `town` (0-4, as for spots) and `villager` (the game's number for them in that town) name someone else (-1:
+  by the name). Land `fish` (-1 any) at least `min_cm` long,
   in colouring `colour`, at hour `time` (0 day, 1 evening, 2 night, 3 morning) and at `spot` (each -1: any). The
   first fish that meets it completes it and gives `item` (it waits while the bag is full) and `points`. `after` keeps it
   hidden until that request (its place in the list) is done.
@@ -270,8 +288,20 @@ By hand:
   strength bar falls as it runs against the line. A strike soon after the fish takes the hook starts it closer and a
   little tired ("Good strike!"); a late one starts it farther out.
 - `"fights": false` brings back the game's own automatic landing.
+- **The console** (with the Dev Tools mod on, ` in a town): `fish list [name]` lists the fish by number; `fish bite
+  <fish>` makes every fish in the water that one, on any bait, from the next time fishing starts (`fish bite off`);
+  `fish give <fish> [cm] [colour]` counts a catch (guide, rod experience, requests, prizes); `fish rod <rod>` gives a
+  rod and puts it in use; `fish xp <n>` adds rod experience; `fish fp <n>` sets fishing points; `fish quests` lists the
+  requests (open, done, waiting) and who asks where; `fish quest <n> done|open` marks one; `fish villagers` lists who is
+  out in this town with the `town` and `villager` numbers a request takes, and how far each stands; `fish sim <fish>
+  [rod] [drag]` fights it 200 times with the game's own fight; `fish spot` prints a `place` for where Toan stands; `fish
+  reload` reads `fishing.json` again (also without the console: the Fishing Editor's saves and F6 reload it). Fish and
+  rods can be given by number or by the start of the name. `KZ_FISHING_CMD="give 26; rod 4"` runs them at the first town
+  frame (without the console too).
 - To check: `KZ_FISHING_LOG=1` logs each fish picked for a spot and why, how each fight starts and ends, each
-  colouring and odd catch, each fish kept, race and contest, and each prize given; `KZ_FISHING_CHECK=1` plays every
+  colouring and odd catch, each fish kept, race and contest, each prize given, and each villager talked to (town and
+  villager numbers, for a request's `town` and `villager`);
+  `KZ_FISHING_CHECK=1` plays every
   fish's fight 200 times with a careful and a greedy test angler and prints how often each lands, snaps or escapes
   (legends with every rod and every drag); `KZ_FISHING_AUTOPILOT=careful` fights in the game as that careful angler;
   `KZ_FISHING_STRIKE=<frames>` counts every strike as that many frames after the hook;

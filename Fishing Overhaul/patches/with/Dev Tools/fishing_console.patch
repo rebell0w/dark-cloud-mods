@@ -1,0 +1,16 @@
+--- a/port/src/game/dev_console.cpp
++++ b/port/src/game/dev_console.cpp
+@@ -50,4 +50,6 @@
+ 
+ namespace dc::game {
++
++std::string FishingConsole(std::string_view args); // Fishing Overhaul mod, game/fishing_overhaul.cpp
+ 
+ namespace {
+@@ -1899,4 +1901,6 @@
+     } else if (command == "intflag") {
+         Flag(args, true);
++    } else if (command == "fish") { // Fishing Overhaul mod: fish list/bite/give/rod/xp/fp/quests/quest/sim/spot/reload
++        Print(FishingConsole(args.size() > 1 ? line.substr(args[1].data() - line.data()) : std::string_view()));
+     } else {
+         Print(std::format("unknown command \"{}\" - type help", args[0]));

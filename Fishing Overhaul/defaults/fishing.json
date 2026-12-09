@@ -2113,7 +2113,9 @@
       "points": 100,
       "spot": -1,
       "text": "Bet you can't land a Gobbler of 150cm. I did, once.",
-      "time": -1
+      "time": -1,
+      "town": 0,
+      "villager": 3
     },
     {
       "after": -1,
@@ -2125,7 +2127,9 @@
       "points": 60,
       "spot": -1,
       "text": "A Spring Minnow for my water bowl? A little one is fine.",
-      "time": -1
+      "time": -1,
+      "town": 0,
+      "villager": 10
     },
     {
       "after": 1,
@@ -2137,7 +2141,9 @@
       "points": 200,
       "spot": -1,
       "text": "They say Glimmer Gummies glow at night. I want to see one!",
-      "time": 2
+      "time": 2,
+      "town": 0,
+      "villager": 6
     },
     {
       "after": 2,
@@ -2149,7 +2155,9 @@
       "points": 0,
       "spot": -1,
       "text": "Long ago, Old Man Nonky rose at dawn. Is he still there?",
-      "time": -1
+      "time": -1,
+      "town": 0,
+      "villager": 8
     },
     {
       "after": -1,
@@ -2161,7 +2169,9 @@
       "points": 250,
       "spot": -1,
       "text": "River trout are fast. Bring me one of 160cm or more!",
-      "time": -1
+      "time": -1,
+      "town": 1,
+      "villager": 7
     },
     {
       "after": -1,
@@ -2173,7 +2183,9 @@
       "points": 150,
       "spot": -1,
       "text": "Mossy Baku, any size. It's for the stew.",
-      "time": -1
+      "time": -1,
+      "town": 1,
+      "villager": 5
     },
     {
       "after": 5,
@@ -2185,7 +2197,9 @@
       "points": 300,
       "spot": -1,
       "text": "A Lantern Niler shines like a star at night.",
-      "time": 2
+      "time": 2,
+      "town": 1,
+      "villager": 8
     },
     {
       "after": -1,
@@ -2197,7 +2211,9 @@
       "points": 300,
       "spot": -1,
       "text": "Golden fish bring luck! Any kind, as long as it's golden.",
-      "time": -1
+      "time": -1,
+      "town": 3,
+      "villager": 9
     },
     {
       "after": -1,
@@ -2209,7 +2225,9 @@
       "points": 350,
       "spot": -1,
       "text": "Reef Hamahama, red as a sunset. 180cm, no less.",
-      "time": -1
+      "time": -1,
+      "town": 2,
+      "villager": 11
     },
     {
       "after": 8,
@@ -2221,7 +2239,9 @@
       "points": 500,
       "spot": -1,
       "text": "A Leviathan sleeps under the storms. Wake it.",
-      "time": -1
+      "time": -1,
+      "town": 2,
+      "villager": 5
     },
     {
       "after": -1,
@@ -2233,7 +2253,9 @@
       "points": 300,
       "spot": -1,
       "text": "Sun Heela swim in the bright of day.",
-      "time": 0
+      "time": 0,
+      "town": -1,
+      "villager": -1
     },
     {
       "after": 10,
@@ -2245,7 +2267,9 @@
       "points": 400,
       "spot": -1,
       "text": "A Mirage Nonky... is it even real?",
-      "time": -1
+      "time": -1,
+      "town": -1,
+      "villager": -1
     },
     {
       "after": 11,
@@ -2257,7 +2281,9 @@
       "points": 600,
       "spot": -1,
       "text": "The Pharaoh Garayan! The king of the oasis!",
-      "time": -1
+      "time": -1,
+      "town": -1,
+      "villager": -1
     }
   ],
   "races": [
@@ -3947,6 +3973,171 @@
       ],
       "name": "Muska Lacka",
       "rain_bonus": 0
+    },
+    "5": {
+      "count": 3,
+      "fish": [
+        {
+          "fish": 23,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 30.0
+        },
+        {
+          "fish": 24,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.5,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 30.0
+        },
+        {
+          "fish": 25,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 26,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.5,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 7,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 2.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 15.0
+        },
+        {
+          "fish": 27,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 0.5,
+            "morning": 0.0,
+            "night": 1.5
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 6.0
+        }
+      ],
+      "name": "Norune Pond Bank",
+      "place": {
+        "angler": [
+          105.0,
+          0.0,
+          380.0,
+          1.571
+        ],
+        "fish_area": [
+          155.0,
+          320.0,
+          275.0,
+          440.0
+        ],
+        "radius": 30.0,
+        "town": 0,
+        "water": [
+          -13.0,
+          -45.0
+        ]
+      },
+      "rain_bonus": 1
     }
   },
   "tank": 10
