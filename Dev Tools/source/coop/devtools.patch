@@ -1,0 +1,947 @@
+diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+index f40894b..4456e38 100644
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -1,3 +1,4 @@
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "app/gameloop.hpp"
+ 
+ #include <algorithm>
+@@ -1194,6 +1195,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+             PolyCount = 0;
+             old_main_mode = mode;
+ 
++            devtools::CoopConsoleStep(); // Dev Tools mod: the ` console (this copy's keys; its tp words go through the lockstep)
+             result = ModeLoop(skip_title);
+             // coop: netplay: DC_TICK_RAND_LOG=1 logs the random generator after each tick's mode loop, so two runs of the
+             // same play drawn differently (render size, interpolation) can be shown to step the simulation alike: the
+@@ -1245,6 +1247,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+             // option is applied where its controller is sent to (CoopRumbleSend). DC_NETPLAY_MUTATE=pad_record_own (twin): as before.
+             GamePad.VibrationEnable(NetplayOwnsPads() && !NetplayMutated("pad_record_own") ? 1 : ConfigWords()[kConfigVibrationOff] == 0);
+             GamePad.Step();
++            devtools::CoopConsoleDraw(); // Dev Tools mod: the console over the frame
+             // coop-splitcard, coop-pt4lobbyshape: a split view's own end of frame (its held area card, view 0's window lobby)
+             SplitFrameEnd();
+             MGEndFrame();
+diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
+index 6d160c7..9cced83 100644
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -18595,3 +18595,69 @@ float CoopTownPartnerCameraAngle() {
+            : EdMoveCharaInfo.camera != nullptr      ? EdMoveCharaInfo.camera->GetAngleH()
+                                                     : MainCamera.GetAngleH();
+ }
++
++#include "coop/coop_player.hpp" // Dev Tools mod: PosOf, ResidentPlayer
++#include "devtools/dev_console_coop.hpp"
++
++// Dev Tools mod (its co-op console's tp): player mover stands beside player anchor, a spot (kSpawnSpot) off them on the mover's side. Run by
++// the console's lockstep word on every copy of the group on one tick, so every copy moves the same body the same way. nullptr: done; else
++// why not (every copy alike: it reads only the group's state).
++const char *CoopDevTeleport(int mover, int anchor) {
++    using namespace dc::game;
++    float to[4] = {}, from[4] = {};
++
++    if (mover == anchor || mover < 1 || mover > coop::kMaxPlayers || anchor < 1 || anchor > coop::kMaxPlayers) {
++        return "no such player";
++    }
++    if (!coop::PosOf(coop::PlayerFromWire(anchor), to)) {
++        return "they are not here with you (another place, or between places)";
++    }
++    if (!coop::PosOf(coop::PlayerFromWire(mover), from)) {
++        return "the one to move is not standing here right now";
++    }
++    if (mode == GAME_MODE_EDIT) {
++        const auto indoor = [](int player) { return player == 1 ? EdInteriorFlag != 0 : coop::g_towns[player - 1].indoor; };
++        if (indoor(mover) != indoor(anchor)) {
++            return "one of you is inside a building and the other is not";
++        }
++    }
++    float dx = from[0] - to[0], dz = from[2] - to[2];
++    float d = std::sqrt(dx * dx + dz * dz);
++    if (d < 1.0f) {
++        dx = 1.0f, dz = 0.0f, d = 1.0f;
++    }
++    float at[4] = {to[0] + dx / d * coop::kSpawnSpot, to[1], to[2] + dz / d * coop::kSpawnSpot, 1.0f};
++
++    if (mode == GAME_MODE_EDIT) { // the town's table, as CoopTownPlayerPos reads it: player 1 the game's Toan, the others their walkers
++        if (mover == 1) {
++            if (Chara == nullptr || Chara->frame == nullptr) {
++                return "the one to move is not standing here right now";
++            }
++            Chara->SetPosition(at);
++            Chara->frame->SetPosition(at);
++        } else {
++            const auto &walker = coop::g_towns[mover - 1];
++            const float yaw = walker.body != nullptr ? walker.body->GetRotation()->y : 0.0f;
++            coop::BodyScope body(mover - 1);
++            coop::BodyToStand(at, yaw);
++        }
++        return nullptr;
++    }
++    if (mode != GAME_MODE_DUNGEON) {
++        return "not in a town or on a floor";
++    }
++    if (mover == coop::ResidentPlayer()) { // the game's player (PosOf: CharaMain)
++        CharaMain.SetPosition(at);
++        return nullptr;
++    }
++    coop::BodyScope body(coop::PlayerSlot(mover)); // its body, as kCmdSeatStand's floor stand places one
++    coop::Partner  &seat = coop::CurBody();
++    for (int i = 0; i < 4; i++) {
++        seat.pos[i] = at[i];
++    }
++    seat.velocity[0] = seat.velocity[1] = seat.velocity[2] = 0.0f;
++    if (seat.chara != nullptr && seat.chara->frame != nullptr) {
++        seat.chara->frame->SetPosition(seat.pos);
++    }
++    return nullptr;
++}
+diff --git a/port/src/coop/netplay.cpp b/port/src/coop/netplay.cpp
+index 7a9279a..9d8b337 100644
+--- a/port/src/coop/netplay.cpp
++++ b/port/src/coop/netplay.cpp
+@@ -1,4 +1,5 @@
+ // netplay.cpp: the lockstep's core: the link and its settings, the pads, the commands, NetplayTick and the game's calls.
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "coop/netplay_internal.hpp"
+ #include "coop/coop_members.hpp" // ShownMember
+ #include "coop/coop_state.hpp"
+@@ -1060,6 +1061,12 @@ InputPadState OwnInput(int player) {
+         state.connected = pad >= 0;
+         return state;
+     }
++    // Dev Tools mod: while this copy's console has the keyboard, its player stands (the typing is no press of the game's)
++    if (devtools::CoopConsoleHoldsPad()) {
++        state = Neutral();
++        state.connected = pad >= 0;
++        return state;
++    }
+ 
+     // coop-ingamelobby stage 3: held under another split player's shared lobby screen, this player's game gets no press (they are in
+     // a menu: the pause rule) and the newly pressed ones go to that lobby (any pane-mate can move its rows, change the layout, close it).
+diff --git a/port/src/coop/netplay_cmd.hpp b/port/src/coop/netplay_cmd.hpp
+index 592fb1d..3569d58 100644
+--- a/port/src/coop/netplay_cmd.hpp
++++ b/port/src/coop/netplay_cmd.hpp
+@@ -88,6 +88,7 @@ enum NetCommandKind : std::uint8_t {
+                       // (coop_inventory.cpp)
+     kCmdUraGone = 53, // coop-oilvisit: a floor's back-half unlock kept (a = 1: someone is on it) or gone (a = 0: nobody is on it any more): b = dungeon << 8 |
+                       // floor, c = its unlocking script + 1 (coop_interact.cpp UraVisitEnds)
++    kCmdDevTools = 60, // Dev Tools mod's console (devtools/dev_console_coop.cpp): a = its word (a tp's ask, answer or move), b = the other player, c = its kind
+     kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
+                          // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
+                          // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)
+@@ -141,6 +142,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
+             return CommandEnd::kBack;
+         case kCmdNone:
+         case kCmdTest:
++        case kCmdDevTools: // (a teleport asked or answered in that group only)
+         case kCmdServe:
+         case kCmdMembers:
+         case kCmdJoinBag:     // (its join starts again, and says these again)
+diff --git a/port/src/devtools/dev_console_coop.cpp b/port/src/devtools/dev_console_coop.cpp
+new file mode 100644
+index 0000000..502f270
+--- /dev/null
++++ b/port/src/devtools/dev_console_coop.cpp
+@@ -0,0 +1,757 @@
++// Dev Tools mod, co-op build: the ` console in Dark Cloud Co-op. See dev_console_coop.hpp.
++//
++// What it does here: help, where, players (who is in the game and where), tp / tphere (the session's debug_mode on), tpa / tpahere
++// (an ask the other player answers with tpaccept / tpdeny), Tab fills commands and the players' names, Up / Down the earlier lines,
++// exec <file>, bind <key> <command>, echo; dev_autoexec.txt runs at the start. The single-player Dev Tools' world commands (give, kill,
++// freecam ...) would change one copy's world alone and part the copies: here they only say so.
++
++#include "devtools/dev_console_coop.hpp"
++
++#include "coop/game_ns.hpp"
++
++#include <algorithm>
++#include <array>
++#include <cctype>
++#include <charconv>
++#include <cstdint>
++#include <cstdio>
++#include <deque>
++#include <filesystem>
++#include <format>
++#include <fstream>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "coop/coop_actor.hpp" // kMaxPlayers
++#include "coop/coop_player.hpp"
++#include "coop/coop_whereis.hpp"
++#include "coop/coop_worlds.hpp"
++#include "coop/netplay.hpp"
++#include "coop/netplay_cmd.hpp"
++#include "coop/player_no.hpp"
++#include "main.hpp"
++#include "platform/config.hpp"
++#include "platform/input.hpp"
++#include "ui/framework.hpp"
++
++namespace devtools {
++namespace {
++
++namespace ui = dc::ui;
++
++constexpr std::size_t kLogLines = 200;
++constexpr std::size_t kShownLines = 18;
++constexpr std::size_t kLineChars = 96;
++constexpr std::size_t kInputChars = 120;
++constexpr std::size_t kHistory = 50;
++constexpr int         kNoticeFrames = 60 * 10;
++
++enum Op : std::uint8_t {
++    kAskGo = 1,   // tpa: the sender asks to go to player b
++    kAskBring = 2, // tpahere: the sender asks player b to come to it
++    kAccept = 3,  // the sender says yes to player b's ask of kind c
++    kDeny = 4,    // the sender says no to player b's asks
++    kGoNow = 5,   // tp: the sender goes to player b (debug_mode)
++    kBringNow = 6, // tphere: player b comes to the sender (debug_mode)
++};
++
++struct Bind {
++    std::string key;
++    std::string command;
++    bool        was = false;
++};
++
++struct Console {
++    bool                     open = false;
++    bool                     hold = false; // after closing, until its keys are let go
++    bool                     grave_was = false, escape_was = false, up_was = false, down_was = false, tab_was = false;
++    bool                     started = false;
++    std::string              exec_rest;
++    int                      exec_wait = 0;
++    int                      frames = 0;
++    std::string              input;
++    std::deque<std::string>  log;
++    std::vector<std::string> history;
++    std::size_t              history_at = 0;
++    std::vector<Bind>        binds;
++    int                      asks[7] = {}; // asks[p]: player p's open ask to this copy's player (kAskGo / kAskBring), 0 none
++    int                      last_asker = 0;
++    std::string              notice;
++    int                      notice_frames = 0;
++} C;
++
++void Print(std::string_view text) {
++    for (std::size_t start = 0; start <= text.size();) {
++        std::size_t end = text.find('\n', start);
++        end = end == std::string_view::npos ? text.size() : end;
++        std::string_view line = text.substr(start, end - start);
++        std::fprintf(stderr, "console: %.*s\n", static_cast<int>(line.size()), line.data());
++        do {
++            std::size_t cut = line.size();
++            if (cut > kLineChars) {
++                const std::size_t space = line.rfind(' ', kLineChars);
++                cut = space != std::string_view::npos && space > 0 ? space : kLineChars;
++            }
++            C.log.emplace_back(line.substr(0, cut));
++            line.remove_prefix(cut);
++            while (!line.empty() && line.front() == ' ') {
++                line.remove_prefix(1);
++            }
++        } while (!line.empty());
++        start = end + 1;
++    }
++    while (C.log.size() > kLogLines) {
++        C.log.pop_front();
++    }
++}
++
++// Printed, and shown over the game for a while when the console is shut (a teleport's ask or its answer).
++void Notice(const std::string &text) {
++    Print(text);
++    C.notice = text;
++    C.notice_frames = kNoticeFrames;
++}
++
++std::string Lower(std::string_view text) {
++    std::string out(text);
++    std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++    return out;
++}
++
++std::string Squash(std::string_view text) {
++    std::string out;
++    for (const unsigned char c : text) {
++        if (std::isalnum(c) != 0) {
++            out += static_cast<char>(std::tolower(c));
++        }
++    }
++    return out;
++}
++
++bool ParseInt(std::string_view text, int &value) {
++    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
++    return !text.empty() && error == std::errc{} && end == text.data() + text.size();
++}
++
++std::vector<std::string_view> Words(std::string_view line) {
++    std::vector<std::string_view> words;
++    for (std::size_t at = 0; at < line.size();) {
++        const std::size_t start = line.find_first_not_of(" \t", at);
++        if (start == std::string_view::npos) {
++            break;
++        }
++        const std::size_t end = std::min(line.find_first_of(" \t", start), line.size());
++        words.push_back(line.substr(start, end - start));
++        at = end;
++    }
++    return words;
++}
++
++std::string_view Rest(const std::vector<std::string_view> &args, std::size_t from) {
++    return from < args.size() ? std::string_view(args[from].data(), args.back().data() + args.back().size() - args[from].data()) : std::string_view();
++}
++
++// ---------------------------------------------------------------- players
++
++int Me() {
++    return NetplayLocalPlayer(); // 0: not linked
++}
++
++bool InGame(int player) {
++    return player >= 1 && player <= coop::kMaxPlayers && NetplayPlayerInGame(coop::PlayerFromWire(player));
++}
++
++std::string Name(int player) {
++    return NetplayShownName(coop::PlayerFromWire(player));
++}
++
++// The players a name can be (Tab's list): every other player in the game.
++std::vector<std::string> OtherNames() {
++    std::vector<std::string> names;
++    for (int p = 1; p <= coop::kMaxPlayers; ++p) {
++        if (p != Me() && InGame(p)) {
++            names.push_back(Name(p));
++        }
++    }
++    return names;
++}
++
++// A player by name (whole, else the one it starts or contains), by number, or "p2"; 0 none, with why.
++int FindPlayer(std::string_view text, std::string &why) {
++    int number = 0;
++    const std::string want = Squash(text);
++    if (ParseInt(text, number) || (want.size() == 2 && want[0] == 'p' && ParseInt(want.substr(1), number))) {
++        if (InGame(number)) {
++            return number;
++        }
++        why = std::format("no player {} in this game", number);
++        return 0;
++    }
++    std::vector<int> found;
++    for (int p = 1; p <= coop::kMaxPlayers; ++p) {
++        if (!InGame(p) || want.empty()) {
++            continue;
++        }
++        const std::string name = Squash(Name(p));
++        if (name == want) {
++            return p;
++        }
++        if (name.find(want) != std::string::npos) {
++            found.push_back(p);
++        }
++    }
++    if (found.size() == 1) {
++        return found.front();
++    }
++    why = found.empty() ? std::format("nobody called \"{}\" is in this game (players lists them)", text)
++                        : std::format("\"{}\" fits {} players: type more of the name, or the number", text, found.size());
++    return 0;
++}
++
++std::string PlaceOf(int player) {
++    if (player == Me()) {
++        return "you";
++    }
++    coop::Where where;
++    if (!CoopWorldsWhere(coop::PlayerFromWire(player), &where)) {
++        return "?";
++    }
++    char text[128] = "";
++    coop::WhereText(where, text, sizeof(text));
++    return text;
++}
++
++void Send(Op op, int other, int kind = 0) {
++    NetCommand command;
++    command.kind = kCmdDevTools;
++    command.a = op;
++    command.b = static_cast<std::uint16_t>(other);
++    command.c = static_cast<std::uint32_t>(kind);
++    NetplayQueueCommand(command);
++}
++
++// On every copy of the group, on the command's tick: the move itself, then a word to the two players it is about.
++void Move(int mover, int anchor) {
++    const char *why = CoopDevTeleport(mover, anchor);
++    std::fprintf(stderr, "console: tp: player %d to player %d: %s\n", mover, anchor, why == nullptr ? "moved" : why);
++    if (Me() == mover) {
++        Notice(why == nullptr ? std::format("teleported to {}", Name(anchor)) : std::format("could not teleport to {}: {}", Name(anchor), why));
++    } else if (Me() == anchor) {
++        Notice(why == nullptr ? std::format("{} teleported to you", Name(mover)) : std::format("{} could not teleport to you: {}", Name(mover), why));
++    }
++}
++
++void Apply(int sender, const NetCommand &command, std::int64_t /*tick*/) {
++    const int other = command.b;
++    if (sender < 1 || sender > coop::kMaxPlayers || other < 1 || other > coop::kMaxPlayers || sender == other) {
++        return;
++    }
++    switch (command.a) {
++        case kAskGo:
++        case kAskBring:
++            if (Me() == other) {
++                C.asks[sender] = command.a;
++                C.last_asker = sender;
++                Notice(command.a == kAskGo ? std::format("{} asks to teleport to you: ` then tpaccept or tpdeny", Name(sender))
++                                           : std::format("{} asks you to teleport to them: ` then tpaccept or tpdeny", Name(sender)));
++            }
++            break;
++        case kAccept: // the sender (the asked) says yes to other's ask of kind c
++            if (command.c == kAskGo) {
++                Move(other, sender);
++            } else if (command.c == kAskBring) {
++                Move(sender, other);
++            }
++            break;
++        case kDeny:
++            if (Me() == other) {
++                Notice(std::format("{} said no to your teleport", Name(sender)));
++            }
++            break;
++        case kGoNow:
++        case kBringNow:
++            // the session's agreed setting (a joiner takes the host's), so every copy decides alike
++            if (!dc::platform::ConfigGet().debug_mode) {
++                if (Me() == sender) {
++                    Notice("tp needs the host's debug_mode on (game.debug_mode); tpa asks instead");
++                }
++                break;
++            }
++            command.a == kGoNow ? Move(sender, other) : Move(other, sender);
++            break;
++        default:
++            break;
++    }
++}
++
++[[maybe_unused]] const bool g_handler = (NetplaySetCommandHandler(kCmdDevTools, Apply), true);
++
++// ---------------------------------------------------------------- commands
++
++bool Linked(std::string_view what) {
++    if (Me() == 0) {
++        Print(std::format("{} needs a co-op game (this copy is not linked)", what));
++        return false;
++    }
++    return true;
++}
++
++void Teleport(std::string_view command, const std::vector<std::string_view> &args) {
++    if (args.size() < 2) {
++        Print(std::format("{} <player name or number>   (players lists them; Tab fills a name)", command));
++        return;
++    }
++    if (!Linked(command)) {
++        return;
++    }
++    std::string why;
++    const int other = FindPlayer(Rest(args, 1), why);
++    if (other == 0) {
++        Print(why);
++        return;
++    }
++    if (other == Me()) {
++        Print("that is you");
++        return;
++    }
++    if (command == "tp" || command == "tphere") {
++        Send(command == "tp" ? kGoNow : kBringNow, other);
++        Print(std::format("{} {}...", command == "tp" ? "teleporting to" : "bringing", Name(other)));
++    } else {
++        Send(command == "tpa" ? kAskGo : kAskBring, other);
++        Print(std::format("asked {} ({}); they answer with tpaccept or tpdeny", Name(other), command == "tpa" ? "you go to them" : "they come to you"));
++    }
++}
++
++void Answer(bool yes, const std::vector<std::string_view> &args) {
++    if (!Linked(yes ? "tpaccept" : "tpdeny")) {
++        return;
++    }
++    int asker = C.last_asker;
++    if (args.size() > 1) {
++        std::string why;
++        asker = FindPlayer(Rest(args, 1), why);
++        if (asker == 0) {
++            Print(why);
++            return;
++        }
++    }
++    if (asker < 1 || asker > coop::kMaxPlayers || C.asks[asker] == 0) {
++        Print("nobody has asked you for a teleport");
++        return;
++    }
++    Send(yes ? kAccept : kDeny, asker, yes ? C.asks[asker] : 0);
++    Print(std::format("{} {}", yes ? "said yes to" : "said no to", Name(asker)));
++    C.asks[asker] = 0;
++    if (asker == C.last_asker) {
++        C.last_asker = 0;
++    }
++}
++
++void Players() {
++    if (Me() == 0) {
++        Print("not in a co-op game: just you");
++        return;
++    }
++    for (int p = 1; p <= coop::kMaxPlayers; ++p) {
++        if (InGame(p)) {
++            Print(std::format("{}  {}{}   {}", p, Name(p), p == Me() ? " (you)" : "", PlaceOf(p)));
++        }
++    }
++}
++
++void Where() {
++    std::string line = std::format("mode {}, map {}", mode, MapNo);
++    if (float at[4]; coop::PosOf(coop::PlayerFromWire(Me() != 0 ? Me() : 1), at)) { // (not linked: this copy's player 1)
++        line += std::format(", you stand at {:.0f} {:.0f} {:.0f}", at[0], at[1], at[2]);
++    }
++    Print(line + (Me() != 0 ? std::format(", player {} of a co-op game", Me()) : std::string(" (not linked)")));
++}
++
++bool ExecFile(const std::string &path, bool quiet) {
++    std::ifstream file(path);
++    if (!file) {
++        if (!quiet) {
++            Print(std::format("no file {} (paths start in {})", path, std::filesystem::current_path().string()));
++        }
++        return false;
++    }
++    std::string commands;
++    for (std::string line; std::getline(file, line);) {
++        std::erase(line, '\r');
++        if (const std::size_t start = line.find_first_not_of(" \t"); start != std::string::npos && line[start] != '#') {
++            commands += line + ";";
++        }
++    }
++    C.exec_rest = commands + C.exec_rest;
++    Print(std::format("running {}", path));
++    return true;
++}
++
++bool KeyName(std::string_view key) {
++    const std::string lower = Lower(key);
++    return lower != "grave" && lower != "escape" && InputScancodeFromName(key) >= 0;
++}
++
++void BindCommand(const std::vector<std::string_view> &args, bool unbind) {
++    if (args.size() == 1 && !unbind) {
++        for (const Bind &bind : C.binds) {
++            Print(std::format("{} = {}", bind.key, bind.command));
++        }
++        Print(C.binds.empty() ? "no keys bound: bind <key> <command>, e.g. bind F6 tpaccept" : "unbind <key> takes one off");
++        return;
++    }
++    if (args.size() < (unbind ? 2u : 3u) || !KeyName(args[1])) {
++        Print(unbind ? "unbind <key>" : "bind <key> <command>  (keys by name: F5, K, Keypad 1 ...; not ` or Esc)");
++        return;
++    }
++    const std::string key = Lower(args[1]);
++    std::erase_if(C.binds, [&](const Bind &bind) { return Lower(bind.key) == key; });
++    if (unbind) {
++        Print(std::format("{} unbound", args[1]));
++        return;
++    }
++    C.binds.push_back({std::string(args[1]), std::string(Rest(args, 2)), InputBindSourceHeld(args[1])});
++    Print(std::format("{} runs: {}", args[1], Rest(args, 2)));
++}
++
++void Help() {
++    Print("` or Esc closes.   Tab fills in commands and names.   Up / Down: earlier commands.   (Dev Tools, co-op build)");
++    Print("players               who is in the game, and where      where   your map and spot");
++    Print("tpa <player>          ask to teleport to them           tpahere <player>   ask them to come to you");
++    Print("tpaccept [player]     yes to the last ask (or theirs)   tpdeny [player]    no");
++    Print("tp <player>  tphere <player>   at once, no asking: only with the host's debug_mode on");
++    Print("exec <file>   run a file of commands (dev_autoexec.txt runs at start)   echo <text>   clear");
++    Print("bind <key> <command>   the key runs it with the console shut (bind alone: list)   unbind <key>");
++    Print("Teleports work between players on the same map (a town, a building, a floor).");
++}
++
++constexpr std::array<std::string_view, 17> kCommands = {"help", "players", "where", "tp", "tphere", "tpa", "tpahere", "tpaccept", "tpdeny",
++                                                        "exec", "echo", "bind", "unbind", "clear", "close", "?", "exit"};
++constexpr std::array<std::string_view, 34> kSinglePlayerOnly = {
++    "give", "items", "gold", "heal", "regen", "god", "warp", "goto", "unlock", "reach", "story", "atla", "flag", "intflag", "pos", "camera", "cam",
++    "freecam", "flycam", "orbit", "freeze", "pause", "noclip", "fly", "flypose", "fov", "roll", "dof", "smooth", "hud", "campos", "slowmo", "kill", "key"};
++
++void Execute(std::string_view line) {
++    const std::vector<std::string_view> args = Words(line);
++    if (args.empty()) {
++        return;
++    }
++    const std::string command = Lower(args[0]);
++    if (command == "help" || command == "?") {
++        Help();
++    } else if (command == "clear") {
++        C.log.clear();
++    } else if (command == "close" || command == "exit") {
++        C.open = false;
++    } else if (command == "players" || command == "who") {
++        Players();
++    } else if (command == "where") {
++        Where();
++    } else if (command == "tp" || command == "tphere" || command == "tpa" || command == "tpahere") {
++        Teleport(command, args);
++    } else if (command == "tpaccept" || command == "tpdeny") {
++        Answer(command == "tpaccept", args);
++    } else if (command == "exec") {
++        if (args.size() < 2) {
++            Print(std::format("exec <file>: paths start in {}", std::filesystem::current_path().string()));
++        } else {
++            ExecFile(std::string(Rest(args, 1)), false);
++        }
++    } else if (command == "echo") {
++        Print(Rest(args, 1));
++    } else if (command == "bind" || command == "binds") {
++        BindCommand(args, false);
++    } else if (command == "unbind") {
++        BindCommand(args, true);
++    } else if (std::ranges::find(kSinglePlayerOnly, command) != kSinglePlayerOnly.end() || command == "map" || command == "ai" ||
++               command == "stat" || command == "weapon") {
++        Print(std::format("{} is single-player only: in co-op it would change your copy of the world alone and split it from the others'", command));
++    } else {
++        Print(std::format("unknown command \"{}\" - type help", args[0]));
++    }
++}
++
++void Run(std::string_view line) {
++    Print(std::format("> {}", line));
++    Execute(line);
++}
++
++// ---------------------------------------------------------------- Tab
++
++struct Fill {
++    std::string              head;
++    std::string              typed;
++    std::vector<std::string> choices;
++};
++
++bool StartsWithNoCase(std::string_view text, std::string_view start) {
++    return text.size() >= start.size() && std::ranges::equal(text.substr(0, start.size()), start, [](unsigned char a, unsigned char b) {
++               return std::tolower(a) == std::tolower(b);
++           });
++}
++
++Fill Choices(const std::string &input) {
++    Fill fill;
++    const std::size_t start = input.find_first_not_of(" \t");
++    if (start == std::string::npos) {
++        return fill;
++    }
++    std::vector<std::string> pool;
++    const std::size_t gap = input.find_first_of(" \t", start);
++    if (gap == std::string::npos) {
++        fill.head = input.substr(0, start);
++        fill.typed = input.substr(start);
++        for (int i = 0; i < 15; ++i) { // (not "?" and "exit")
++            pool.emplace_back(kCommands[static_cast<std::size_t>(i)]);
++        }
++    } else {
++        const std::string command = Lower(std::string_view(input).substr(start, gap - start));
++        if (command != "tp" && command != "tphere" && command != "tpa" && command != "tpahere" && command != "tpaccept" && command != "tpdeny") {
++            return fill;
++        }
++        const std::size_t arg = std::min(input.find_first_not_of(" \t", gap), input.size());
++        fill.head = input.substr(0, arg);
++        fill.typed = input.substr(arg); // (a name may have spaces: the rest of the line)
++        pool = OtherNames();
++    }
++    for (const std::string &name : pool) {
++        if (StartsWithNoCase(name, fill.typed) && std::ranges::find(fill.choices, name) == fill.choices.end()) {
++            fill.choices.push_back(name);
++        }
++    }
++    return fill;
++}
++
++std::size_t CommonStart(const Fill &fill) {
++    std::size_t common = fill.choices.front().size();
++    for (const std::string &choice : fill.choices) {
++        std::size_t n = 0;
++        while (n < common && n < choice.size() &&
++               std::tolower(static_cast<unsigned char>(choice[n])) == std::tolower(static_cast<unsigned char>(fill.choices.front()[n]))) {
++            ++n;
++        }
++        common = n;
++    }
++    return common;
++}
++
++std::string Ghost(const Fill &fill) {
++    if (fill.choices.empty()) {
++        return {};
++    }
++    const std::string &first = fill.choices.front();
++    return fill.choices.size() == 1 ? first.substr(fill.typed.size()) + " " : first.substr(fill.typed.size(), CommonStart(fill) - fill.typed.size());
++}
++
++void AutoFill() {
++    const Fill fill = Choices(C.input);
++    if (fill.choices.empty()) {
++        return;
++    }
++    const std::size_t common = CommonStart(fill);
++    if (fill.choices.size() == 1) {
++        C.input = fill.head + fill.choices.front() + " ";
++    } else if (common > fill.typed.size()) {
++        C.input = fill.head + fill.choices.front().substr(0, common);
++    } else {
++        std::string line;
++        for (const std::string &choice : fill.choices) {
++            line += line.empty() ? choice : "   " + choice;
++        }
++        Print(line);
++    }
++    C.input.resize(std::min(C.input.size(), kInputChars));
++    C.history_at = C.history.size();
++    std::fprintf(stderr, "console: Tab -> %s\n", C.input.c_str()); // (scripted tests)
++}
++
++// ---------------------------------------------------------------- frame
++
++bool Edge(const char *key, bool &was) {
++    const bool now = InputBindSourceHeld(key);
++    const bool edge = now && !was;
++    was = now;
++    return edge;
++}
++
++void Open() {
++    C.open = true;
++    InputSetTextEntry(true);
++    InputTakeText();
++    if (C.log.empty()) {
++        Print("Dev Tools console (co-op) - type help");
++    }
++}
++
++void Close() {
++    C.open = false;
++    C.hold = true;
++    C.input.clear();
++    C.history_at = C.history.size();
++    InputSetTextEntry(false);
++}
++
++bool InPlay() {
++    return mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON;
++}
++
++} // namespace
++
++void CoopConsoleStep() {
++    ++C.frames;
++    if (C.notice_frames > 0) {
++        --C.notice_frames;
++    }
++    if (InPlay() && !C.started) {
++        C.started = true;
++        if (const char *exec = std::getenv("DC_CONSOLE_EXEC"); exec != nullptr) {
++            C.exec_rest = exec;
++        }
++        ExecFile("dev_autoexec.txt", true);
++    }
++    if (C.exec_wait > 0) {
++        --C.exec_wait;
++    }
++    while (InPlay() && C.exec_wait == 0 && !C.exec_rest.empty()) { // "a; wait 60; b": b runs 60 frames later
++        const std::size_t end = C.exec_rest.find(';');
++        const std::string one = C.exec_rest.substr(0, end);
++        C.exec_rest.erase(0, end == std::string::npos ? end : end + 1);
++        const std::vector<std::string_view> words = Words(one);
++        int frames = 0;
++        if (words.size() == 2 && Lower(words[0]) == "wait" && ParseInt(words[1], frames) && frames > 0) {
++            C.exec_wait = frames;
++        } else if (!words.empty() && Lower(words[0]) == "type") {
++            // for scripted tests: the rest, spaces kept, in the open console's input line as if typed
++            if (!C.open) {
++                Open();
++            }
++            const std::size_t at = one.find_first_not_of(" \t", one.find_first_of(" \t", one.find_first_not_of(" \t")));
++            C.input = at == std::string::npos ? std::string() : one.substr(at, kInputChars);
++            C.history_at = C.history.size();
++        } else if (!words.empty()) {
++            Run(Rest(words, 0));
++        }
++    }
++    for (Bind &bind : C.binds) {
++        if (Edge(bind.key.c_str(), bind.was) && !C.open && InPlay()) {
++            Run(bind.command);
++        }
++    }
++    const bool grave = Edge("Grave", C.grave_was);
++    const bool escape = Edge("Escape", C.escape_was);
++    if (C.hold && !InputBindSourceHeld("Grave") && !InputBindSourceHeld("Escape") && !InputBindSourceHeld("Return")) {
++        C.hold = false;
++    }
++    if (!C.open) {
++        if (grave && InPlay()) {
++            Open();
++        }
++        return;
++    }
++    if (grave || escape || !InPlay()) {
++        Close();
++        return;
++    }
++    InputSetTextEntry(true);
++    for (const char c : InputTakeText()) {
++        if (c == '`' || c == '~') {
++            continue;
++        }
++        if (c == '\b' || c == '\x7f') {
++            if (!C.input.empty()) {
++                C.input.pop_back();
++            }
++        } else if (c == '\r') {
++            const std::string line = std::exchange(C.input, {});
++            if (!Words(line).empty()) {
++                if (C.history.empty() || C.history.back() != line) {
++                    C.history.push_back(line);
++                    if (C.history.size() > kHistory) {
++                        C.history.erase(C.history.begin());
++                    }
++                }
++                Run(line);
++            }
++            C.history_at = C.history.size();
++            if (!C.open) {
++                Close();
++                return;
++            }
++        } else if (C.input.size() < kInputChars) {
++            C.input += c;
++        }
++    }
++    if (Edge("Up", C.up_was) && C.history_at > 0) {
++        C.input = C.history[--C.history_at];
++    }
++    if (Edge("Down", C.down_was) && C.history_at < C.history.size()) {
++        ++C.history_at;
++        C.input = C.history_at < C.history.size() ? C.history[C.history_at] : std::string();
++    }
++    if (Edge("Tab", C.tab_was)) {
++        AutoFill();
++    }
++}
++
++void CoopConsoleDraw() {
++    if (!C.open) {
++        if (C.notice_frames > 0 && InPlay()) {
++            // centred under the top HUD (its portrait, life bar and the co-op name tags sit at the top left)
++            const int alpha = std::min(0x80, C.notice_frames * 4);
++            ui::Label  text(C.notice, ui::ColorWhite, ui::Alignment::Left, true, 0.7f);
++            const int  width = text.GetWidth();
++            const int  x = std::max(4, (640 - width) / 2);
++            ui::TrackerWindow::DrawDark(x - 12, 84, width + 24, 44, alpha * 3 / 2);
++            text.Draw(x, 96, alpha);
++        }
++        return;
++    }
++    constexpr int   kX = 8;
++    constexpr int   kY = 8;
++    constexpr int   kStep = 18;
++    constexpr float kScale = 0.62f;
++    constexpr int   kPlate = static_cast<int>(kShownLines + 2) * kStep + 26;
++    // DrawDark (HelpBox) draws each 16 of the height asked for as 22, past its 44 of top and bottom.
++    ui::TrackerWindow::DrawDark(kX, kY, 624, 44 + (kPlate - 44) * 16 / 22, 0xC0);
++    const std::size_t first = C.log.size() > kShownLines ? C.log.size() - kShownLines : 0;
++    int y = kY + 6;
++    for (std::size_t i = first; i < C.log.size(); ++i, y += kStep) {
++        const bool typed = C.log[i].starts_with("> ");
++        ui::Label(C.log[i], typed ? ui::ColorYellow : ui::ColorWhite, ui::Alignment::Left, true, kScale).Draw(kX + 10, y);
++    }
++    y = kY + 6 + static_cast<int>(kShownLines) * kStep + 4;
++    ui::Label typed(std::format("> {}", C.input), ui::ColorGold, ui::Alignment::Left, true, kScale);
++    const int typed_x = kX + 10 + typed.GetWidth();
++    typed.Draw(kX + 10, y);
++    const Fill fill = Choices(C.input);
++    if (const std::string ghost = Ghost(fill); !ghost.empty()) {
++        ui::Label dim(ghost, ui::ColorWhite, ui::Alignment::Left, false, kScale);
++        dim.SetCustomRgb(150, 150, 150);
++        dim.Draw(typed_x, y, 0x60);
++    }
++    if ((C.frames / 30) % 2 == 0) {
++        ui::Label("_", ui::ColorGold, ui::Alignment::Left, true, kScale).Draw(typed_x, y);
++    }
++    if (fill.choices.size() > 1) {
++        std::string hint = "Tab:";
++        for (const std::string &choice : fill.choices) {
++            if (hint.size() + 3 + choice.size() > kLineChars) {
++                hint += "  ...";
++                break;
++            }
++            hint += "   " + choice;
++        }
++        ui::Label dim(hint, ui::ColorWhite, ui::Alignment::Left, false, kScale);
++        dim.SetCustomRgb(150, 150, 150);
++        dim.Draw(kX + 10, y + kStep, 0x60);
++    }
++}
++
++bool CoopConsoleHoldsPad() {
++    return C.open || C.hold;
++}
++
++} // namespace devtools
+diff --git a/port/src/devtools/dev_console_coop.hpp b/port/src/devtools/dev_console_coop.hpp
+new file mode 100644
+index 0000000..919684f
+--- /dev/null
++++ b/port/src/devtools/dev_console_coop.hpp
+@@ -0,0 +1,15 @@
++#pragma once
++
++// Dev Tools mod, co-op build: the ` console in Dark Cloud Co-op. Its UI is this copy's own (outside the lockstep and the snapshot's
++// state set: port/src/devtools is no dc_ps2 object); the one thing it changes in the world, a teleport, goes through the lockstep as a
++// command (kCmdDevTools), so every copy of the group moves the same player on the same tick.
++namespace devtools {
++
++void CoopConsoleStep();     // once a frame, before the mode loop: the console's keys, its input line, binds
++void CoopConsoleDraw();     // once a frame, before the frame ends: the console, or a teleport notice over the game
++bool CoopConsoleHoldsPad(); // the console has the keyboard: this copy's own pad sends no press
++
++} // namespace devtools
++
++// coop_town.cpp (Dev Tools mod): player mover stands beside player anchor on this copy; nullptr done, else why not.
++const char *CoopDevTeleport(int mover, int anchor);
+diff --git a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
+index 7b99339..eddfaad 100644
+--- a/port/src/game/gamepad.cpp
++++ b/port/src/game/gamepad.cpp
+@@ -1,3 +1,4 @@
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "gamepad.hpp"
+ #include "sce/libgraph.h"
+ #include "sce/libpad.h"
+@@ -193,6 +194,11 @@ int pad_button_read(PAD_STATUS *status, int port, int slot) {
+         return 0;
+     }
+     int mode = 0;
++    if (data[0] == 0 && port == 0 && devtools::CoopConsoleHoldsPad()) { // Dev Tools mod: unlinked, the console's typing is no press either
++        status->button = 0;
++        status->right_x = status->right_y = status->left_x = status->left_y = 0x80;
++        return data[1] >> 4;
++    }
+     if (data[0] == 0) {
+         int button = ((data[2] << 8) | data[3]) ^ 0xffff;
+         status->button = button & 0xffff & ~CoopGeoramaHeld(port); // coop: georama
