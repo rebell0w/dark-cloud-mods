@@ -13,7 +13,7 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 |---|---|---|
 | [Beyond the Walls](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beyond-the-Walls.zip) | 0.19 | Secret Backrooms dungeon: after reaching the Sun and Moon Temple, pushing into a wall can noclip you out of the world. Needs More Dungeons. |
 | [Chests (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Chests-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change what dungeon chests hold. |
-| [Companions of Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Companions-of-Terra.zip) | 1.12 | Pets: find their Atla in the dungeons, then they follow you, live in town, bond with you and help (dog, owl, hare, cat, fox and more), each arriving in its own cutscene. Needs HD Textures. |
+| [Companions of Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Companions-of-Terra.zip) | 1.13 | Pets: find their Atla in the dungeons, then they follow you, live in town, bond with you and help (dog, owl, hare, cat, fox and more), each arriving in its own cutscene. Needs HD Textures. |
 | [Dev Tools](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dev-Tools.zip) | 0.10 | Testing aids for mod makers (jump to any dungeon floor, autosave in test runs). |
 | [Dungeon Floors (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dungeon-Floors-Creation-Kit.zip) | 1.0 | Lets the game load dungeon floors made in the World Editor. |
 | [Enemies (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Enemies-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change enemy stats and drops. |
