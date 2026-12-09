@@ -85,7 +85,14 @@ struct Console {
         bool        was = false;
     };
     std::vector<Bind> binds; // keys that run a command while the console is shut
+    std::size_t       cursor = 0;  // where typing goes in input (input.size(): at its end)
+    std::size_t       scroll = 0;  // log lines scrolled back from the newest (PgUp / PgDn)
+    int               left_held = 0, right_held = 0, home_held = 0, end_held = 0, pgup_held = 0, pgdn_held = 0;
+    bool              files_read = false; // dev_binds.txt and dev_history.txt, read once at the start
 } C;
+
+constexpr const char *kBindsFile = "dev_binds.txt";     // the binds, kept between runs (bind / unbind write it)
+constexpr const char *kHistoryFile = "dev_history.txt"; // the typed commands, kept between runs
 
 void Print(std::string_view text) {
     for (std::size_t start = 0; start <= text.size();) {
@@ -312,8 +319,82 @@ void Heal() {
     }
 }
 
-void Help() {
-    Print("` or Esc closes.   Tab fills in names.   Up / Down: earlier commands.");
+struct Usage {
+    std::string_view names; // the command and its other names, space separated
+    std::string_view text;
+};
+
+constexpr std::array<Usage, 47> kUsage = {{
+    {"help ?", "help [command]: every command, or how one works"},
+    {"where", "where: the map, mode, floor and where you stand (in a dungeon also the monsters left)"},
+    {"items", "items <part of a name>: item numbers and names, e.g. items sword"},
+    {"give", "give <item> [count]: by number or name, e.g. give fruit of eden 3 (Tab fills names)"},
+    {"gold gilda money", "gold <0-65535>: sets the party's Gilda"},
+    {"heal", "heal: full HP and water for everyone, ailments cured"},
+    {"regen god", "regen: on/off, HP and water refilled every frame (a one-hit kill still kills)"},
+    {"warp goto", "warp <place> [floor]: go there now, e.g. warp wiseowl 6 (opens the floor list down to it)"},
+    {"unlock reach", "unlock <dungeon> <floor>: opens its floor list down to that floor"},
+    {"story", "story <1-6>: your save gains what the chapters before it give (flags, party, floors)"},
+    {"atla", "atla <town 0-6> <n,n,...>: gives that town's Atla, as the game numbers them (0 = Norune)"},
+    {"flag", "flag <0-8191> [0|1]: reads or sets a game flag"},
+    {"intflag", "intflag <0-31> [value]: reads or sets an int flag (0 is the story counter)"},
+    {"pos tp", "pos <x> <z> [height] [facing]: stand there in this town (where shows numbers to use)"},
+    {"camera cam", "camera <angle> [distance] [height]: aims the town camera"},
+    {"freecam flycam", "freecam [freeze|live|off]: fly the camera; mouse looks, WASD, Space/C, Shift fast, Ctrl slow"},
+    {"orbit", "orbit [freeze|live|off]: circle the player; A/D turn, Space/C tilt, W/S distance"},
+    {"freeze pause", "freeze: the world stands still / goes on ('.' steps one frame while frozen)"},
+    {"slowmo slow", "slowmo [2-10]: the world runs one frame in that many; slowmo again: off"},
+    {"noclip", "noclip: walk through anything the way the camera looks, Space/C up and down, Shift fast"},
+    {"fly", "fly: walk as ever without falling, Space/C rise and sink; walls and floors still stop you"},
+    {"flypose", "flypose [joint x y z]: the floating pose's joint angles (degrees); alone: the whole pose"},
+    {"fov", "fov [5-150]: the camera's field of view (flying: Z/X)"},
+    {"roll", "roll [degrees]: tilts the free camera (flying: Q/E, R resets)"},
+    {"dof", "dof <near> [far] [1-4] | auto [s] | off: depth of field"},
+    {"smooth", "smooth: the free camera eases in and out (for recording)"},
+    {"hud", "hud: hides or shows the HUD (flying: H)"},
+    {"campos", "campos [x z height yaw pitch roll fov]: prints or sets the free camera"},
+    {"photo", "photo: freecam with the world frozen and the HUD hidden, in one go; photo again or Esc: back"},
+    {"kill killall", "kill: every monster on the floor falls (drops, ABS and kills count)"},
+    {"key", "key: the gate key a monster on this floor carries, now"},
+    {"map", "map: this floor's map, chests and monsters show"},
+    {"ai monsters", "ai: monsters stand still / move again"},
+    {"spawn", "spawn [count] [monster]: this floor's monsters beside you (spawn list: which this floor has)"},
+    {"stat stats", "stat [who|all|0-5] [hp|water|def <n>]: the party's max HP, water, defense"},
+    {"weapon wep", "weapon [fix | abs | level <n> | attack|endurance|speed|magic <n>]: the active character's weapon"},
+    {"weather", "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: holds one (Weather mod)"},
+    {"season", "season [spring|summer|autumn|winter|auto]: holds one (Seasons mod; textures change on the next map)"},
+    {"day", "day [n]: the Adventure Day (the Seasons mod's calendar runs from it)"},
+    {"exec", "exec <file>: runs its commands, one a line (# comments, wait N); dev_autoexec.txt runs at the start"},
+    {"echo", "echo <text>: prints it (for exec files)"},
+    {"bind binds", "bind <key> <command>: the key runs it with the console shut; bind alone lists them. Kept in dev_binds.txt"},
+    {"unbind", "unbind <key>: takes a bind off"},
+    {"clear", "clear: empties this log"},
+    {"close exit", "close: shuts the console (` or Esc do too)"},
+    {"keys", "Typing: Left/Right, Ctrl+Left/Right a word, Home/End, Backspace/Delete (Ctrl: a word), PgUp/PgDn scroll"},
+    {"history", "Up/Down: earlier commands (kept in dev_history.txt)"},
+}};
+
+const Usage *FindUsage(std::string_view name) {
+    const std::string want = Lower(name);
+    for (const Usage &usage : kUsage) {
+        for (std::string_view names = usage.names; !names.empty();) {
+            const std::size_t gap = std::min(names.find(' '), names.size());
+            if (names.substr(0, gap) == want) {
+                return &usage;
+            }
+            names.remove_prefix(std::min(gap + 1, names.size()));
+        }
+    }
+    return nullptr;
+}
+
+void Help(const std::vector<std::string_view> &args) {
+    if (args.size() > 1) {
+        const Usage *usage = FindUsage(args[1]);
+        Print(usage != nullptr ? usage->text : std::format("no command \"{}\" - help alone lists them", args[1]));
+        return;
+    }
+    Print("` or Esc closes.   Tab fills in names.   Up / Down: earlier commands.   help <command>: one in full.   help keys");
     Print("give <item> [count]   an item or weapon, by number or name (e.g. give fruit of eden 3)");
     Print("items <text>          find item numbers by name (items sword)");
     Print("gold <amount>         set the party's Gilda (0-65535)");
@@ -336,6 +417,7 @@ void Help() {
     Print("weapon [fix | abs | level <n> | attack|endurance|speed|magic <n>]   the active character's weapon");
     Print("exec <file>   run a file of commands (dev_autoexec.txt runs by itself at start)   echo <text>");
     Print("bind <key> <command>   the key runs it with the console shut (bind alone: list)   unbind <key>");
+    Print("weather <kind|auto>   season <name|auto>   day [n]   spawn [count] [monster]   photo");
 }
 
 void Give(const std::vector<std::string_view> &args) {
@@ -1476,6 +1558,166 @@ void Bind(const std::vector<std::string_view> &args, bool unbind) {
     Print(std::format("{} runs: {}", args[1], command));
 }
 
+void SaveBinds() {
+    std::ofstream file(kBindsFile, std::ios::trunc);
+    file << "# Dev Tools console binds (bind / unbind keep this file)\n";
+    for (const auto &bind : C.binds) {
+        file << bind.key << '\t' << bind.command << '\n';
+    }
+}
+
+// dev_binds.txt and dev_history.txt, as the last run left them.
+void ReadFiles() {
+    std::ifstream binds(kBindsFile);
+    for (std::string line; std::getline(binds, line);) {
+        std::erase(line, '\r');
+        const std::size_t tab = line.find('\t');
+        if (!line.starts_with("#") && tab != std::string::npos && tab > 0 && KeyName(line.substr(0, tab))) {
+            C.binds.push_back({line.substr(0, tab), line.substr(tab + 1), InputBindSourceHeld(line.substr(0, tab))});
+        }
+    }
+    std::ifstream history(kHistoryFile);
+    for (std::string line; std::getline(history, line);) {
+        std::erase(line, '\r');
+        if (!Words(line).empty()) {
+            C.history.push_back(line);
+        }
+    }
+    if (C.history.size() > kHistory) {
+        C.history.erase(C.history.begin(), C.history.end() - static_cast<std::ptrdiff_t>(kHistory));
+    }
+    C.history_at = C.history.size();
+}
+
+void SaveHistory() {
+    std::ofstream file(kHistoryFile, std::ios::trunc);
+    for (const std::string &line : C.history) {
+        file << line << '\n';
+    }
+}
+
+// ---- the other mods' switches and the game's own spawn
+
+// KZ_WEATHER / KZ_SEASON: the Weather and Seasons mods read them each frame; empty is "not held".
+void SetSwitch(const char *name, const std::string &value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
+std::string SwitchNow(const char *name) {
+    const char *value = std::getenv(name);
+    return value != nullptr && *value != '\0' ? value : "";
+}
+
+void WeatherCommand(const std::vector<std::string_view> &args) {
+    constexpr std::array<std::string_view, 9> kinds = {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
+    if (args.size() != 2 || std::ranges::find(kinds, Lower(args[1])) == kinds.end()) {
+        const std::string now = SwitchNow("KZ_WEATHER");
+        Print(std::format("weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]  (now: {}; needs the Weather mod; sand only in Muska Lacka)",
+                          now.empty() ? "the forecast's" : "held " + now));
+        return;
+    }
+    const std::string kind = Lower(args[1]);
+    SetSwitch("KZ_WEATHER", kind == "auto" ? "" : kind);
+    Print(kind == "auto" ? "weather: back to the forecast" : std::format("weather held: {} (weather auto: back to the forecast)", kind));
+}
+
+void SeasonCommand(const std::vector<std::string_view> &args) {
+    constexpr std::array<std::string_view, 6> names = {"spring", "summer", "autumn", "fall", "winter", "auto"};
+    if (args.size() != 2 || std::ranges::find(names, Lower(args[1])) == names.end()) {
+        const std::string now = SwitchNow("KZ_SEASON");
+        Print(std::format("season [spring|summer|autumn|winter|auto]  (now: {}; needs the Seasons mod)", now.empty() ? "the calendar's" : "held " + now));
+        return;
+    }
+    const std::string name = Lower(args[1]) == "fall" ? "autumn" : Lower(args[1]);
+    SetSwitch("KZ_SEASON", name == "auto" ? "" : name);
+    Print(name == "auto" ? "season: back to the calendar (day)" : std::format("season held: {}", name));
+    Print("town textures change on the next map: warp to this town (or go through a door) to see it");
+}
+
+void DayCommand(const std::vector<std::string_view> &args) {
+    int day = 0;
+    if (args.size() == 2 && ParseInt(args[1], day) && day >= 0 && day <= 99999) {
+        SaveData->SetDay(day);
+    } else if (args.size() != 1) {
+        Print("day [0-99999]: the Adventure Day");
+        return;
+    }
+    Print(std::format("Adventure Day {}", SaveData->GetDay()));
+}
+
+std::string MonsterName(const MONSTOR_MODEL &model) {
+    // the lock-on cursor's name: line 3000 + name_no of the floor's message file (MonsterNameMake)
+    if (const short *codes = DngMes2.buff != nullptr ? FindMessage(DngMes2.buff, 3000 + model.name_no) : nullptr; codes != nullptr) {
+        std::string name = text::GameTextDecode(codes);
+        std::erase_if(name, [](char c) { return c == '\n' || c == '\r'; });
+        if (!Squash(name).empty()) {
+            return name;
+        }
+    }
+    return model.model_name[0];
+}
+
+// spawn [count] [monster]: the game's own spawn (SetupViewMonstor) of a kind this floor loaded, beside the player.
+void Spawn(const std::vector<std::string_view> &args) {
+    if (!InDungeonFloor()) {
+        return;
+    }
+    CMonstorUnit &unit = *NowMonstorUnit;
+    std::vector<int> kinds;
+    for (int i = 0; i < unit.model_count && i < 9; ++i) {
+        kinds.push_back(i);
+    }
+    if (args.size() == 2 && Lower(args[1]) == "list") {
+        std::string line;
+        for (const int i : kinds) {
+            line += std::format("{}{} ({})", line.empty() ? "" : ",  ", MonsterName(unit.model[i]), unit.model[i].model_name[0]);
+        }
+        Print(line.empty() ? "this floor has no monsters loaded" : "this floor's monsters: " + line);
+        return;
+    }
+    std::size_t at = 1;
+    int count = 1;
+    if (args.size() > at && ParseInt(args[at], count)) {
+        ++at;
+    }
+    if (count < 1 || count > 16) {
+        Print("spawn [1-16] [monster]: this floor's monsters beside you (spawn list: which)");
+        return;
+    }
+    if (args.size() > at) {
+        const std::string want = Squash(std::string_view(args[at].data(), args.back().data() + args.back().size() - args[at].data()));
+        std::erase_if(kinds, [&](int i) {
+            return Squash(MonsterName(unit.model[i])).find(want) == std::string::npos && Squash(unit.model[i].model_name[0]) != want;
+        });
+        if (kinds.empty()) {
+            Print("this floor has no such monster (spawn list: which it has)");
+            return;
+        }
+    } else {
+        std::erase_if(kinds, [&](int i) { return unit.model[i].kind != MONSTER_KIND_NORMAL; }); // no bosses or mimics unasked
+    }
+    float here[3];
+    if (kinds.empty() || !PlayerAt(here)) {
+        Print("nothing to spawn here");
+        return;
+    }
+    int made = 0;
+    for (int n = 0; n < count; ++n) {
+        const float angle = 6.2831853f * static_cast<float>(n) / static_cast<float>(count) + 0.4f;
+        sceVu0FVECTOR at_pos = {here[0] + 70.0f * std::sin(angle), here[1], here[2] + 70.0f * std::cos(angle), 1.0f};
+        if (unit.SetupViewMonstor(kinds[static_cast<std::size_t>(n) % kinds.size()], at_pos, -1) == 0) {
+            break; // all 16 places taken
+        }
+        ++made;
+    }
+    Print(made == 0 ? std::string("the floor already has 16 monsters (kill some first)")
+                    : std::format("{} {} beside you{}", made, made == 1 ? "monster" : "monsters", made < count ? " (the floor is full: 16 at most)" : ""));
+}
+
 void AllOff() {
     V.camera = 0;
     V.frozen = V.frozen_by_camera = V.noclip = V.fly = false;
@@ -1490,7 +1732,7 @@ void Execute(std::string_view line, bool in_play) {
     }
     const std::string command = Lower(args[0]);
     if (command == "help" || command == "?") {
-        Help();
+        Help(args);
     } else if (command == "clear") {
         C.log.clear();
     } else if (command == "close" || command == "exit") {
@@ -1528,8 +1770,14 @@ void Execute(std::string_view line, bool in_play) {
         Print(args.size() > 1 ? std::string_view(args[1].data(), args.back().data() + args.back().size() - args[1].data()) : "");
     } else if (command == "bind" || command == "binds") {
         Bind(args, false);
+        SaveBinds();
     } else if (command == "unbind") {
         Bind(args, true);
+        SaveBinds();
+    } else if (command == "weather") {
+        WeatherCommand(args);
+    } else if (command == "season") {
+        SeasonCommand(args);
     } else if (!HaveSave(in_play)) {
         // the rest change the game being played
     } else if (command == "give") {
@@ -1603,6 +1851,19 @@ void Execute(std::string_view line, bool in_play) {
                       "  fly or Esc: off"
                     : "fly off: you drop where you are");
         C.open = !V.fly && C.open;
+    } else if (command == "day") {
+        DayCommand(args);
+    } else if (command == "spawn") {
+        Spawn(args);
+    } else if (command == "photo") {
+        if (V.camera == 1 && V.frozen && V.hud_hidden) {
+            AllOff();
+            Print("photo off: back to the game");
+        } else {
+            CameraCommand(1, {"freecam", "freeze"});
+            ShowHud(false);
+            Print("photo: the world frozen, the HUD hidden, the camera free.  photo again or Esc: back");
+        }
     } else if (command == "kill" || command == "killall") {
         Kill();
     } else if (command == "key") {
@@ -1645,11 +1906,12 @@ void Execute(std::string_view line, bool in_play) {
 // ---------------------------------------------------------------- auto fill
 
 // The commands Tab offers: Execute's, without their second names.
-constexpr std::array<std::string_view, 40> kCommands = {
+constexpr std::array<std::string_view, 45> kCommands = {
     "help",   "where",  "items",  "give",  "gold",   "heal",   "regen", "warp",   "unlock", "story",
     "atla",   "flag",   "intflag", "pos",  "camera", "freecam", "orbit", "freeze", "noclip", "fly",   "flypose",
     "fov",    "roll",   "dof",    "smooth", "hud",   "campos", "slowmo", "clear", "close",
-    "kill",   "key",    "map",    "ai",    "stat",   "weapon", "exec",  "echo",   "bind",   "unbind"};
+    "kill",   "key",    "map",    "ai",    "stat",   "weapon", "exec",  "echo",   "bind",   "unbind",
+    "weather", "season", "day",   "spawn", "photo"};
 
 struct Fill {
     std::string              head;    // the input before the word being filled
@@ -1687,6 +1949,19 @@ Fill Choices(const std::string &input) {
             }
             for (const Item &item : Items()) {
                 pool.push_back(item.name);
+            }
+        } else if (command == "help" || command == "?") {
+            for (const std::string_view name : kCommands) {
+                pool.push_back(name);
+            }
+            pool.push_back("keys");
+        } else if (command == "weather") {
+            for (const std::string_view name : {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"}) {
+                pool.push_back(name);
+            }
+        } else if (command == "season") {
+            for (const std::string_view name : {"spring", "summer", "autumn", "winter", "auto"}) {
+                pool.push_back(name);
             }
         } else if (command == "warp" || command == "goto" || command == "unlock" || command == "reach") {
             if (fill.typed.find_first_of(" \t") != std::string::npos) {
@@ -1743,8 +2018,10 @@ void AutoFill() {
     const std::size_t common = CommonStart(fill);
     if (fill.choices.size() == 1) {
         C.input = fill.head + fill.choices.front() + " ";
+        C.cursor = C.input.size();
     } else if (common > fill.typed.size()) {
         C.input = fill.head + fill.choices.front().substr(0, common);
+        C.cursor = C.input.size();
     } else {
         std::string line;
         for (std::size_t i = 0; i < fill.choices.size() && i < 40; ++i) {
@@ -1762,11 +2039,13 @@ void AutoFill() {
     if (C.input.size() > kInputChars) {
         C.input.resize(kInputChars);
     }
+    C.cursor = std::min(C.cursor, C.input.size());
     C.history_at = C.history.size();
     std::println("console: Tab -> {}", C.input); // for scripted tests
 }
 
 void Run(std::string_view line, bool in_play) {
+    C.scroll = 0; // back to the newest lines
     Print(std::format("> {}", line));
     Execute(line, in_play);
 }
@@ -1776,6 +2055,45 @@ bool Edge(const char *key, bool &was) {
     const bool edge = now && !was;
     was = now;
     return edge;
+}
+
+// A held key's presses: once at once, then after a third of a second ten a second (as typing repeats).
+bool Repeat(const char *key, int &held) {
+    if (!InputBindSourceHeld(key)) {
+        held = 0;
+        return false;
+    }
+    ++held;
+    return held == 1 || (held > 20 && held % 3 == 0);
+}
+
+bool CtrlHeld() {
+    return InputBindSourceHeld("Left Ctrl") || InputBindSourceHeld("Right Ctrl");
+}
+
+void SetInput(std::string text) {
+    C.input = std::move(text);
+    C.cursor = C.input.size();
+}
+
+std::size_t WordLeft(std::size_t at) {
+    while (at > 0 && C.input[at - 1] == ' ') {
+        --at;
+    }
+    while (at > 0 && C.input[at - 1] != ' ') {
+        --at;
+    }
+    return at;
+}
+
+std::size_t WordRight(std::size_t at) {
+    while (at < C.input.size() && C.input[at] == ' ') {
+        ++at;
+    }
+    while (at < C.input.size() && C.input[at] != ' ') {
+        ++at;
+    }
+    return at;
 }
 
 void Open() {
@@ -1792,7 +2110,8 @@ void Open() {
 void Close() {
     C.open = false;
     C.hold_pad = true;
-    C.input.clear();
+    SetInput({});
+    C.scroll = 0;
     C.history_at = C.history.size();
     InputSetTextEntry(false);
     InputSetMenuMouse(C.menu_mouse_before);
@@ -1807,6 +2126,10 @@ void DevConsoleStep(bool in_play) {
         C.exec_done = true;
         if (const char *exec = std::getenv("DC_CONSOLE_EXEC"); exec != nullptr) {
             C.exec_rest = exec;
+        }
+        if (!C.files_read) {
+            C.files_read = true;
+            ReadFiles(); // the last run's binds and typed commands
         }
         ExecFile("dev_autoexec.txt", true); // the player's own binds and setup, every start
     }
@@ -1829,7 +2152,7 @@ void DevConsoleStep(bool in_play) {
                 Open();
             }
             const std::size_t at = one.find_first_not_of(" \t", one.find_first_of(" \t", one.find_first_not_of(" \t")));
-            C.input = at == std::string::npos ? std::string() : one.substr(at, kInputChars);
+            SetInput(at == std::string::npos ? std::string() : one.substr(at, kInputChars));
             C.history_at = C.history.size();
         } else if (!words.empty()) {
             Run(std::string_view(words.front().data(), words.back().data() + words.back().size() - words.front().data()), in_play);
@@ -1887,18 +2210,24 @@ void DevConsoleStep(bool in_play) {
         if (c == '`' || c == '~') {
             continue; // the toggle key's own repeats
         }
-        if (c == '\b' || c == '\x7f') {
-            if (!C.input.empty()) {
-                C.input.pop_back();
-            }
+        C.cursor = std::min(C.cursor, C.input.size());
+        if (c == '\b') { // Backspace (Ctrl: the word before)
+            const std::size_t from = CtrlHeld() ? WordLeft(C.cursor) : C.cursor > 0 ? C.cursor - 1 : 0;
+            C.input.erase(from, C.cursor - from);
+            C.cursor = from;
+        } else if (c == '\x7f') { // Delete (Ctrl: the word after)
+            const std::size_t to = CtrlHeld() ? WordRight(C.cursor) : std::min(C.cursor + 1, C.input.size());
+            C.input.erase(C.cursor, to - C.cursor);
         } else if (c == '\r') {
             const std::string line = std::exchange(C.input, {});
+            C.cursor = 0;
             if (!Words(line).empty()) {
                 if (C.history.empty() || C.history.back() != line) {
                     C.history.push_back(line);
                     if (C.history.size() > kHistory) {
                         C.history.erase(C.history.begin());
                     }
+                    SaveHistory();
                 }
                 Run(line, in_play);
             }
@@ -1908,15 +2237,36 @@ void DevConsoleStep(bool in_play) {
                 return;
             }
         } else if (C.input.size() < kInputChars) {
-            C.input += c;
+            C.input.insert(C.cursor++, 1, c);
         }
     }
     if (Edge("Up", C.up_was) && C.history_at > 0) {
-        C.input = C.history[--C.history_at];
+        SetInput(C.history[--C.history_at]);
     }
     if (Edge("Down", C.down_was) && C.history_at < C.history.size()) {
         ++C.history_at;
-        C.input = C.history_at < C.history.size() ? C.history[C.history_at] : std::string();
+        SetInput(C.history_at < C.history.size() ? C.history[C.history_at] : std::string());
+    }
+    const bool ctrl = CtrlHeld();
+    C.cursor = std::min(C.cursor, C.input.size());
+    if (Repeat("Left", C.left_held) && C.cursor > 0) {
+        C.cursor = ctrl ? WordLeft(C.cursor) : C.cursor - 1;
+    }
+    if (Repeat("Right", C.right_held) && C.cursor < C.input.size()) {
+        C.cursor = ctrl ? WordRight(C.cursor) : C.cursor + 1;
+    }
+    const std::size_t older = C.log.size() > kShownLines ? C.log.size() - kShownLines : 0; // the most it scrolls back
+    if (Repeat("Home", C.home_held)) {
+        ctrl ? void(C.scroll = older) : void(C.cursor = 0); // Ctrl+Home: the log's oldest line
+    }
+    if (Repeat("End", C.end_held)) {
+        ctrl ? void(C.scroll = 0) : void(C.cursor = C.input.size());
+    }
+    if (Repeat("PageUp", C.pgup_held)) {
+        C.scroll = std::min(C.scroll + kShownLines / 2, older);
+    }
+    if (Repeat("PageDown", C.pgdn_held)) {
+        C.scroll = C.scroll > kShownLines / 2 ? C.scroll - kShownLines / 2 : 0;
     }
     if (Edge("Tab", C.tab_was)) {
         AutoFill();
@@ -1955,9 +2305,10 @@ void DevConsoleDraw() {
     constexpr int   kPlate = static_cast<int>(kShownLines + 2) * kStep + 26; // height as drawn: log, input, hints
     // DrawDark (HelpBox) draws each 16 of the height asked for as 22, past its 44 of top and bottom.
     ui::TrackerWindow::DrawDark(kX, kY, 624, 44 + (kPlate - 44) * 16 / 22, 0xC0);
-    const std::size_t first = C.log.size() > kShownLines ? C.log.size() - kShownLines : 0;
+    const std::size_t newest = C.log.size() - std::min(C.scroll, C.log.size()); // past the last line drawn
+    const std::size_t first = newest > kShownLines ? newest - kShownLines : 0;
     int y = kY + 6;
-    for (std::size_t i = first; i < C.log.size(); ++i, y += kStep) {
+    for (std::size_t i = first; i < newest; ++i, y += kStep) {
         const bool typed = C.log[i].starts_with("> ");
         ui::Label(C.log[i], typed ? ui::ColorYellow : ui::ColorWhite, ui::Alignment::Left, true, kScale).Draw(kX + 10, y);
     }
@@ -1965,17 +2316,25 @@ void DevConsoleDraw() {
     const bool cursor = (C.frames / 30) % 2 == 0;
     ui::Label typed(std::format("> {}", C.input), ui::ColorGold, ui::Alignment::Left, true, kScale);
     const int typed_x = kX + 10 + typed.GetWidth();
+    const bool at_end = C.cursor >= C.input.size();
+    const int cursor_x = at_end ? typed_x
+                                : kX + 10 + ui::Label(std::format("> {}", C.input.substr(0, C.cursor)), ui::ColorGold, ui::Alignment::Left, true, kScale).GetWidth();
     typed.Draw(kX + 10, y);
     const Fill fill = Choices(C.input);
-    if (const std::string ghost = Ghost(fill); !ghost.empty()) {
+    if (const std::string ghost = at_end ? Ghost(fill) : std::string(); !ghost.empty()) {
         ui::Label dim(ghost, ui::ColorWhite, ui::Alignment::Left, false, kScale);
         dim.SetCustomRgb(150, 150, 150);
         dim.Draw(typed_x, y, 0x60);
     }
     if (cursor) {
-        ui::Label("_", ui::ColorGold, ui::Alignment::Left, true, kScale).Draw(typed_x, y);
+        ui::Label("_", ui::ColorGold, ui::Alignment::Left, true, kScale).Draw(cursor_x, y + (at_end ? 0 : 3)); // under the next letter
     }
-    if (fill.choices.size() > 1) {
+    if (C.scroll > 0) {
+        ui::Label dim(std::format("scrolled back {} lines - PgDn or Ctrl+End: the newest", std::min(C.scroll, C.log.size())), ui::ColorWhite,
+                      ui::Alignment::Left, false, kScale);
+        dim.SetCustomRgb(150, 150, 150);
+        dim.Draw(kX + 10, y + kStep, 0x60);
+    } else if (fill.choices.size() > 1) {
         std::string hint = "Tab:";
         for (const std::string &choice : fill.choices) {
             if (hint.size() + 3 + choice.size() > kLineChars) {
