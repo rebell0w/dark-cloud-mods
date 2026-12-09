@@ -21,26 +21,41 @@ def fnv(text):
     return f'{h:016x}'
 
 
+def put(source, dest):
+    """A new file at dest (never written in place: the deployed data folders hard-link the mod's files, and NTFS
+    leaves the old size on their directory entries, so the game would read a changed file cut short)."""
+    tmp = dest + '.new'
+    shutil.copyfile(source, tmp)
+    os.replace(tmp, dest)
+
+
+def put_json(obj, dest, **kw):
+    tmp = dest + '.new'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(obj, f, **kw)
+    os.replace(tmp, dest)
+
+
 def src(*p):
     return os.path.join(DATA, *p)
 
 
 assert fnv(f'{CHARA}/c04cat.chr/c04cat.img') == '46933437010df2fb'  # the texture document tag, as the game makes it
 
-shutil.copyfile(src(CHARA, 'c04cat.chr'), os.path.join(OUT, CHARA, f'{NAME}.chr'))
-shutil.copyfile(src(CHARA, 'c04cat.game.json'), os.path.join(OUT, CHARA, f'{NAME}.game.json'))
+put(src(CHARA, 'c04cat.chr'), os.path.join(OUT, CHARA, f'{NAME}.chr'))
+put(src(CHARA, 'c04cat.game.json'), os.path.join(OUT, CHARA, f'{NAME}.game.json'))
 # the copy's motion named as the copy's, so the .mod.gltf's animations (rig_shape.py) play for it
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rig_shape  # noqa: E402
 rig_shape.point_sidecar(os.path.join(OUT, CHARA, f'{NAME}.game.json'), f'{CHARA}/{NAME}.chr/c04cat.mot')
-shutil.copyfile(src(CHARA, 'c04cat.gltf.bin'), os.path.join(OUT, CHARA, f'{NAME}.gltf.bin'))
+put(src(CHARA, 'c04cat.gltf.bin'), os.path.join(OUT, CHARA, f'{NAME}.gltf.bin'))
 bundle = json.load(open(src(CHARA, 'c04cat.gltf'), encoding='utf-8'))
 bundle['buffers'][0]['uri'] = f'{NAME}.gltf.bin'
 for image in bundle.get('images', []):
     image['uri'] = image['uri'].replace('/c04cat_', f'/{NAME}_')
-json.dump(bundle, open(os.path.join(OUT, CHARA, f'{NAME}.gltf'), 'w', encoding='utf-8'))
+put_json(bundle, os.path.join(OUT, CHARA, f'{NAME}.gltf'))
 for name in (f'{NAME}.mod.gltf', f'{NAME}.mod.gltf.bin'):
-    shutil.copyfile(os.path.join(BUILT, name), os.path.join(OUT, CHARA, name))
+    put(os.path.join(BUILT, name), os.path.join(OUT, CHARA, name))
 
 # Textures: the copy's own document (the tag comes from its path), pointing at the dog's pictures.
 doc_name = f'c04cat-c04cat_img-{fnv(f"{CHARA}/c04cat.chr/c04cat.img")}.json'
@@ -48,10 +63,9 @@ doc = json.load(open(src('textures', CHARA, doc_name), encoding='utf-8'))
 for entry in doc['entries']:
     for picture in entry['pictures']:
         picture['levels'] = [level.replace('c04cat_', f'{NAME}_') for level in picture['levels']]
-json.dump(doc, open(os.path.join(OUT, 'textures', CHARA, f'{NAME}-c04cat_img-{fnv(f"{CHARA}/{NAME}.chr/c04cat.img")}.json'), 'w',
-               encoding='utf-8'), indent=2)
+put_json(doc, os.path.join(OUT, 'textures', CHARA, f'{NAME}-c04cat_img-{fnv(f"{CHARA}/{NAME}.chr/c04cat.img")}.json'), indent=2)
 for i in range(5):
-    shutil.copyfile(os.path.join(BUILT, f'{NAME}_{i}.png'), os.path.join(OUT, 'textures', CHARA, f'{NAME}_{i}.png'))
+    put(os.path.join(BUILT, f'{NAME}_{i}.png'), os.path.join(OUT, 'textures', CHARA, f'{NAME}_{i}.png'))
 
 # The sources of the copy, as models.json has the cat's (same bytes, so the same sizes and checksums).
 index = json.load(open(src('models.json'), encoding='utf-8'))
@@ -65,5 +79,5 @@ assert len(added) == 4, added
 index_path = os.path.join(OUT, 'companions.models.json')
 known = json.load(open(index_path, encoding='utf-8')) if os.path.isfile(index_path) else {}
 known.update(added)  # the plain dog and the bandana share the index
-json.dump(dict(sorted(known.items())), open(index_path, 'w', encoding='utf-8'), indent=2)
+put_json(dict(sorted(known.items())), index_path, indent=2)
 print('installed', sorted(added))

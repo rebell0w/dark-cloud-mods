@@ -1,0 +1,148 @@
+// Beyond the Walls: out of the Backrooms, Toan falls out of the sky into Norune, yelling all the way down.
+// Run once by the game (editloop.cpp, backrooms.cpp BackroomsTownScene) after Norune's own arrival (program 128
+// of gedit/e01/event.stb) has put him at (-780, 0, -342) facing 1.57. Toan is the cat scene's model (gedit/s99
+// e17c01d), whose hand-made motions carry the scene: 119/120 thrown through the air (looping), 121 hitting the
+// ground, 108 sitting up, 111 standing up, 112 standing.
+script event;
+main = main;
+program 1 = program_1;
+
+func main() {
+    return 0;
+}
+
+func wait_frames(int a0) {
+    while (a0 >= 0) {
+        a0 = a0 - 1;
+        wait;
+    }
+    return 0;
+}
+
+func wait_fade() {
+    int v0;
+    v0 = 0;
+    wait;
+    while (!v0) {
+        wait;
+        CHECK_FADE(&v0);
+    }
+    return 0;
+}
+
+func wait_load() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        LOAD_SYNC(&v0);
+    }
+    return 0;
+}
+
+func ease(float a0) {  // 0..1 -> 0..1, slow at both ends
+    return a0 * a0 * (3.0 - 2.0 * a0);
+    return 0;
+}
+
+func program_1() {
+    int v0;
+    float v1;
+    float v2;
+    float v3;
+    FADE_OUT(1);
+    INITIALIZE();
+    wait;
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/s99/chara/");
+    LOAD_CHR_FILE("e17c01d.chr");
+    wait;
+    wait_load();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(-1, "e17c01d.cfg");
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(800);
+    // 1. Up in the open sky, the camera drops alongside him: Toan tumbling, yelling, clouds behind
+    SET_NPC_POS(-1, -780.0, 700.0, -342.0);
+    SET_NPC_ROT(-1, 1.4, 1.57, 0.0); // chest to the ground
+    SET_NPC_MOTION(-1, 119, -1.0, 2);
+    SET_CAMERA_POS(-725.0, 690.0, -297.0);
+    SET_CAMERA_REF(-780.0, 703.0, -342.0);
+    FADE_IN(20);
+    PLAY_SE(430);
+    v0 = 0;
+    while (v0 <= 75) {
+        v1 = (float)v0 / 75.0;
+        v2 = 700.0 - 700.0 * v1 * v1;
+        SET_NPC_POS(-1, -780.0, v2, -342.0);
+        v3 = 1.4; // chest down, then at the last moment he twists over onto his back
+        if (v0 > 52) {
+            v3 = 1.4 - 1.4 * ease((float)(v0 - 52) / 23.0);
+        }
+        SET_NPC_ROT(-1, v3, 1.57 + 0.5 * v1, 0.0); // and a slow turn as he drops
+        if (v0 == 14) {
+            SET_NPC_MOTION(-1, 120, -1.0, 6); // the flailing loop
+        }
+        if (v0 < 60) { // alongside and a little below him, so it is all sky behind
+            SET_CAMERA_POS(-725.0 + 25.0 * v1, v2 - 10.0 - 20.0 * v1, -297.0 + 25.0 * v1);
+            SET_CAMERA_REF(-780.0, v2 + 3.0, -342.0);
+        } else { // the square, from the ground: he comes down into it
+            SET_CAMERA_POS(-690.0, 18.0, -296.0);
+            if (v2 < 10.0) {
+                v2 = 10.0;
+            }
+            SET_CAMERA_REF(-780.0, v2, -342.0);
+        }
+        if (v0 == 36) {
+            PLAY_SE(420);
+        }
+        v0 = v0 + 1;
+        wait;
+    }
+    // 2. He hits the ground and skids; the square shakes
+    ASQ_INIT(0);
+    SET_NPC_POS(-1, -780.0, 0.0, -342.0);
+    SET_NPC_ROT(-1, 0.0, 2.17, 0.0);
+    SET_NPC_MOTION(-1, 121, -1.0, 2);
+    PLAY_SE(21);
+    PLAY_SE(431);
+    v0 = 0;
+    while (v0 < 18) {
+        v1 = (float)(18 - v0) * 0.4;
+        if (v0 % 2) {
+            v1 = -v1;
+        }
+        SET_CAMERA_POS(-690.0 + v1, 18.0 - v1 * 0.5, -296.0);
+        SET_CAMERA_REF(-780.0, 6.0 + v1, -342.0);
+        v0 = v0 + 1;
+        wait;
+    }
+    wait_frames(50);
+    // 3. Close on him: he sits up, wipes his mouth, gets to his feet - home again
+    SET_CAMERA_POS(-748.0, 16.0, -312.0);
+    SET_CAMERA_REF(-778.0, 6.0, -342.0);
+    PLAY_SE(433);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_NEXT(0, 108);
+    ASQ_MOTION_NEXT(0, 111);
+    ASQ_MOTION_PLAY(0, 112);
+    ASQ_MOTION_TRG(0);
+    v0 = 0;
+    while (v0 <= 200) {
+        v1 = ease((float)v0 / 200.0);
+        SET_CAMERA_REF(-778.0, 6.0 + 6.0 * v1, -342.0); // rising with him
+        v0 = v0 + 1;
+        wait;
+    }
+    wait_frames(40);
+    FADE_OUT(30);
+    wait_fade();
+    ASQ_INIT(0);
+    FINISH();
+    wait;
+    SET_NPC_POS(-1, -780.0, 0.0, -342.0);
+    SET_NPC_ROT(-1, 0.0, 1.57, 0.0);
+    RESET_CAMERA(1);
+    FADE_IN(30);
+    return 0;
+}

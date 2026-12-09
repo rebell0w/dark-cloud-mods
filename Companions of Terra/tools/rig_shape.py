@@ -48,10 +48,11 @@ def _qmul(a, b):
 
 
 class Rig:
-    def __init__(self, game, acc, lengths=None, lift=0.0, pitch=0.0, turns=None):
+    def __init__(self, game, acc, lengths=None, lift=0.0, pitch=0.0, turns=None, shifts=None):
         """lengths: bone name -> factor on its offset from its parent; turns: bone name -> degrees about its own z
         (the bend in the body's side plane, as every bone of Xiao's points down its x), added in every motion;
-        pitch: degrees, + tips the nose down."""
+        shifts: bone name -> (x, y, z) moved in the model's space as the shaped rest stands (a joint put elsewhere,
+        e.g. a dog's head carried higher on its neck); pitch: degrees, + tips the nose down."""
         self.turns = {}
         for name, deg in (turns or {}).items():
             a = np.radians(deg) / 2
@@ -72,6 +73,13 @@ class Rig:
         self.lengths = dict(lengths or {})
         self.root = self.index['c']
         self.lift, self.pitch = lift, pitch
+        self.shifts = {}
+        if shifts:  # each shift into its parent's frame, as the shaped rest (without shifts) has it
+            plain = self.worlds(self.rest(True), list(range(len(nodes))))
+            for name, d in shifts.items():
+                i = self.index[name]
+                R = plain[self.parent[i]][:3, :3]
+                self.shifts[i] = np.linalg.solve(R, np.array(d, float))
         skin = game['skins'][0]
         self.joints = skin['joints']
         # The published skin's 'inverse binds' are each bone's own bind matrix inverted (the game's .bbp, local to
@@ -101,7 +109,7 @@ class Rig:
         for i, (t, r, s) in enumerate(self.trs):
             t, r = t.copy(), r.copy()
             if shaped:
-                t = t * self.lengths.get(self.game['nodes'][i].get('name'), 1.0)
+                t = t * self.lengths.get(self.game['nodes'][i].get('name'), 1.0) + self.shifts.get(i, 0.0)
                 r = self._turn(i, r)
                 if i == self.root:
                     t[1] += self.lift

@@ -1,0 +1,5 @@
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -2050,1 +2050,2 @@
++                BackroomsLeave(); // Beyond the Walls: from the Backrooms, Toan falls out of the sky into town
+                 MapJump(ExtraDungeonExitMap(map_no), -1); // More Dungeons: an extra dungeon may lead elsewhere

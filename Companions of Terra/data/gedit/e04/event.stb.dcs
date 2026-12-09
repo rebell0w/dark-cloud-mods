@@ -1,0 +1,2120 @@
+// Dark Cloud script from gedit/e04/event.stb, written by dcscript.
+// Companions of Terra: the arrival cutscenes (cot_fox) added at the end by tools/make_scenes.py.
+// Edit it, then save it in your mod as <the .stb path>.dcs: the Mod Manager compiles it into the game.
+script event;
+messages "event.stb.messages";
+main = main;
+program 905 = cot_fox;
+program 256 = program_256;
+program 134 = program_134;
+program 1 = program_1;
+program 2 = program_2;
+program 132 = program_132;
+program 11 = program_11;
+program 12 = program_12;
+program 133 = program_133;
+program 13 = program_13;
+program 150 = program_150;
+program 128 = program_128;
+program 300 = program_300;
+program 301 = program_301;
+program 302 = program_302;
+program 303 = program_303;
+program 131 = program_131;
+program 200 = program_200;
+program 201 = program_201;
+program 202 = program_202;
+program 203 = program_203;
+program 204 = program_204;
+program 205 = program_205;
+program 206 = program_206;
+program 207 = program_207;
+program 208 = program_208;
+program 209 = program_209;
+program 210 = program_210;
+program 211 = program_211;
+
+func sub_0(int a0) {
+    int v1;
+    GET_PADDOWN(&v1);
+    return v1 & a0;
+    return 0;
+}
+
+func sub_1() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        wait;
+        LOAD_SYNC(&v0);
+    }
+    return 0;
+}
+
+func sub_2() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        LOAD_SYNC(&v0);
+    }
+    return 0;
+}
+
+func sub_3() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        LOAD_SND_SYNC(&v0);
+    }
+    return 0;
+}
+
+func sub_4(int a0) {
+    int v1;
+    int v2;
+    int v3;
+    int v4;
+    GET_PADDOWN(&v1);
+    if (a0 < 0) {
+        return 1;
+    }
+    CHECK_MES(a0, &v4);
+    CHECK_MES_COMPLETE(a0, &v2);
+    CHECK_MES_WAIT(a0, &v3);
+    if (v1 & 32) {
+        if (v3) {
+            MES_NEXTPAGE(a0);
+        }
+        if (v2) {
+            MES_CLOSE(a0);
+            return 1;
+        }
+        if (!v3 && !v2) {
+            SET_MES_DRAWSPEED(a0, 0.0);
+        }
+    }
+    return 0;
+    return 0;
+}
+
+func sub_5() {
+    int v0;
+    v0 = 0;
+    wait;
+    while (!v0) {
+        wait;
+        CHECK_FADE(&v0);
+    }
+    return 0;
+}
+
+func sub_6(int a0) {
+    while (a0 >= 0) {
+        a0 = a0 - 1;
+        wait;
+    }
+    return 0;
+}
+
+func sub_7(int a0) {
+    int v1;
+    ASQ_CHECK(a0, &v1);
+    while (v1) {
+        wait;
+        ASQ_CHECK(a0, &v1);
+    }
+    return 0;
+}
+
+func sub_8(int a0) {
+    int v1;
+    SGET_CMP_EVENT(a0, &v1);
+    return v1;
+    return 0;
+}
+
+func sub_9(int a0) {
+    FADE_IN(-1);
+    sub_6(a0);
+    return 0;
+}
+
+func sub_10(int a0) {
+    int v1;
+    GET_BGM_NO(v1);
+    LOAD_BGM(a0);
+    sub_3();
+    return v1;
+    return 0;
+}
+
+func sub_11(float a0, float a1, float a2) {
+    float v3;
+    float v4;
+    float v5;
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    GET_NPC_POS(-1, &v3, &v4, &v5);
+    ASQ_SET_POS(0, v3, v4, v5);
+    ASQ_ROT_MOVE(0, 0.1);
+    ASQ_MOVE_STEP(0, v3 + a0, v4 + a1, v5 + a2, 0.8);
+    SET_NPC_MOTION(-1, 1);
+    NPC_COL(1, -1);
+    SET_CAMERA_SPEED(8.0);
+    SYNC_CAMERA_REF_CHARA(-1);
+    FADE_OUT(60);
+    sub_5();
+    ASQ_INIT(0);
+    SET_NPC_MOTION(-1, 0);
+    return 0;
+}
+
+func sub_12() {
+    int v0;
+    int v1;
+    float v2;
+    float v3;
+    float v4;
+    int v5;
+    int v6;
+    wait;
+    SET_NPC_MOTION(-1, 0);
+    NPC_COL(1, -1);
+    INIT_DRAW_DAY();
+    v0 = 160;
+    v1 = 0;
+    v4 = 0.0;
+    while (v0 >= 0) {
+        if (v1 < 40) {
+            v4 = v4 - 0.00015;
+        }
+        if (v0 == 80) {
+            DRAW_DAY();
+        }
+        if (v0 < 40) {
+            v4 = v4 + 0.00016;
+            if (v4 > 0.0) {
+                v4 = 0.0;
+            }
+        }
+        GET_CAMERA_ANGLE(&v2, &v3);
+        v3 = v3 + v4;
+        if (v3 < -1.0) {
+            v3 = -1.0;
+        }
+        SET_CAMERA_ANGLE(v2, v3);
+        wait;
+        v0 = v0 - 1;
+        v1 = v1 + 1;
+    }
+    INITIALIZE();
+    GET_NOW_TIME(&v5);
+    SGET_DAY(&v6);
+    sub_6(120);
+    FADE_OUT(60);
+    sub_5();
+    sub_9(2);
+    INIT_DRAW_DAY();
+    SET_MES_FUKIDASHI(1, 0);
+    FADE_IN(60);
+    return 0;
+}
+
+func sub_13() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    GET_APAD(&v0, &v1, &v2, &v3);
+    if (v1 < -0.5) {
+        return -1;
+    }
+    if (0.5 < v1) {
+        return 1;
+    }
+    return 0;
+    return 0;
+}
+
+func sub_14(int a0, int a1) {
+    int v2;
+    int v3;
+    int v4;
+    int v5;
+    int v6;
+    SET_MES_DRAWSPEED(a0, 0.0);
+    v6 = 0;
+    v5 = 0;
+    v4 = 0;
+    v2 = 0;
+    SET_MES_CURSOR(a0, v2);
+    wait;
+    while (1) {
+        v6 = 0;
+        v5 = sub_13();
+        if (v4 == 0 && v5 == -1) {
+            v6 = -1;
+        }
+        if (v4 == 0 && v5 == 1) {
+            v6 = 1;
+        }
+        v4 = v5;
+        GET_PADDOWN(&v3);
+        if (v3 & 4096) {
+            v6 = -1;
+        }
+        if (v3 & 16384) {
+            v6 = 1;
+        }
+        if (v3 & 32) {
+            wait;
+            break;
+        }
+        if (v6 == 1) {
+            if (v2 < a1 - 1) {
+                v2 = v2 + 1;
+            } else {
+                v2 = a1 - 1;
+            }
+        }
+        if (v6 == -1) {
+            if (0 < v2) {
+                v2 = v2 - 1;
+            } else {
+                v2 = 0;
+            }
+        }
+        SET_MES_CURSOR(a0, v2);
+        wait;
+    }
+    SET_MES_CURSOR(a0, -1);
+    MES_CLOSE(a0);
+    return v2;
+    return 0;
+}
+
+func sub_15(int a0, int a1, int a2, int a3, int a4, int a5) {
+    int v6;
+    MES_MAKE(a0, a1);
+    SET_MES_POS(a0, a2);
+    SET_MES_AUTOSET(a0, a3, a4, a3, a4);
+    v6 = sub_14(a0, a5);
+    SET_MES_POS(a0, 0);
+    return v6;
+    return 0;
+}
+
+func sub_16(int a0) {
+    int v1;
+    int v2;
+    v2 = 0;
+    while (1) {
+        v1 = sub_4(a0);
+        if (v1) {
+            wait;
+            v2 = v2 + 1;
+            break;
+        }
+        wait;
+        v2 = v2 + 1;
+    }
+    return v2;
+    return 0;
+}
+
+func sub_17(int a0, int a1, int a2, int a3, int a4) {
+    int v5;
+    MES_MAKE(a0, a1);
+    SET_MES_POS(a0, a2);
+    SET_MES_AUTOSET(a0, a3, a4, a3, a4);
+    v5 = sub_16(a0);
+    SET_MES_POS(a0, 0);
+    return v5;
+    return 0;
+}
+
+func sub_18(int a0) {
+    int v1;
+    while (1) {
+        v1 = sub_4(a0);
+        if (v1) {
+            wait;
+            break;
+        }
+        wait;
+    }
+    return 0;
+}
+
+func sub_19(int a0, int a1, int a2, int a3) {
+    wait;
+    MES_MAKE(a0, a1);
+    SET_MES_AUTOSET(a0, a2, a3);
+    sub_18(a0);
+    return 0;
+}
+
+func sub_20(int a0, int a1, int a2, int a3, int a4) {
+    wait;
+    MES_MAKE(a0, a1);
+    SET_MES_POS(a0, a2);
+    SET_MES_AUTOSET(a0, a3, a4, a3, a4);
+    sub_18(a0);
+    SET_MES_POS(a0, 0);
+    return 0;
+}
+
+func sub_21(int a0, int a1, int a2, int a3, int a4) {
+    int v5;
+    wait;
+    SET_MES_OKURI(a0, 0);
+    MES_MAKE(a0, a1);
+    SET_MES_AUTOSET(a0, a2, a3);
+    v5 = a4;
+    while (v5 >= 0) {
+        v5 = v5 - 1;
+        wait;
+    }
+    MES_CLOSE(a0);
+    SET_MES_OKURI(a0, 1);
+    return 0;
+}
+
+func sub_22(int a0, int a1, int a2) {
+    int v3;
+    int v4;
+    int v5;
+    int v6;
+    int v7;
+    int v8;
+    if (a1 > -1) {
+        ASQ_ANIME(a1, a2);
+        ASQ_ANIME_TRG(a1);
+        v3 = 1;
+        wait;
+    }
+    v4 = 1;
+    while (v4) {
+        CHECK_MES(a0, &v5);
+        if (a0 < 0) {
+            wait;
+            break;
+        }
+        CHECK_MES_COMPLETE(a0, &v6);
+        CHECK_MES_WAIT(a0, &v7);
+        if (a1 > -1 && v3 && (v7 || v6)) {
+            ASQ_ANIME(a1, a2, 0);
+            ASQ_ANIME_TRG(a1);
+            v3 = 0;
+        }
+        GET_PADDOWN(&v8);
+        if (v8 & 32) {
+            if (v7) {
+                MES_NEXTPAGE(a0);
+                if (a1 > -1 && !v3) {
+                    ASQ_ANIME(a1, a2);
+                    ASQ_ANIME_TRG(a1);
+                    v3 = 1;
+                }
+            }
+            if (v6) {
+                MES_CLOSE(a0);
+                wait;
+                break;
+            }
+            if (!v7 && !v6) {
+                SET_MES_DRAWSPEED(a0, 0.0);
+            }
+        }
+        wait;
+    }
+    return 0;
+}
+
+func sub_23(int a0, int a1, int a2, int a3, int a4, int a5) {
+    wait;
+    MES_MAKE(a0, a1);
+    SET_MES_AUTOSET(a0, a2, a3);
+    sub_22(a0, a4, a5);
+    return 0;
+}
+
+func sub_24(int a0, int a1, int a2, int a3, int a4, int a5, int a6) {
+    wait;
+    MES_MAKE(a0, a1);
+    SET_MES_POS(a0, a2);
+    SET_MES_AUTOSET(a0, a3, a4, a3, a4);
+    sub_22(a0, a5, a6);
+    SET_MES_POS(a0, 0);
+    return 0;
+}
+
+func sub_25(float a0, float a1, float a2, float a3) {
+    return (a1 - a0) * a2 / a3 + a0;
+    return 0;
+}
+
+func sub_26(float a0, float a1, float a2, float a3) {
+    float v4;
+    v4 = ((a1 - a0) * 2.0 - a2 * a3 * a3) / (a3 * 2.0);
+    return v4;
+    return 0;
+}
+
+func sub_27(int a0, float a1, float a2, float a3, float a4, float a5, float a6, float a7, float a8, float a9, float a10) {
+    float v11;
+    float v12;
+    float v13;
+    float v14;
+    float v15;
+    float v16;
+    v12 = a2;
+    v15 = sub_26(v12, a6, a9, a10 + 1.0);
+    v14 = 0.0;
+    while (v14 <= a10) {
+        v11 = sub_25(a1, a5, v14, a10);
+        v13 = sub_25(a3, a7, v14, a10);
+        v16 = sub_25(a4, a8, v14, a10);
+        ASQ_SET_POS(a0, v11, v12, v13);
+        ASQ_SET_ROT(a0, v16);
+        v15 = v15 + a9;
+        v12 = v12 + v15;
+        v14 = v14 + 1.0;
+        wait;
+    }
+    return 0;
+}
+
+func sub_28(float a0, float a1, float a2, float a3, float a4, float a5, float a6, int a7) {
+    float v8;
+    float v9;
+    float v10;
+    v8 = sub_25(a0, a3, a6 - a7, a6);
+    v9 = sub_25(a1, a4, a6 - a7, a6);
+    v10 = sub_25(a2, a5, a6 - a7, a6);
+    SET_CAMERA_POS(v8, v9, v10);
+    return 0;
+}
+
+func sub_29(float a0, float a1, float a2, float a3, float a4, float a5, float a6, int a7) {
+    float v8;
+    float v9;
+    float v10;
+    v8 = sub_25(a0, a3, a6 - a7, a6);
+    v9 = sub_25(a1, a4, a6 - a7, a6);
+    v10 = sub_25(a2, a5, a6 - a7, a6);
+    SET_CAMERA_REF(v8, v9, v10);
+    return 0;
+}
+
+func sub_30(int a0) {
+    int v1;
+    CHECK_COMPLETE_PARTS(a0, &v1);
+    if (v1) {
+        if (!sub_8(a0)) {
+            FADEOUT_TO_EVENT(200 + a0);
+            SET_RETURN_CODE(1);
+            wait;
+            return 1;
+        }
+    }
+    return 0;
+    return 0;
+}
+
+func program_256() {
+    int v0;
+    int v1;
+    int v2;
+    int v3;
+    int v4;
+    int v5;
+    int v6;
+    int v7;
+    int v8;
+    int v9;
+    int v10;
+    int v11;
+    int v12;
+    int v13;
+    int v14;
+    int v15;
+    int v16;
+    int v17;
+    int v18;
+    CHECK_PLACE(&v16);
+    GET_TALKNPC_INFO_ID(&v0);
+    v2 = v0 * 20 + 20;
+    v7 = v2 + 6;
+    v11 = 3;
+    SGET_DUNGEON_STATUS(v11, &v12, &v13);
+    if (v0 == 8) {
+        if (sub_30(6)) {
+            return 0;
+        }
+    }
+    SET_RETURN_CODE(9);
+    SGET_NPC_TALK_MES(v0, &v1);
+    if (v1 == 0) {
+        SET_TALK_MES(v2);
+        SSET_NPC_TALK_MES(v0, 1);
+        return 0;
+    }
+    v4 = v2 + 1;
+    v5 = v2 + 2;
+    v6 = v2 + 3;
+    GET_NPC_PARTS_NO(v0, &v8);
+    SGET_GAME_INT_FLAG(0, &v14);
+    if (v14 >= 400) {
+        v4 = v2 + 12;
+    } else {
+        if (v1 == 1) {
+            v4 = v2 + 1;
+            SSET_NPC_TALK_MES(v0, 2);
+        } else {
+            GET_RANDOM(&v15);
+            v15 = v1 % 5;
+            v4 = v2 + 7 + v15;
+            v17 = v1 + 1;
+            if (v17 > 100) {
+                v17 = 2;
+            }
+            SSET_NPC_TALK_MES(v0, v17);
+        }
+    }
+    SCHECK_REQUEST(v8, &v9);
+    if (v9) {
+        v5 = v2 + 4;
+    } else {
+        v5 = v2 + 2;
+    }
+    v18 = 10;
+    CHECK_COMPLETE_PARTS(v8, &v9);
+    if (v9) {
+        if (sub_8(v8)) {
+            v6 = v2 + 5;
+            v18 = 11;
+            v7 = -1;
+        } else {
+            v6 = v2 + 3;
+        }
+    }
+    if (v16 && v0 == 7 && sub_8(4)) {
+        SET_TALK_SELECT_MES(1, 13);
+        SET_TALK_MES(9, v4, v5, v6);
+        return 0;
+    }
+    if (v16 && v0 == 6 && sub_8(5)) {
+        SET_TALK_SELECT_MES(1, 12);
+        SET_TALK_MES(103, v4, v5, v6);
+        return 0;
+    }
+    SET_TALK_MES(v4, v5, v6, v7);
+    SET_TALK_SELECT_MES(0, v18);
+    SET_RETURN_CODE(9);
+    return 0;
+}
+
+func sub_32() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    float v8;
+    float v9;
+    INITIALIZE();
+    FADE_OUT(30);
+    wait;
+    sub_5();
+    CLEAR_VILLAGER_BUFF();
+    NPC_DRAW(0, -1);
+    LOAD_MAIN_CHARA("chara/c01d_turi.chr", "c01d_turi.cfg", 1);
+    CLEAR_EVENT_BUFF();
+    LOAD_VOICE_SET(6);
+    sub_3();
+    GET_EDIT_PARTS_POS(11, &v0, &v1, &v2, &v7, &v8, &v9);
+    v3 = v0 + 160.0;
+    v4 = v2 + 160.0;
+    v5 = v0 - 160.0;
+    v6 = v2 - 160.0;
+    LOAD_FISHING_DATA(4, v5, v6, v3, v4, -5.0, -30.0);
+    SET_CLIP_POINT(v0, v1, v2, 100.0);
+    v3 = v0 + 50.0;
+    v4 = v2 + 50.0;
+    v5 = v0 - 50.0;
+    v6 = v2 - 50.0;
+    INIT_FISH(v5, v6, v3, v4);
+    NPC_DRAW(1, -1);
+    SET_WORLD_COORD(v0, v1, v2, v7, v8, v9);
+    SET_NPC_POS(-1, 65, 2.26, 69.0);
+    SET_NPC_ROT(-1, 0.0, -2.43, 0.0);
+    GOTO_FISHING();
+    FADE_IN(60);
+    return 0;
+    return 0;
+}
+
+func sub_33() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    FADE_OUT(30);
+    wait;
+    sub_5();
+    INITIALIZE();
+    CLEAR_VILLAGER_BUFF();
+    NPC_DRAW(0, -1);
+    GET_NPC_POS(-1, &v0, &v1, &v2);
+    GET_NPC_ROT(-1, &v3, &v4, &v5);
+    wait;
+    wait;
+    LOAD_MAIN_CHARA("chara/c01d.chr", "info.cfg", 0);
+    NPC_DRAW(1, -1);
+    SET_NPC_POS(-1, v0, v1, v2);
+    SET_NPC_ROT(-1, v3, v4, v5);
+    EXIT_FISHING();
+    FADE_IN(60);
+    return 0;
+    return 0;
+}
+
+func program_134() {
+    int v0;
+    int v1[8];
+    wait;
+    v1[0] = 166;
+    v1[1] = 167;
+    v1[2] = 168;
+    v1[3] = 169;
+    v1[4] = 170;
+    v1[5] = 193;
+    v1[6] = 197;
+    v1[7] = 199;
+    GOTO_CHANGE_ESA(&v0, v1[0], v1[1], v1[2], v1[3], v1[4], v1[5], v1[6], v1[7]);
+    wait;
+    if (v0 > 0) {
+        LOAD_ITEM_FILE(v0);
+        sub_1();
+        CLEAR_EVENT_BUFF();
+        ACTIVE_FILE_BUFFER(0, 0);
+        LOAD_ITEM(0);
+        wait;
+        SET_FISHING_ESA(v0);
+        GOTO_FISHING();
+        wait;
+    }
+    GOTO_FISHING();
+    return 0;
+}
+
+func main() {
+    return 0;
+}
+
+func sub_36(float a0, float a1, float a2) {
+    float v3;
+    float v4;
+    float v5;
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    GET_NPC_POS(-1, &v3, &v4, &v5);
+    ASQ_SET_POS(0, v3, v4, v5);
+    ASQ_ROT_MOVE(0, 0.1);
+    ASQ_MOVE_STEP(0, v3 + a0, v4 + a1, v5 + a2, 0.8);
+    SET_NPC_MOTION(-1, 1);
+    NPC_COL(1, -1);
+    SET_CAMERA_SPEED(8.0);
+    SYNC_CAMERA_REF_CHARA(-1);
+    FADE_OUT(60);
+    sub_5();
+    ASQ_INIT(0);
+    return 0;
+}
+
+func program_1() {
+    int v0;
+    wait;
+    sub_11(100.0, 0.0, 0.0);
+    WORLD_MAP(&v0);
+    wait;
+    if (v0 > 0) {
+        MAP_JUMP(v0);
+        return 0;
+    }
+    SET_NPC_MOTION(-1, 0);
+    sub_5();
+    SET_NPC_POS(-1, 807.0, 0.0, 405.0);
+    SET_NPC_ROT(-1, 0.0, -1.57, 0.0);
+    RESET_CAMERA_ANGLE(3.14);
+    FADE_IN(60);
+    wait;
+    SET_RETURN_CODE(1);
+    return 0;
+}
+
+func program_2() {
+    sub_36(0.0, 0.0, -100.0);
+    MAP_JUMP_BGM_STOP(0);
+    MAP_JUMP(32 + 11);
+    return 0;
+}
+
+func sub_39() {
+    return 0;
+}
+
+func sub_40() {
+    INITIALIZE();
+    CLEAR_VILLAGER_BUFF();
+    sub_9(2);
+    if (sub_8(7)) {
+        APPEAR_VILLAGER_OFF(10);
+    }
+    if (!sub_8(0)) {
+        APPEAR_VILLAGER_IN(0);
+    }
+    if (sub_8(4)) {
+        APPEAR_VILLAGER_IN(7);
+    }
+    if (sub_8(5)) {
+        APPEAR_VILLAGER_IN(6);
+    }
+    APPEAR_VILLAGER_ON(8);
+    FADE_IN(60);
+    LOAD_VILLAGER();
+    wait;
+    return 0;
+}
+
+func sub_41() {
+    sub_10(4);
+    return 0;
+}
+
+func program_132() {
+    wait;
+    sub_12();
+    sub_40();
+    FADE_IN(60);
+    return 0;
+}
+
+func sub_43() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    int v6;
+    int v7;
+    float v8;
+    float v9;
+    float v10;
+    INITIALIZE();
+    sub_9(2);
+    GET_EDIT_PARTS_POS(1, &v0, &v1, &v2, &v3, &v4, &v5);
+    SET_WORLD_COORD(v0, v1, v2, v3, v4, v5);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/e04/chara/");
+    LOAD_CHR_FILE("e321.chr");
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "e321p46a.cfg");
+    LOAD_CHARA(-1, "e321c01d.cfg");
+    NPC_DRAW(1, -1);
+    SET_NPC_POS(-1, 40.89, 15.56, 55.37);
+    SET_NPC_ROT(-1, 0.0, -2.73, 0.0);
+    SET_NPC_MOTION(-1, 201);
+    NPC_DRAW(1, 0);
+    SET_NPC_POS(0, -16.98, 95.59, -1.81);
+    SET_NPC_ROT(0, 0.0, -0.29, 0.0);
+    SET_NPC_MOTION(0, 0);
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(800);
+    FADE_IN(60);
+    v6 = 300;
+    while (v6 >= 0) {
+        v8 = sub_25(82.37, 15.68, 300.0 - v6, 300.0);
+        v9 = sub_25(29.24, 67.23, 300.0 - v6, 300.0);
+        v10 = sub_25(113.74, 54.06, 300.0 - v6, 300.0);
+        SET_CAMERA_POS(v8, v9, v10);
+        v8 = sub_25(-4.86, -45.76, 300.0 - v6, 300.0);
+        v9 = sub_25(29.14, 135.81, 300.0 - v6, 300.0);
+        v10 = sub_25(-4.49, -30.98, 300.0 - v6, 300.0);
+        SET_CAMERA_REF(v8, v9, v10);
+        v6 = v6 - 1;
+        wait;
+    }
+    sub_20(1, 100, 1, 320, 200);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_ANIME(1, 1, 1);
+    ASQ_ANIME(1, 3, 1);
+    ASQ_ANIME_TRG(1);
+    ASQ_MOTION_NEXT(1, 1, -1.0, 4);
+    ASQ_MOTION_PLAY(1, 2, -1.0, 4);
+    ASQ_MOTION_TRG(1);
+    sub_20(1, 101, 1, 320, 200);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 3);
+    ASQ_MOTION_PLAY(1, 4);
+    ASQ_MOTION_TRG(1);
+    sub_6(120);
+    ASQ_ANIME(1, 3, 0);
+    ASQ_ANIME_TRG(1);
+    sub_23(1, 102, 0, -1, 1, 2);
+    SET_CAMERA_POS(149.3, 39.96, 201.77);
+    SET_CAMERA_REF(68.85, 54.82, 96.67);
+    SET_NPC_MOTION(-1, 0, -1.0, 4);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_SET_POS(1, -11.88, 95.59, -0.73);
+    ASQ_SET_ROT(1, 0.0, 1.09, 0.0);
+    ASQ_MOTION_NEXT(1, 5, -1.0, 4);
+    ASQ_MOTION_NEXT(1, 6, 0.8);
+    ASQ_MOTION_NEXT(1, 7);
+    ASQ_MOTION_NEXT(1, 8);
+    ASQ_MOTION_PLAY(1, 9);
+    ASQ_MOTION_TRG(1);
+    sub_6(42);
+    sub_27(1, -11.88, 95.59, -0.73, 1.09, 45.14, 17.29, 37.02, 0.07, -0.1, 60.0);
+    sub_6(30);
+    SET_CAMERA_POS(83.35, 29.24, 79.22);
+    SET_CAMERA_REF(-21.87, 25.11, -5.44);
+    SET_NPC_POS(-1, 40.89, 15.56, 55.37);
+    SET_NPC_ROT(-1, 0.0, 3.01, 0.0);
+    SET_CLIP_POINT(0, 0, 0, 300.0);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_SET_POS(1, 45.14, 17.29, 37.02);
+    ASQ_MOTION_NEXT(1, 8);
+    ASQ_MOTION_PLAY(1, 9);
+    ASQ_MOTION_TRG(1);
+    sub_23(1, 103, 0, -1, 1, 2);
+    FADE_OUT(60);
+    sub_5();
+    FINISH();
+    FADE_IN(60);
+    GOTO_INTERIOR(1, "i04h02", 300);
+    return 0;
+}
+
+func sub_44() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    int v6;
+    int v7;
+    float v8;
+    float v9;
+    float v10;
+    INITIALIZE();
+    FADE_IN(60);
+    wait;
+    wait;
+    GET_EDIT_PARTS_POS(1, &v0, &v1, &v2, &v3, &v4, &v5);
+    SET_WORLD_COORD(v0, v1, v2, v3, v4, v5);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/e04/chara/");
+    LOAD_CHR_FILE("e321.chr");
+    wait;
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "e321p46a.cfg");
+    LOAD_CHARA(-1, "e321c01d.cfg");
+    NPC_DRAW(1, -1);
+    SET_NPC_POS(-1, 40.89, 15.56, 55.37);
+    SET_NPC_ROT(-1, 0.0, -2.73, 0.0);
+    SET_NPC_MOTION(-1, 201);
+    NPC_DRAW(1, 0);
+    SET_NPC_POS(0, -16.98, 95.59, -1.81);
+    SET_NPC_ROT(0, 0.0, -0.29, 0.0);
+    SET_NPC_MOTION(0, 27);
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(800);
+    v6 = 300;
+    while (v6 >= 0) {
+        v8 = sub_25(82.37, 15.68, 300.0 - v6, 300.0);
+        v9 = sub_25(29.24, 67.23, 300.0 - v6, 300.0);
+        v10 = sub_25(113.74, 54.06, 300.0 - v6, 300.0);
+        SET_CAMERA_POS(v8, v9, v10);
+        v8 = sub_25(-4.86, -45.76, 300.0 - v6, 300.0);
+        v9 = sub_25(29.14, 135.81, 300.0 - v6, 300.0);
+        v10 = sub_25(-4.49, -30.98, 300.0 - v6, 300.0);
+        SET_CAMERA_REF(v8, v9, v10);
+        v6 = v6 - 1;
+        wait;
+    }
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_ANIME(1, 3, 0);
+    ASQ_ANIME_TRG(1);
+    sub_20(1, 104, 1, 320, 200);
+    FADE_OUT(60);
+    sub_5();
+    RESET_CAMERA(1);
+    FINISH();
+    sub_9(2);
+    FADE_IN(60);
+    return 0;
+}
+
+func sub_45() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    int v6;
+    int v7;
+    int v8;
+    int v9;
+    int v10;
+    int v11;
+    int v12;
+    INITIALIZE();
+    sub_9(2);
+    GET_EDIT_PARTS_POS(2, &v0, &v1, &v2, &v3, &v4, &v5);
+    SET_WORLD_COORD(v0, v1, v2, v3, v4, v5);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/e04/chara/");
+    LOAD_CHR_FILE("e322.chr");
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "e322p50a.cfg");
+    LOAD_CHARA(-1, "e322c01d.cfg");
+    NPC_DRAW(1, -1);
+    SET_NPC_POS(-1, 40.13, 13.64, 40.43);
+    SET_NPC_ROT(-1, 0.0, -2.73, 0.0);
+    NPC_DRAW(1, 0);
+    SET_NPC_POS(0, -39.66, 51.42, -1.16);
+    SET_NPC_ROT(0, 0.0, -1.61, 0.0);
+    SET_NPC_MOTION(0, 5);
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(800);
+    FADE_IN(60);
+    SET_CAMERA_POS(80.66, 30.7, 129.3);
+    SET_CAMERA_REF(45.34, 28.38, 68.87);
+    sub_19(1, 110, 0, -1);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_PLAY(0, 2, 0.35);
+    ASQ_MOTION_TRG(0);
+    ASQ_ROT_MOVE(0, 0.05);
+    ASQ_MOVE(0, 35.63, 16.12, 13.95, 60);
+    ASQ_MOVE(0, 21.88, 31.92, -23.14, 100);
+    sub_6(160);
+    SET_CAMERA_POS(-104.47, 75.79, -24.5);
+    SET_CAMERA_REF(-10.66, 59.97, 1.41);
+    NPC_DRAW_SHADOW(0, -1, 0);
+    SET_NPC_POS(-1, -16.32, 51.32, -25.58);
+    SET_NPC_ROT(-1, 0.0, -1.07, 0.0);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_PLAY(0, 2, 0.35);
+    ASQ_MOTION_TRG(0);
+    ASQ_ROT_MOVE(0, 0.05);
+    ASQ_MOVE(0, -34.88, 51.24, -10.2, 100);
+    ASQ_MOTION_PLAY(0, 0);
+    ASQ_MOTION_TRG(0);
+    sub_7(0);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 8);
+    ASQ_MOTION_PLAY(1, 9);
+    ASQ_MOTION_TRG(1);
+    ASQ_ANIME(1, 1, 1);
+    ASQ_ANIME_TRG(1);
+    sub_23(1, 111, 0, -1, 1, 2);
+    SET_CAMERA_POS(-70.25, 56.11, -27.25);
+    SET_CAMERA_REF(10.12, 80.08, 28.84);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_SET_POS(0, -39.08, 51.24, -11.35);
+    ASQ_ROT_ANGLE(0, -1.65, 0.05);
+    ASQ_WAIT_ROT(0);
+    ASQ_MOTION_NEXT(0, 200, -1.0, 4);
+    ASQ_MOTION_PLAY(0, 201);
+    ASQ_MOTION_TRG(0);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_PLAY(1, 7);
+    ASQ_MOTION_TRG(1);
+    sub_23(1, 112, 0, -1, 1, 2);
+    sub_7(0);
+    ASQ_MOTION_NEXT(0, 203);
+    ASQ_MOTION_PLAY(0, 204);
+    ASQ_MOTION_TRG(0);
+    sub_23(1, 113, 0, -1, 1, 2);
+    NPC_DRAW_SHADOW(1, -1, 0);
+    SET_CAMERA_POS(16.21, 74.98, -13.63);
+    SET_CAMERA_REF(-83.94, 57.47, -1.64);
+    sub_23(1, 114, 0, -1, 1, 2);
+    SET_CAMERA_POS(-70.25, 56.11, -27.25);
+    SET_CAMERA_REF(10.12, 80.08, 28.84);
+    NPC_DRAW_SHADOW(0, -1, 0);
+    sub_23(1, 115, 0, -1, 1, 2);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 8);
+    ASQ_MOTION_PLAY(1, 9);
+    ASQ_MOTION_TRG(1);
+    sub_23(1, 116, 0, -1, 1, 2);
+    NPC_DRAW_SHADOW(1, -1, 0);
+    SET_CAMERA_POS(-80.57, 97.05, -12.0);
+    SET_CAMERA_REF(16.79, 20.58, 21.79);
+    ASQ_INIT(0);
+    SET_NPC_POS(-1, -38.78, 51.32, -0.77);
+    SET_NPC_ROT(-1, 0.0, 0.21, 0.0);
+    INIT_NPC_CLOTH(-1);
+    SET_NPC_POS(0, -33.23, 51.32, 9.11);
+    SET_NPC_ROT(0, 0.0, -2.81, 0.0);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_PLAY(0, 0);
+    ASQ_MOTION_TRG(0);
+    INIT_NPC_CLOTH(-1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 11);
+    ASQ_MOTION_PLAY(1, 12);
+    ASQ_MOTION_TRG(1);
+    sub_23(1, 117, 0, -1, 1, 2);
+    SET_CAMERA_POS(-26.46, 64.11, 19.69);
+    SET_CAMERA_REF(-87.2, 58.9, -76.52);
+    NPC_DRAW(0, 0);
+    v11 = 28;
+    SKIP(0);
+    ITEM_GET_CAMERA(-1.0);
+    LOAD_CHR_FILE("/chara/iget.chr");
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA_TEXTURE(5, "iget.img");
+    LOAD_CHARA(5, "info.cfg");
+    SYNC_CHARA_CHARA(-1, "item", 5);
+    NPC_STOP(1, 5);
+    NPC_DRAW(0, 5);
+    SET_NPC_SCALE(5, 2.0);
+    LOAD_CHR_FILE("c04w07.chr");
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(7, "c04w07.cfg");
+    NPC_DRAW(0, 7);
+    SYNC_CHARA_CHARA(-1, "item", 7);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_PLAY(0, 0);
+    ASQ_MOTION_NEXT(0, 5, -1.0, 4);
+    ASQ_MOTION_PLAY(0, 5 + 1, -1.0, 4);
+    ASQ_MOTION_TRG(0);
+    ASQ_MOVE(0, 10);
+    ASQ_MOTION_TRG(0);
+    ASQ_MOVE(0, 100);
+    NPC_STOP(0, 5);
+    SET_NPC_MOTION(5, 0, -1.0, 2 | 4);
+    PLAY_SE(296);
+    sub_6(10);
+    NPC_DRAW(1, 5);
+    sub_6(40);
+    NPC_DRAW(1, 7);
+    SYNC_CHARA_ITEM(-1, "item", 0);
+    sub_7(0);
+    INIT_SYS_MES();
+    ITEM_GET_MES(v11);
+    sub_6(40);
+    while (1) {
+        GET_PADON(&v12);
+        if (v12 & 32) {
+            break;
+        }
+        wait;
+    }
+    INIT_SYS_MES();
+    if (60 > 0) {
+        FADE_OUT(60);
+        sub_5();
+    }
+    NPC_DRAW(0, 7);
+    RELEASE_CHARA_CHARA(7);
+    RELEASE_CHARA_CHARA(6);
+    DELETE_CHARA(6);
+    ASQ_INIT(0);
+    SITEM_GET(28);
+    FADE_IN(60);
+    SET_NPC_MOTION(-1, 0);
+    NPC_DRAW(1, 0);
+    SET_CAMERA_POS(-80.57, 97.05, -12.0);
+    SET_CAMERA_REF(16.79, 20.58, 21.79);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 13);
+    ASQ_MOTION_PLAY(1, 3);
+    ASQ_MOTION_TRG(1);
+    sub_23(1, 118, 0, -1, 1, 2);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_PLAY(1, 0);
+    ASQ_MOTION_TRG(1);
+    FADE_OUT(60);
+    sub_5();
+    RESET_CAMERA(1);
+    FINISH();
+    sub_9(2);
+    FADE_IN(60);
+    return 0;
+}
+
+func sub_46() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    int v6;
+    int v7;
+    float v8;
+    float v9;
+    float v10;
+    INITIALIZE();
+    sub_9(2);
+    GET_EDIT_PARTS_POS(3, &v0, &v1, &v2, &v3, &v4, &v5);
+    SET_WORLD_COORD(v0, v1, v2, v3, v4, v5);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/e04/chara/");
+    LOAD_CHR_FILE("e323_3p73a.chr");
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "e323_3p73a.cfg");
+    NPC_DRAW(1, 0);
+    SET_NPC_POS(0, 19.74, 1.02, 113.3);
+    SET_NPC_ROT(0, 0.0, 0.18, 0.0);
+    LOAD_CHR_FILE("e323_3c01d.chr");
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(-1, "e323_3c01d.cfg");
+    NPC_DRAW(1, -1);
+    SET_NPC_POS(-1, 12.87, 8.5, 68.16);
+    SET_NPC_ROT(-1, 0.0, 0.12, 0.0);
+    LOAD_CHR_FILE("fly_light.chr");
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(1, "fly_light.cfg");
+    NPC_DRAW(0, 1);
+    NPC_STOP(1, 1);
+    SET_NPC_POS(1, 21.16, 0.0, 121.45);
+    SET_NPC_ROT(1, 0.0, 0.0, 0.0);
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(600);
+    LOAD_SPECIAL_SE(8);
+    sub_3();
+    FADE_IN(60);
+    PLAY_SE(113);
+    SET_CAMERA_POS(0.0, 0.0, 0.0);
+    SET_CAMERA_REF(0.0, 0.0, 0.0);
+    v6 = 300;
+    while (v6 >= 0) {
+        v8 = sub_25(93.51, 67.43, 300.0 - v6, 300.0);
+        v9 = sub_25(20.88, 20.88, 300.0 - v6, 300.0);
+        v10 = sub_25(119.36, 147.33, 300.0 - v6, 300.0);
+        SET_CAMERA_POS(v8, v9, v10);
+        v8 = sub_25(52.79, -23.19, 300.0 - v6, 300.0);
+        v9 = sub_25(72.65, 3.59, 300.0 - v6, 300.0);
+        v10 = sub_25(1.5, 62.83, 300.0 - v6, 300.0);
+        SET_CAMERA_REF(v8, v9, v10);
+        if (v6 == 240) {
+            ASQ_INIT(0);
+            ASQ_SYNC_CHARA(0, -1);
+            ASQ_MOTION_PLAY(0, 2, 0.3);
+            ASQ_MOTION_TRG(0);
+            ASQ_ROT_MOVE(0, 0.05);
+            ASQ_MOVE(0, 19.49, 3.97, 91.6, 90);
+            ASQ_ROT_ANGLE(0, -0.02, 0.1);
+            ASQ_WAIT_ROT(0);
+            ASQ_MOTION_NEXT(0, 0);
+            ASQ_MOTION_PLAY(0, 100, -1.0, 4);
+            ASQ_MOTION_TRG(0);
+        }
+        v6 = v6 - 1;
+        wait;
+    }
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_ROT_ANGLE(1, -3.12, 0.05);
+    ASQ_WAIT_ROT(1);
+    ASQ_MOTION_PLAY(1, 4);
+    ASQ_MOTION_TRG(1);
+    sub_6(30);
+    ASQ_MOTION_NEXT(1, 5);
+    ASQ_MOTION_PLAY(1, 6);
+    ASQ_MOTION_TRG(1);
+    sub_19(1, 200, 0, -1);
+    ASQ_MOTION_NEXT(1, 7);
+    ASQ_MOTION_PLAY(1, 4);
+    ASQ_MOTION_TRG(1);
+    SET_CAMERA_POS(33.38, 19.83, 79.52);
+    SET_CAMERA_REF(-54.35, -10.0, 203.28);
+    NPC_DRAW_SHADOW(0, -1);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_NEXT(0, 101);
+    ASQ_MOTION_PLAY(0, 102);
+    ASQ_MOTION_TRG(0);
+    sub_6(120);
+    ASQ_MOTION_NEXT(0, 103);
+    ASQ_MOTION_PLAY(0, 100);
+    ASQ_MOTION_TRG(0);
+    ASQ_MOTION_NEXT(1, 5);
+    ASQ_MOTION_PLAY(1, 6);
+    ASQ_MOTION_TRG(1);
+    sub_20(1, 201, 1, 150, 300);
+    sub_20(1, 202, 1, 150, 300);
+    ASQ_MOTION_NEXT(1, 7);
+    ASQ_MOTION_NEXT(1, 8);
+    ASQ_MOTION_PLAY(1, 0);
+    ASQ_MOTION_TRG(1);
+    sub_7(1);
+    sub_6(30);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_ROT_ANGLE(1, 0.12, 0.05);
+    ASQ_WAIT_ROT(1);
+    sub_6(60);
+    SET_CAMERA_POS(5.81, 18.04, 79.47);
+    SET_CAMERA_REF(79.28, -3.35, 185.3);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_PLAY(1, 15, -1.0, 4);
+    ASQ_MOTION_TRG(1);
+    ASQ_ROT_MOVE(1, 0.05);
+    ASQ_MOVE(1, 21.16, -0.3, 121.45, 90);
+    ASQ_MOTION_PLAY(1, 10);
+    ASQ_MOTION_TRG(1);
+    sub_7(1);
+    sub_6(60);
+    ASQ_ROT_ANGLE(1, -3.12, 0.05);
+    ASQ_WAIT_ROT(1);
+    ASQ_MOTION_NEXT(1, 5);
+    ASQ_MOTION_PLAY(1, 6);
+    ASQ_MOTION_TRG(1);
+    sub_19(1, 203, 0, -1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 7);
+    ASQ_MOTION_NEXT(1, 9);
+    ASQ_MOTION_PLAY(1, 10);
+    ASQ_MOTION_TRG(1);
+    sub_19(1, 204, 0, -1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 5);
+    ASQ_MOTION_NEXT(1, 6);
+    ASQ_MOTION_NEXT(1, 7);
+    ASQ_MOTION_NEXT(1, 9);
+    ASQ_MOTION_PLAY(1, 10);
+    ASQ_MOTION_TRG(1);
+    sub_19(1, 205, 0, -1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_PLAY(1, 0);
+    ASQ_MOTION_TRG(1);
+    sub_19(1, 206, 0, -1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 12);
+    ASQ_MOTION_PLAY(1, 13);
+    ASQ_MOTION_TRG(1);
+    sub_19(1, 207, 0, -1);
+    sub_19(1, 208, 0, -1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 14);
+    ASQ_MOTION_PLAY(1, 0);
+    ASQ_MOTION_TRG(1);
+    sub_19(1, 209, 0, -1);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_NEXT(0, 104);
+    ASQ_MOTION_PLAY(0, 100);
+    ASQ_MOTION_TRG(0);
+    sub_6(120);
+    ASQ_ROT_ANGLE(1, 0.12, 0.05);
+    ASQ_WAIT_ROT(1);
+    sub_6(90);
+    NPC_DRAW(0, 0);
+    ASQ_MOTION_NEXT(0, 105);
+    ASQ_MOTION_PLAY(0, 106);
+    ASQ_MOTION_TRG(0);
+    PLAY_SPECIAL_SE(8);
+    NPC_DRAW(1, 1);
+    NPC_STOP(0, 1);
+    ASQ_INIT(2);
+    ASQ_SYNC_CHARA(2, 1);
+    ASQ_MOTION_NEXT(2, 0, -1.0, 4);
+    ASQ_MOTION_STOP(2, 2, -1.0, 4);
+    ASQ_MOTION_TRG(2);
+    v6 = 60;
+    while (v6 >= 0) {
+        sub_28(5.81, 18.04, 79.47, 1.93, 7.97, 75.41, 60.0, v6);
+        sub_29(79.28, -3.35, 185.3, 73.47, 84.18, 185.68, 60.0, v6);
+        v6 = v6 - 1;
+        wait;
+    }
+    sub_6(60);
+    FADE_OUT(60);
+    sub_5();
+    FINISH();
+    sub_9(2);
+    FADE_IN(60);
+    return 0;
+}
+
+func sub_47() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    int v6;
+    int v7;
+    int v8;
+    int v9;
+    int v10;
+    float v11;
+    float v12;
+    float v13;
+    float v14;
+    int v15;
+    INITIALIZE();
+    sub_9(2);
+    GET_EDIT_PARTS_POS(6, &v0, &v1, &v2, &v3, &v4, &v5);
+    SET_WORLD_COORD(v0, v1, v2, v3, v4, v5);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/e04/chara/");
+    LOAD_CHR_FILE("e326.chr");
+    sub_2();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "e326p56a.cfg");
+    LOAD_CHARA(1, "e326c10a.cfg");
+    LOAD_CHARA(-1, "e326c01d.cfg");
+    NPC_DRAW(1, -1);
+    SET_NPC_POS(-1, -14.61, 8.01, 77.2);
+    SET_NPC_ROT(-1, 0.0, 3.01, 0.0);
+    NPC_DRAW(1, 0);
+    SET_NPC_POS(0, -3.97, 36.16, 14.43);
+    SET_NPC_ROT(0, 0.0, -0.05, 0.0);
+    SET_NPC_MOTION(0, 4);
+    NPC_DRAW(0, 1);
+    SET_NPC_POS(1, -5.42, 4.86, 93.42);
+    SET_NPC_ROT(1, 0.0, 3.06, 0.0);
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(800);
+    NPC_COL(1, -1, 1);
+    HOBJ_EDITPARTS(0, 6, "ori");
+    SET_OBJ_POS(0, 0.0, 0.0, 0.0);
+    FADE_IN(60);
+    v9 = 300;
+    while (v9 >= 0) {
+        v11 = sub_25(51.71, 72.16, 300.0 - v9, 300.0);
+        v12 = sub_25(122.75, 31.36, 300.0 - v9, 300.0);
+        v13 = sub_25(181.31, 130.04, 300.0 - v9, 300.0);
+        SET_CAMERA_POS(v11, v12, v13);
+        v11 = sub_25(24.35, -21.8, 300.0 - v9, 300.0);
+        v12 = sub_25(120.76, 29.37, 300.0 - v9, 300.0);
+        v13 = sub_25(55.58, 41.51, 300.0 - v9, 300.0);
+        SET_CAMERA_REF(v11, v12, v13);
+        v9 = v9 - 1;
+        wait;
+    }
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_ANIME(1, 1, 1);
+    ASQ_ANIME_TRG(1);
+    ASQ_MOTION_NEXT(1, 6);
+    ASQ_MOTION_PLAY(1, 7);
+    ASQ_MOTION_TRG(1);
+    sub_23(1, 150, 0, -1, 1, 3);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_PLAY(1, 4);
+    ASQ_MOTION_TRG(1);
+    SET_CAMERA_POS(-74.26, 26.29, 118.72);
+    SET_CAMERA_REF(12.16, 28.71, 21.11);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_PLAY(0, 2, 0.25);
+    ASQ_MOTION_TRG(0);
+    ASQ_ROT_MOVE(0, 0.05);
+    ASQ_MOVE(0, -8.83, 15.18, 62.71, 120);
+    ASQ_MOTION_PLAY(0, 0);
+    ASQ_MOTION_TRG(0);
+    sub_7(0);
+    SET_PROJECTION(600);
+    SET_CAMERA_POS(-17.15, 28.24, 44.1);
+    SET_CAMERA_REF(35.61, 23.98, 154.44);
+    NPC_DRAW(0, 0);
+    NPC_DRAW(1, 1);
+    NPC_DRAW_SHADOW(0, -1, 1, 0);
+    ASQ_INIT(2);
+    ASQ_SYNC_CHARA(2, 1);
+    ASQ_ANIME(2, 1, 1);
+    ASQ_ANIME_TRG(2);
+    ASQ_MOTION_PLAY(2, 1);
+    ASQ_MOTION_TRG(2);
+    ASQ_ROT_MOVE(2, 0.05);
+    ASQ_MOVE(2, -0.21, 14.92, 62.7, 120);
+    ASQ_MOTION_NEXT(2, 3);
+    ASQ_MOTION_NEXT(2, 4);
+    ASQ_MOTION_PLAY(2, 0);
+    ASQ_MOTION_TRG(2);
+    sub_7(2);
+    v9 = 120;
+    while (v9 >= 0) {
+        v11 = sub_25(-17.15, -12.74, 120.0 - v9, 120.0);
+        v12 = sub_25(28.24, 27.22, 120.0 - v9, 120.0);
+        v13 = sub_25(44.1, 45.19, 120.0 - v9, 120.0);
+        SET_CAMERA_POS(v11, v12, v13);
+        v11 = sub_25(35.61, 37.78, 120.0 - v9, 120.0);
+        v12 = sub_25(23.98, 41.25, 120.0 - v9, 120.0);
+        v13 = sub_25(154.44, 158.51, 120.0 - v9, 120.0);
+        SET_CAMERA_REF(v11, v12, v13);
+        v9 = v9 - 1;
+        wait;
+    }
+    sub_23(1, 151, 1, -1, 2, 2);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_MOTION_NEXT(0, 330);
+    ASQ_MOTION_NEXT(0, 331);
+    ASQ_MOTION_NEXT(0, 332);
+    ASQ_MOTION_PLAY(0, 0);
+    ASQ_MOTION_TRG(0);
+    sub_6(200);
+    SET_PROJECTION(800);
+    SET_CAMERA_POS(-18.71, 53.42, 57.31);
+    SET_CAMERA_REF(31.42, 33.82, -79.31);
+    NPC_DRAW(1, 0);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 6);
+    ASQ_MOTION_PLAY(1, 7);
+    ASQ_MOTION_TRG(1);
+    sub_24(1, 152, 9, 300, 100, 1, 3);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_PLAY(1, 4);
+    ASQ_MOTION_TRG(1);
+    SET_PROJECTION(600);
+    SET_CAMERA_POS(-12.74, 27.22, 45.19);
+    SET_CAMERA_REF(37.78, 41.25, 158.51);
+    NPC_DRAW(0, 0);
+    sub_21(1, 153, 1, -1, 120);
+    ASQ_INIT(2);
+    ASQ_SYNC_CHARA(2, 1);
+    ASQ_MOTION_PLAY(2, 1);
+    ASQ_MOTION_TRG(2);
+    ASQ_ROT_MOVE(2, 0.05);
+    ASQ_MOVE(2, -1.79, 35.46, 34.43, 180);
+    ASQ_MOVE(2, -5.23, 35.39, 25.87, 60);
+    ASQ_MOTION_PLAY(2, 0);
+    ASQ_MOTION_TRG(2);
+    sub_6(60);
+    SET_PROJECTION(800);
+    SET_CAMERA_POS(-93.52, 48.02, 102.32);
+    SET_CAMERA_REF(11.89, 34.4, 26.09);
+    NPC_DRAW(1, 0);
+    NPC_DRAW_SHADOW(1, -1, 1);
+    sub_7(2);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 6);
+    ASQ_MOTION_PLAY(1, 7);
+    ASQ_MOTION_TRG(1);
+    sub_23(1, 154, 0, -1, 1, 3);
+    ASQ_INIT(2);
+    ASQ_SYNC_CHARA(2, 1);
+    ASQ_MOTION_PLAY(2, 5);
+    ASQ_MOTION_TRG(2);
+    sub_6(35);
+    SET_CAMERA_POS(6.22, 51.74, 49.27);
+    SET_CAMERA_REF(-46.94, 50.52, -76.39);
+    NPC_DRAW(0, -1);
+    NPC_DRAW_SHADOW(0, -1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_PLAY(1, 4);
+    ASQ_MOTION_TRG(1);
+    ASQ_INIT(2);
+    ASQ_SYNC_CHARA(2, 1);
+    ASQ_MOTION_NEXT(2, 6, -1.0, 4);
+    ASQ_MOTION_PLAY(2, 0);
+    ASQ_MOTION_TRG(2);
+    sub_6(46);
+    PLAY_SE(341);
+    GET_OBJ_POS(0, &v11, &v12, &v13);
+    v9 = 7;
+    while (v9 >= 0) {
+        v13 = v13 + 0.4;
+        SET_OBJ_POS(0, v11, v12, v13);
+        v9 = v9 - 1;
+        wait;
+    }
+    sub_6(5);
+    v9 = 120;
+    v14 = 0.8;
+    while (v9 >= 0) {
+        v14 = v14 + 1.8;
+        SET_OBJ_POS(0, v11 - v14, v12, v13);
+        v9 = v9 - 1;
+        wait;
+    }
+    ASQ_ANIME(1, 2, 1);
+    ASQ_ANIME_TRG(1);
+    sub_20(1, 155, 3, 400, 200);
+    ASQ_ANIME(1, 2, 0);
+    ASQ_ANIME_TRG(1);
+    SET_CAMERA_POS(-27.2, 46.24, 45.66);
+    SET_CAMERA_REF(70.77, 66.87, -62.18);
+    NPC_DRAW_SHADOW(0, 1, 0);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 0);
+    ASQ_MOTION_NEXT(1, 9);
+    ASQ_MOTION_NEXT(1, 10);
+    ASQ_MOTION_PLAY(1, 11);
+    ASQ_MOTION_TRG(1);
+    sub_24(1, 156, 9, 250, 200, 1, 3);
+    FADE_OUT(60);
+    sub_5();
+    SET_OBJ_POS(0, 0.0, 0.0, 0.0);
+    RESET_CAMERA(1);
+    FINISH();
+    sub_9(2);
+    FADE_IN(60);
+    return 0;
+}
+
+func sub_48() {
+    int v0;
+    int v1;
+    int v2;
+    int v3;
+    int v4;
+    float v5;
+    float v6;
+    float v7;
+    float v8;
+    float v9;
+    float v10;
+    INITIALIZE();
+    sub_9(2);
+    CLEAR_EVENT_BUFF();
+    NPC_DRAW(0, -1);
+    NPC_DRAW_SHADOW(0, -1);
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(800);
+    FADE_IN(60);
+    SET_CAMERA_POS(840.58, 53.18, 350.43);
+    v0 = 600;
+    while (v0 >= 0) {
+        sub_29(782.37, 56.42, 398.54, 790.84, 56.42, 293.3, 600.0, v0);
+        v0 = v0 - 1;
+        wait;
+    }
+    GET_EDIT_PARTS_POS(0, &v5, &v6, &v7, &v8, &v9, &v10);
+    SET_WORLD_COORD(v5, v6, v7, v8, v9, v10);
+    v0 = 300;
+    while (v0 >= 0) {
+        sub_28(111.51, 230.06, 162.08, 1.51, 51.03, 172.13, 300.0, v0);
+        sub_29(30.01, 143.82, 57.84, 1.27, 33.38, 52.77, 300.0, v0);
+        v0 = v0 - 1;
+        wait;
+    }
+    FADE_OUT(60);
+    sub_5();
+    FINISH();
+    GOTO_INTERIOR(0, "i04h01", 300);
+    return 0;
+}
+
+func program_11() {
+    if (sub_0(32)) {
+        program_256();
+    }
+    return 0;
+    return 0;
+}
+
+func program_12() {
+    int v0;
+    int v1;
+    int v2;
+    GET_PADDOWN(&v0);
+    if (!(v0 & 32)) {
+        DRAW_EXCLAMATION_MARK();
+        return 0;
+    }
+    SET_NPC_MOTION(-1, 0);
+    wait;
+    SET_MES_SHIPPO(1, 0);
+    SET_MES_DRAWSPEED(1, 1.0);
+    v1 = sub_15(1, 20, 9, 0, 0, 4);
+    SET_MES_SHIPPO(1, 1);
+    if (v1 == 3) {
+        return 0;
+    }
+    if (v1 == 1) {
+        wait;
+        GOTO_FP_CHANGE();
+        wait;
+        return 0;
+    }
+    if (v1 == 2) {
+        wait;
+        GOTO_FISH_RANKING();
+        wait;
+        return 0;
+    }
+    if (v1 == 0) {
+        SITEM_CHECK(185, &v2);
+        if (v2 < 0) {
+            SET_MES_SHIPPO(1, 0);
+            sub_17(1, 21, 8, 0, 0);
+            SET_MES_SHIPPO(1, 1);
+            return 0;
+        }
+        sub_32();
+        return 0;
+    }
+    return 0;
+}
+
+func program_133() {
+    int v0;
+    wait;
+    SET_NPC_MOTION(-1, 0);
+    SET_MES_SHIPPO(1, 0);
+    SET_MES_DRAWSPEED(1, 1.0);
+    v0 = sub_15(1, 22, 9, 0, 0, 2);
+    SET_MES_SHIPPO(1, 1);
+    if (v0 == 0) {
+        SET_RETURN_CODE(11);
+        wait;
+        return 0;
+    }
+    if (v0 == 1) {
+        sub_33();
+        sub_40();
+        return 0;
+    }
+    return 0;
+}
+
+func program_13() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    float v8;
+    int v9;
+    int v10;
+    GET_V_ARG(0, &v0, &v1, &v2);
+    GET_V_ARG(1, &v3, &v4, &v5);
+    GET_V_ARG(2, &v6, &v7, &v8);
+    CHECK_COMPLETE_PARTS(0, &v9);
+    CHECK_VILLAGER(0, &v10);
+    if (v9 || !v10) {
+        SET_NPC_POS(-1, v0, v1, v2);
+        SET_NPC_ROT(-1, v3, v4, v5);
+        SET_CAMERA_POS(v6, v7, v8);
+        SYNC_CAMERA_REF_CHARA(-1);
+        SET_NPC_MOTION(-1, 10, -1.0, 4);
+        FADE_OUT(60);
+        sub_6(40);
+        PLAY_SE(126, v6, v7, v8);
+        sub_5();
+        GOTO_INTERIOR(0, "i04h01");
+        wait;
+        return 0;
+    }
+    SET_NPC_MOTION(-1, 0);
+    SET_MES_SHIPPO(1, 1);
+    sub_17(1, 300, 2, 320, 20);
+    return 0;
+    return 0;
+}
+
+func program_150() {
+    sub_48();
+    return 0;
+}
+
+func program_128() {
+    int v0;
+    sub_39();
+    GET_OLD_MAPNO(&v0);
+    SET_NPC_POS(-1, 807.0, 0.0, 405.0);
+    SET_NPC_ROT(-1, 0.0, -1.57, 0.0);
+    if (v0 == 32 + 11) {
+        SET_NPC_POS(-1, -283.0, 0.0, -821.0);
+        SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
+    }
+    sub_40();
+    sub_41();
+    wait;
+    RESET_CAMERA(1);
+    return 0;
+}
+
+func program_300() {
+    SSET_CMP_EVENT(1, 1);
+    sub_44();
+    sub_39();
+    sub_40();
+    return 0;
+}
+
+func program_301() {
+    float v0;
+    int v1;
+    GET_CLOCK(&v0);
+    v1 = v0 * 10;
+    SET_WORK_FLAG(0, v1);
+    wait;
+    MAP_JUMP(17 + 11, 300);
+    return 0;
+}
+
+func program_302() {
+    float v0;
+    int v1;
+    SOUND_OFF_COUNT(3);
+    GET_WORK_FLAG(0, &v1);
+    v0 = v1 / 10.0;
+    SET_CLOCK(v0);
+    wait;
+    GOTO_INTERIOR(3, "i04h04", 300);
+    return 0;
+}
+
+func program_303() {
+    sub_46();
+    sub_39();
+    APPEAR_VILLAGER_IN(3);
+    APPEAR_VILLAGER_IN(4);
+    APPEAR_VILLAGER_IN(5);
+    sub_40();
+    sub_41();
+    return 0;
+}
+
+func program_131() {
+    SSET_REQUEST_EVENT_FLAG(4, 1);
+    sub_48();
+    wait;
+    return 0;
+}
+
+func program_200() {
+    wait;
+    GOTO_INTERIOR(0, "i04h01", 300);
+    return 0;
+}
+
+func program_201() {
+    wait;
+    SSET_CMP_EVENT(1, 1);
+    sub_43();
+    return 0;
+}
+
+func program_202() {
+    int v0;
+    int v1;
+    int v2;
+    wait;
+    SGET_CMP_EVENT(0, &v0);
+    SGET_GAME_FLAG(54, &v1);
+    if (v0 == 1 && v1 == 0) {
+        SSET_GAME_FLAG(54, 1);
+        SGET_GAME_FLAG(55, &v2);
+        if (v2 == 1) {
+            SSET_CMP_EVENT(2, 1);
+        }
+        GOTO_INTERIOR(2, "i04h03", 200);
+    } else {
+        SSET_GAME_FLAG(55, 1);
+        SSET_CMP_EVENT(2, 1);
+        sub_45();
+        APPEAR_VILLAGER_OUT(2);
+        sub_40();
+    }
+    return 0;
+}
+
+func program_203() {
+    wait;
+    SSET_CMP_EVENT(3, 1);
+    GOTO_INTERIOR(3, "i04h04", 200);
+    return 0;
+}
+
+func program_204() {
+    wait;
+    SSET_CMP_EVENT(4, 1);
+    GOTO_INTERIOR(4, "i04h05", 200);
+    return 0;
+}
+
+func program_205() {
+    int v0;
+    wait;
+    SSET_CMP_EVENT(5, 1);
+    SGET_CMP_EVENT(0, &v0);
+    if (v0 == 1) {
+        GOTO_INTERIOR(5, "i04h06", 200);
+    } else {
+        GOTO_INTERIOR(5, "i04h06", 300);
+    }
+    return 0;
+}
+
+func program_206() {
+    wait;
+    SSET_CMP_EVENT(6, 1);
+    APPEAR_VILLAGER_OUT(8);
+    sub_47();
+    sub_40();
+    return 0;
+}
+
+func program_207() {
+    wait;
+    SSET_CMP_EVENT(7, 1);
+    GOTO_INTERIOR(7, "i04h08", 200);
+    return 0;
+}
+
+func program_208() {
+    wait;
+    SSET_CMP_EVENT(8, 1);
+    return 0;
+}
+
+func program_209() {
+    wait;
+    SSET_CMP_EVENT(9, 1);
+    return 0;
+}
+
+func program_210() {
+    wait;
+    SSET_CMP_EVENT(10, 1);
+    return 0;
+}
+
+func program_211() {
+    wait;
+    SSET_CMP_EVENT(11, 1);
+    return 0;
+}
+
+// ---- Companions of Terra: helpers for the arrival cutscenes (tools/make_scenes.py) ----
+
+// Waits on a message window until cross has paged through and closed it.
+func cot_mes(int a0) {
+    int v1;
+    int v2;
+    int v3;
+    int v4;
+    while (1) {
+        GET_PADDOWN(&v1);
+        CHECK_MES(a0, &v4);
+        CHECK_MES_COMPLETE(a0, &v2);
+        CHECK_MES_WAIT(a0, &v3);
+        if (v1 & 32) {
+            if (v3) {
+                MES_NEXTPAGE(a0);
+            }
+            if (v2) {
+                MES_CLOSE(a0);
+                wait;
+                break;
+            }
+            if (!v3 && !v2) {
+                SET_MES_DRAWSPEED(a0, 0.0);
+            }
+        }
+        wait;
+    }
+    return 0;
+}
+
+// Shows message a0 in the speech bubble at screen spot a1, its tail on (a3, a4) when a2, and waits for it.
+func cot_say(int a0, int a1, int a2, int a3, int a4) {
+    wait;
+    SET_MES_SHIPPO(1, a2);
+    MES_MAKE(1, a0);
+    SET_MES_POS(1, a1);
+    SET_MES_AUTOSET(1, a3, a4, a3, a4);
+    cot_mes(1);
+    SET_MES_POS(1, 0);
+    SET_MES_SHIPPO(1, 0);
+    return 0;
+}
+
+func cot_wait(int a0) {
+    while (a0 > 0) {
+        a0 = a0 - 1;
+        wait;
+    }
+    return 0;
+}
+
+func cot_fade() {
+    int v0;
+    v0 = 0;
+    wait;
+    while (!v0) {
+        wait;
+        CHECK_FADE(&v0);
+    }
+    return 0;
+}
+
+// A spot d along Toan's facing (a3 = sin, a4 = cos of it) and s to his right of Toan's (a0, a1, a2), h up.
+func cot_cam(float a0, float a1, float a2, float a3, float a4, float a5, float a6, float a7) {
+    SET_CAMERA_POS(a0 + a3 * a5 + a4 * a6, a1 + a7, a2 + a4 * a5 - a3 * a6);
+    return 0;
+}
+
+func cot_ref(float a0, float a1, float a2, float a3, float a4, float a5, float a6, float a7) {
+    SET_CAMERA_REF(a0 + a3 * a5 + a4 * a6, a1 + a7, a2 + a4 * a5 - a3 * a6);
+    return 0;
+}
+
+func cot_put(int a0, float a1, float a2, float a3, float a4, float a5, float a6, float a7, float a8) {
+    SET_NPC_POS(a0, a1 + a4 * a6 + a5 * a7, a2 + a8, a3 + a5 * a6 - a4 * a7);
+    return 0;
+}
+
+
+func cot_load() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        wait;
+        LOAD_SYNC(&v0);
+    }
+    return 0;
+}
+
+func cot_fox() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    int v8;
+    float v9;
+    float v10;
+    float v11;
+    print("companions: cutscene 905\n");
+    FADE_OUT(24);
+    cot_fade();
+    GET_NPC_POS(-1, &v0, &v1, &v2);
+    GET_NPC_ROT(-1, &v3, &v4, &v5);
+    v6 = sin(v4);
+    v7 = cos(v4);
+    SET_NPC_MOTION(-1, 0);
+    SET_CAMERA_SPEED(0);
+    SET_PROJECTION(600);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/e01/chara/");
+    LOAD_CHR_FILE("c04fox.chr");
+    cot_load();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "info.cfg");
+    SET_NPC_SCALE(0, 1.0);
+    SET_NPC_MOTION(0, 0);
+    NPC_DRAW(1, 0);
+    NPC_DRAW_SHADOW(1, 0);
+    cot_put(0, v0, v1, v2, v6, v7, 80.0, 34.0, 0.0);
+    SET_NPC_ROT(0, 0.0, v4 + 3.6416, 0.0);
+    SET_CURRENT_DIR("gedit/e04/chara/");
+    LOAD_CHR_FILE("c10a.chr");
+    cot_load();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(1, "info.cfg");
+    SET_NPC_SCALE(1, 1.0);
+    SET_NPC_MOTION(1, 0);
+    NPC_DRAW(1, 1);
+    NPC_DRAW_SHADOW(1, 1);
+    cot_put(1, v0, v1, v2, v6, v7, 28.0, -30.0, 0.0);
+    SET_NPC_ROT(1, 0.0, v4 + 1.5708, 0.0);
+    cot_cam(v0, v1, v2, v6, v7, 50.0, 10.0, 12.0);
+    cot_ref(v0, v1, v2, v6, v7, 80.0, 34.0, 7.0);
+    FADE_IN(30);
+    cot_fade();
+    cot_say(9300, 2, 1, 330, 250);
+    SET_NPC_MOTION(0, 2);
+    v8 = 0;
+    while (v8 <= 90) {
+        v9 = (float)v8 / 90.0;
+        v10 = v9 * v9 * (3.0 - 2.0 * v9);
+        cot_ref(v0, v1, v2, v6, v7, 80.0 + -24.0 * v10, 34.0 + -14.0 * v10, 7.0);
+        cot_put(0, v0, v1, v2, v6, v7, 80.0 + -24.0 * v9, 34.0 + -14.0 * v9, 0.0);
+        v8 = v8 + 1;
+        wait;
+    }
+    SET_NPC_ROT(0, 0.0, v4 + 3.4416, 0.0);
+    SET_NPC_MOTION(0, 4);
+    cot_cam(v0, v1, v2, v6, v7, -16.0, 24.0, 12.0);
+    cot_ref(v0, v1, v2, v6, v7, 40.0, 10.0, 6.0);
+    v8 = 0;
+    while (v8 <= 50) {
+        v9 = (float)v8 / 50.0;
+        v10 = v9 * v9 * (3.0 - 2.0 * v9);
+        cot_ref(v0, v1, v2, v6, v7, 56.0 + -42.0 * v10, 20.0 + -17.0 * v10, 6.0);
+        cot_put(0, v0, v1, v2, v6, v7, 56.0 + -42.0 * v9, 20.0 + -17.0 * v9, 0.0);
+        v8 = v8 + 1;
+        wait;
+    }
+    SET_NPC_ROT(0, 0.0, v4 + 3.1416, 0.0);
+    SET_NPC_MOTION(0, 1);
+    cot_cam(v0, v1, v2, v6, v7, 24.0, -8.0, 12.0);
+    cot_ref(v0, v1, v2, v6, v7, 13.0, 3.0, 7.0);
+    cot_say(9301, 2, 0, 320, 224);
+    cot_cam(v0, v1, v2, v6, v7, 36.0, 6.0, 15.0);
+    cot_ref(v0, v1, v2, v6, v7, 28.0, -30.0, 15.0);
+    cot_say(9302, 2, 1, 250, 250);
+    cot_wait(40);
+    FADE_OUT(30);
+    cot_fade();
+    FINISH();
+    SET_NPC_POS(-1, v0, v1, v2);
+    SET_NPC_ROT(-1, v3, v4, v5);
+    SET_NPC_MOTION(-1, 0);
+    FADE_IN(30);
+    return 0;
+}

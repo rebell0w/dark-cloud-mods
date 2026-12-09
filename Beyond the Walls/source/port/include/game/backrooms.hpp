@@ -75,10 +75,36 @@ const BT_ENEMY_FLOOR *BackroomsEnemyFloor();
 int BackroomsMonsterCount(int count);
 
 /**
- * When a monster dies at pos (its feet): on the last Backrooms level (the Stilt's), a large treasure box with the
- * prize, the Noclipper (item 277, tools/make_sword.py), unless the party has one already.
+ * True on the Backrooms' last level (BTW_LEVEL=18 too, for testing): the Stilt's hall, which dungeonmap.cpp builds in
+ * place of rooms (one great room, the way in at its north, the way out across it); no odd objects there, the lights
+ * dimmer and stuttering more. Its prize, the Liminal Edge (item 277), is handed over in a scene when the Stilt dies
+ * (data/dun/script/backrooms/event.stb.dcs, program 510).
  */
-void BackroomsMonsterDied(const float *pos);
+bool BackroomsBossLevel();
+
+/**
+ * After a floor's monsters are laid out: on the last Backrooms level, the Stilt stands in the middle of its hall,
+ * facing the way in.
+ */
+void BackroomsPlaceBoss();
+
+/**
+ * Just before a dungeon's exit leads to town: from the Backrooms, the town shows Toan falling out of the sky.
+ */
+void BackroomsLeave();
+
+/**
+ * In a town, once it can run an event: the script of the fall out of the sky (data/gedit/btw/fall.stb.dcs, its
+ * program 1) the first time after leaving the Backrooms, with Toan's voice loaded for his yell; else nullptr.
+ */
+char *BackroomsTownScene();
+
+/**
+ * The name the soundtrack looks a music sequence up by: in the Backrooms btw_boss on the Stilt's level and
+ * btw_backrooms elsewhere, so data/soundtrack/btw_boss.ogg (.flac, .wav) plays there in place of the game's music
+ * (which plays when there is none); outside, the sequence's own name.
+ */
+std::string BackroomsMusic(std::string_view sequence);
 
 /**
  * A monster's .chr path: on a Backrooms level, an entity's remodelled copy (tools/make_entities.py) where there is

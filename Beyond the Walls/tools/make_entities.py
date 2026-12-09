@@ -7,8 +7,9 @@ motions, scripts and hit spheres; backrooms.cpp loads the copies on Backrooms le
   Faceling   the Mummy's skeleton: an office worker (shirt, tie, slacks, shoes, hair) with no face at all
   Smiler     the Ghost's: a pitch black wraith, ragged and trailing, long clawed arms, white eyes and a toothy grin
   Hound      the Werewolf's: gaunt, pale and hairless, ribs and spine showing, black eyes, a jaw full of teeth
-  the Stilt  Living Armor's (the boss, drawn 1.7 times bigger by the game): black limbs as thin as poles, pointed
-             feet, very long fingers, a long pale mask with hollow eyes
+  the Stilt  Living Armor's (the boss, drawn 1.7 times bigger by the game): starved charcoal skin over its bones, limbs
+             as thin as poles strung with sinew, clawed fingers, talons, a cracked, stained porcelain mask strapped
+             to a tall skull, a hanging jaw of needle teeth, lank hair
   Wretch     the Dasher's: a starved grey wanderer in a torn shirt and trousers, lank hair, hollow eyes, a rusty pipe
   Deathmoth  the Hornet's: a moth the size of a man, wings with staring eye-spots, feathered feelers, hanging legs
   Clump      Moon Bug's: a heap of fused flesh on six human arms, a face, more eyes, a second mouth, hands on top
@@ -90,6 +91,10 @@ GUM, MOUTH = Paint((0.42, 0.10, 0.12), 'wet'), Paint((0.10, 0.02, 0.03), 'wet')
 PARTY, PARTY_DARK = Paint((0.97, 0.84, 0.12), 'rubber'), Paint((0.86, 0.70, 0.08), 'rubber')
 HAT, HAT2 = Paint((0.88, 0.16, 0.46), 'paper'), Paint((0.20, 0.58, 0.92), 'paper')
 POM = Paint((1.0, 1.0, 1.0), 'fur')
+STILT_SKIN, STILT_BONE = Paint((0.13, 0.12, 0.125), 'skin'), Paint((0.3, 0.28, 0.26), 'skin')
+STILT_GUM = Paint((0.2, 0.06, 0.06), 'wet')
+STAIN, STRAP = Paint((0.16, 0.09, 0.07), 'wet'), Paint((0.05, 0.045, 0.04), 'leather')
+NEEDLE, TALON = Paint((0.8, 0.76, 0.62), 'teeth'), Paint((0.1, 0.09, 0.08), 'teeth')
 
 
 def V(*c):
@@ -650,52 +655,172 @@ def hound(b):
 
 
 def stilt(b):
-    """Living Armor's skeleton (weapon and shield gone): a black body on limbs as thin as poles with knobbed joints,
-    pointed feet, very long fingers, and a long pale mask over its face with two hollow eyes and a small round
-    mouth cut through it."""
-    mask = V(0, -0.35, 19.4)
-    b.ball('face', V(0, 0.15, 19.3), 1.0, 1.0, 1.9, BLACK_SKIN, taper=0.1)  # the head behind it
-    b.ellipsoid('face', mask, X * 0.98, Y * 0.62, Z * 2.25, MASK, taper=0.12, blend=0.05)
+    """Living Armor's skeleton (weapon and shield gone): a starved, towering thing in charcoal skin pulled tight over
+    its bones (ribs, breastbone, collarbones, a knobbed spine, shoulder blades and hip crests showing), limbs as thin
+    as poles strung with sinew, bone spurs at the elbows, twin-boned forearms, hands with very long clawed fingers,
+    taloned feet. Its face is a long porcelain mask strapped to a tall skull: cracked, chipped at the brow, stained
+    with dark streaks running from two deep drooping eye holes, a pinprick of light far back in each; below it the
+    jaw hangs open on rows of needle teeth. Lank black hair hangs down its back."""
+    MC, MX, MY, MZ, MT = V(0, -0.45, 19.75), 1.0, 0.55, 2.05, 0.15
+
+    def on_mask(x, z, out=0.0):  # a point on the mask's front (out: that far in front of it)
+        t = (z - MC.z) / MZ
+        k = math.sqrt(max(1 - t * t, 0.0)) * (1 + MT * t)
+        q = math.sqrt(max(k * k - (x / MX) ** 2, 0.0))
+        return V(x, MC.y - MY * q - out, z)
+
+    SC, SR = V(0, 0.3, 19.55), (0.95, 1.05, 2.05)  # the skull
+
+    def round_skull(z, a, grow=1.03):  # a point round the skull at height z, a radians from +x towards the back
+        t = (z - SC.z) / SR[2]
+        k = math.sqrt(max(1 - t * t, 0.0)) * (1 + 0.12 * t) * grow
+        return V(SR[0] * k * math.cos(a), SC.y + SR[1] * k * math.sin(a), z)
+
+    b.ball('face', SC, *SR, STILT_SKIN, taper=0.12, fine=True)
+    b.ellipsoid('face', MC, X * MX, Y * MY, Z * MZ, MASK, taper=MT, blend=0.04)
     if b.fine:
-        for _, sx in SIDES:  # hollow eyes, drooping
-            b.ellipsoid('face', V(sx * 0.4, mask.y - 0.55, 20.05), V(1, 0, 0.3 * sx).normalized() * 0.2, Y * 0.5,
-                        V(-0.3 * sx, 0, 1).normalized() * 0.48, BLACK, kind='cut', blend=0.04)
-        b.ellipsoid('face', V(0, mask.y - 0.45, 18.2), X * 0.13, Y * 0.5, Z * 0.2, BLACK, kind='cut', blend=0.03)
-        b.tube('face', [V(0.05, mask.y - 0.62, 21.2), V(0.18, mask.y - 0.64, 20.7), V(0.08, mask.y - 0.64, 20.4)],
-               [0.03, 0.035, 0.02], BLACK, kind='cut', blend=0.01)  # a crack
-        b.ellipsoid('face', V(0, mask.y - 0.6, 19.1), X * 0.06, Y * 0.1, Z * 0.35, MASK, blend=0.1)  # a ridge of nose
-    b.tube('head', [V(0, 0.0, 16.1), V(0, 0.05, 16.9), V(0, 0.1, 17.6)], [0.24, 0.2, 0.24], BLACK_SKIN)
-    # a narrow trunk, ribbed, a hollow belly, bony shoulders
-    b.trunk('spine', [(V(0, -0.7, 10.3), 0.6, 0.42, 0.45), (V(0, -0.72, 11.6), 0.5, 0.32, 0.42),
-                      (V(0, -0.65, 13.2), 0.8, 0.55, 0.5), (V(0, -0.55, 14.8), 0.95, 0.6, 0.55),
-                      (V(0, -0.45, 16.0), 0.75, 0.42, 0.45)], BLACK_SKIN, cap=(0.3, 0.4))
-    ribs(b, 'spine', V(0, -0.6, 15.0), V(0, -0.05, -1), 0.93, 0.58, 5, BLACK_SKIN, gap=0.38, r=0.07, arc=(-40, 85))
+        for _, sx in SIDES:
+            e = on_mask(sx * 0.42, 20.25)  # deep eye holes, drooping outwards, a pale pinprick far back in each
+            b.ellipsoid('face', e + Y * 0.05, V(1, 0, 0.35 * sx).normalized() * 0.23, Y * 0.62,
+                        V(-0.35 * sx, 0, 1).normalized() * 0.58, BLACK, kind='cut', blend=0.04)
+            b.ball('face', V(sx * 0.4, e.y + 0.48, 20.15), 0.075, 0.05, 0.085, WHITE, kind='keep')
+            for j, (dx, length) in enumerate(((-0.06, 1.75), (0.07, 1.05), (0.0, 1.95))):  # dark streaks down
+                if sx < 0 and j == 2:
+                    continue
+                pts = [on_mask(sx * (0.42 + dx) + 0.035 * math.sin(i * 1.7 + j * 2 + sx), 19.72 - length * i / 5, -0.012)
+                       for i in range(6)]
+                b.tube('face', pts, [0.06, 0.065, 0.055, 0.05, 0.04, 0.02], STAIN, flat=0.35, side=X, blend=0.025)
+        for crack in (((0.1, 21.78), (0.2, 21.35), (0.08, 20.98), (0.3, 20.78)),
+                      ((-0.88, 18.95), (-0.62, 19.2), (-0.56, 19.55), (-0.3, 19.62), (-0.22, 19.92)),
+                      ((0.6, 18.25), (0.46, 18.62), (0.64, 18.98), (0.58, 19.3))):
+            b.tube('face', [on_mask(x, z) for x, z in crack], [0.03] + [0.042] * (len(crack) - 2) + [0.02], BLACK,
+                   kind='cut', blend=0.01)
+        b.ball('face', on_mask(0.7, 21.25, -0.1), 0.3, 0.34, 0.24, BLACK, kind='cut', blend=0.03)  # a chip out of it
+        for z0, rise in ((20.95, 0.25), (18.55, -0.15)):  # straps from the mask's edges round the back of the skull
+            pts = [round_skull(z0 + rise * math.sin(a), a) for a in (math.radians(-12 + 204 * k / 10) for k in range(11))]
+            b.tube('face', pts, [0.075] * len(pts), STRAP, flat=0.45, blend=0.03)
+            for p in (pts[0], pts[-1]):
+                b.ball('face', p + (p - V(0, SC.y, p.z)).normalized() * 0.05, 0.08, colour=RUST, blend=0.02)
+    for k in range(15 if b.fine else 4):  # lank black hair from the crown, down its back
+        a = math.radians(15 + 150 * k / 14) if b.fine else math.radians(30 + 40 * k)
+        way = V(math.cos(a), math.sin(a), 0)
+        crown = SC + Z * 1.95 + way * 0.2
+        over = round_skull(20.6, a, 1.06)
+        mid = round_skull(19.4, a, 1.12)
+        hang = 3.0 + 0.8 * ((k * 5) % 3) + (0.6 if abs(math.cos(a)) < 0.5 else 0.0)
+        b.tube('face', [crown, over, mid, mid + way * 0.25 - Z * hang * 0.5, mid + way * 0.35 - Z * hang],
+               [0.2, 0.24, 0.22, 0.16, 0.05], BLACK_HAIR, flat=0.45, side=V(-way.y, way.x, 0), blend=0.05)
+    # the jaw hanging open below the mask: needle teeth above and below, dark gums, black inside
+    jaw = [V(0.7, 0.15, 18.2), V(0.5, -0.38, 17.15), V(0.25, -0.74, 16.42), V(0, -0.84, 16.18)]
+    jaw = jaw + [V(-p.x, p.y, p.z) for p in reversed(jaw[:-1])]
+    b.tube('face', jaw, [0.2, 0.18, 0.16, 0.17, 0.16, 0.18, 0.2], STILT_SKIN, flat=0.8)
+    b.ellipsoid('face', V(0, -0.25, 17.2), X * 0.46, Y * 0.42, Z * 0.85, MOUTH, blend=0.08)  # the throat
+    if b.fine:
+        gum = [V(0.62 * math.cos(t), -0.1 - 0.5 * math.sin(t), 17.88 + 0.1 * (1 - math.sin(t)))
+               for t in (math.pi * k / 8 for k in range(9))]
+        b.tube('face', gum, [0.08] * 9, STILT_GUM, blend=0.04)
+        b.tube('face', [p + Z * 0.13 for p in jaw[1:-1]], [0.07] * 5, STILT_GUM, blend=0.04)
+        for k in range(11):  # needles from under the mask
+            t = math.pi * (0.1 + 0.8 * k / 10)
+            root = V(0.6 * math.cos(t), -0.1 - 0.49 * math.sin(t), 17.85 + 0.1 * (1 - math.sin(t)))
+            ln = 0.42 + 0.3 * ((k * 7) % 4) / 3
+            b.tube('face', [root + Z * 0.1, root - Z * ln + V(0, -0.06, 0)], [0.05, 0.008], NEEDLE, n=8, cap=2,
+                   kind='keep')
+        for k in range(10):  # and up from the jaw
+            f = 0.08 + 0.84 * k / 9
+            x = 0.5 * math.cos(math.pi * f)
+            root = V(x, lerp(-0.8, -0.2, abs(x) / 0.6), lerp(16.3, 17.6, (abs(x) / 0.6) ** 1.6))
+            ln = 0.3 + 0.25 * ((k * 5) % 3) / 2
+            b.tube('face', [root - Z * 0.08, root + Z * ln + V(0, -0.05, 0)], [0.045, 0.008], NEEDLE, n=8, cap=2,
+                   kind='keep')
+    # a long neck, its cords and the knobs of its spine
+    b.tube('head', [V(0, 0.12, 15.9), V(0, 0.15, 16.9), V(0, 0.2, 17.8)], [0.3, 0.23, 0.27], STILT_SKIN)
+    if b.fine:
+        for _, sx in SIDES:
+            b.tube('head', [V(sx * 0.17, -0.12, 15.95), V(sx * 0.13, -0.06, 16.8), V(sx * 0.16, 0.0, 17.55)],
+                   [0.08, 0.065, 0.07], STILT_BONE, blend=0.07)
+        for k in range(4):
+            b.ball('head', V(0, 0.38 + 0.03 * k, 16.15 + 0.45 * k), 0.09, 0.08, 0.11, STILT_BONE, blend=0.07)
+    # a starved trunk: ribs, a breastbone, collarbones, a sunken belly, a knobbed spine and shoulder blades
+    chest = [(V(0, -0.7, 10.3), 0.55, 0.38, 0.42), (V(0, -0.72, 11.4), 0.42, 0.22, 0.38),
+             (V(0, -0.68, 12.5), 0.62, 0.42, 0.45), (V(0, -0.62, 13.7), 0.88, 0.62, 0.52),
+             (V(0, -0.55, 14.9), 0.98, 0.66, 0.55), (V(0, -0.45, 15.9), 0.78, 0.45, 0.45)]
+    b.trunk('spine', chest, STILT_SKIN, cap=(0.3, 0.4))
+    ribs(b, 'spine', V(0, -0.6, 15.15), V(0, -0.04, -1), 0.97, 0.66, 7, STILT_BONE, gap=0.34, r=0.075,
+         arc=(-55, 86), back=0.55)
     for _, sx in SIDES:
         b.tube('spine', [V(sx * 0.2, -0.45, 16.15), V(sx * 1.0, -0.4, 16.35), V(sx * 1.9, -0.3, 16.1)],
-               [0.24, 0.26, 0.26], BLACK_SKIN, blend=0.2)
-    b.trunk('hip', [(V(0, -0.7, 8.9), 0.75, 0.4, 0.42), (V(0, -0.68, 9.6), 1.15, 0.5, 0.55),
-                    (V(0, -0.7, 10.4), 0.7, 0.4, 0.42)], BLACK_SKIN, cap=(0.5, 0.3))
+               [0.22, 0.24, 0.25], STILT_SKIN, blend=0.18)
+        if b.fine:
+            b.tube('spine', [V(sx * 0.12, -0.92, 15.95), V(sx * 0.9, -0.84, 16.22), V(sx * 1.72, -0.5, 16.25)],
+                   [0.085, 0.09, 0.08], STILT_BONE, blend=0.06)  # collarbone
+            b.ellipsoid('spine', V(sx * 0.5, -0.06, 15.0), V(sx * 0.15, 0.9, 0.3).normalized() * 0.1,
+                        V(sx * 0.3, 0.15, -1).normalized() * 0.72, X * sx * 0.36, STILT_BONE, blend=0.18)
+    if b.fine:
+        b.tube('spine', [V(0, -1.17, 15.6), V(0, -1.24, 14.6), V(0, -1.16, 13.6)], [0.08, 0.085, 0.06], STILT_BONE,
+               blend=0.06)  # breastbone
+        for k in range(16):  # the spine's knobs
+            z = 16.0 - k * 0.37
+            i = min(max(int(z - 10.3), 0), 4)
+            lo_, hi_ = chest[i], chest[i + 1]
+            f = min(max((z - lo_[0].z) / (hi_[0].z - lo_[0].z), 0.0), 1.0)
+            y = lerp(lo_[0].y + lo_[3], hi_[0].y + hi_[3], f)
+            b.ball('spine', V(0, y - 0.02, z), 0.085, 0.07, 0.1, STILT_BONE, blend=0.06)
+    b.trunk('hip', [(V(0, -0.7, 8.9), 0.7, 0.38, 0.4), (V(0, -0.68, 9.6), 1.05, 0.45, 0.5),
+                    (V(0, -0.7, 10.4), 0.62, 0.36, 0.4)], STILT_SKIN, cap=(0.5, 0.3))
+    for _, sx in SIDES:
+        b.ball('hip', V(sx * 0.86, -0.98, 9.95), 0.2, 0.14, 0.16, STILT_BONE, blend=0.1)  # hip crests
     for side, s in SIDES:
         arm, farm, hand = (b.J(f'{side}_{n}') for n in ('arm', 'farm', 'hand'))
-        b.ball(f'{side}_arm', arm, 0.3, colour=BLACK_SKIN)
-        b.limb(f'{side}_arm', arm, farm, [(0, 0.28, 0), (0.3, 0.2, 0.03), (0.85, 0.16, 0), (1, 0.2, 0)], BLACK_SKIN,
+        b.ball(f'{side}_arm', arm, 0.3, 0.28, 0.32, STILT_BONE, blend=0.12)
+        b.limb(f'{side}_arm', arm, farm, [(0, 0.26, 0), (0.3, 0.19, 0.03), (0.8, 0.15, 0), (1, 0.19, 0)], STILT_SKIN,
                bulge=-Z * 0.4)
-        b.ball(f'{side}_arm', farm, 0.27, colour=BLACK_SKIN)  # elbow knob
-        b.limb(f'{side}_farm', farm, hand, [(0, 0.2, 0), (0.2, 0.18, 0.03), (0.9, 0.12, 0), (1, 0.14, 0)], BLACK_SKIN)
-        b.ball(f'{side}_farm', hand, 0.17, colour=BLACK_SKIN)  # wrist knob
-        b.hand(f'{side}_hand', hand, hand - farm, V(-s, 0, 0), BLACK_SKIN, palm=(0.36, 0.28, 0.09),
-               fingers=(2.0, 2.4, 2.25, 1.75), fr=0.07, curl=0.32, thumb=1.3, spread=6)
+        d = (farm - arm).normalized()
+        off = d.cross(Y).normalized()
+        if b.fine:  # a cord of sinew down the upper arm
+            b.tube(f'{side}_arm', [lerp(arm, farm, 0.12) + off * 0.13, lerp(arm, farm, 0.5) + off * 0.14,
+                                   lerp(arm, farm, 0.86) + off * 0.1], [0.055, 0.07, 0.05], STILT_SKIN, blend=0.04)
+        b.ball(f'{side}_arm', farm, 0.26, colour=STILT_BONE, blend=0.1)  # elbow
+        spur = (d + (farm - hand).normalized()).normalized()
+        if b.fine:
+            b.tube(f'{side}_arm', [farm + spur * 0.12, farm + spur * 0.8], [0.11, 0.012], TALON, n=10, cap=2,
+                   kind='keep')
+        df = (hand - farm).normalized()
+        across = df.cross(Z).normalized()
+        for o in ((-1, 1) if b.fine else (0,)):  # two bones in the forearm
+            b.limb(f'{side}_farm', farm + across * o * 0.075, hand + across * o * 0.06,
+                   [(0, 0.14, 0), (0.3, 0.11, 0.02), (0.85, 0.085, 0), (1, 0.1, 0)], STILT_SKIN, blend=0.05)
+        b.ball(f'{side}_farm', hand, 0.17, colour=STILT_BONE)  # wrist
+        b.hand(f'{side}_hand', hand, hand - farm, V(-s, 0, 0), STILT_SKIN, palm=(0.42, 0.3, 0.09),
+               fingers=(2.3, 2.7, 2.55, 2.0), fr=0.075, curl=0.38, thumb=1.4, spread=7, claw=0.55, claw_colour=TALON)
         upleg, leg, foot, toe = (b.J(f'{side}_{n}') for n in ('upleg', 'leg', 'foot', 'toe'))
-        b.ball(f'{side}_upleg', upleg, 0.4, colour=BLACK_SKIN)
-        b.limb(f'{side}_upleg', upleg, leg, [(0, 0.38, 0), (0.25, 0.3, 0.04), (0.85, 0.2, 0), (1, 0.27, 0)], BLACK_SKIN,
-               bulge=-Y * 0.4)
-        b.ball(f'{side}_upleg', leg, 0.33, colour=BLACK_SKIN)  # knee knob
-        b.limb(f'{side}_leg', leg, foot, [(0, 0.27, 0), (0.2, 0.22, 0.03), (0.9, 0.13, 0), (1, 0.16, 0)], BLACK_SKIN,
+        b.ball(f'{side}_upleg', upleg, 0.38, colour=STILT_SKIN)
+        b.limb(f'{side}_upleg', upleg, leg, [(0, 0.36, 0), (0.25, 0.27, 0.04), (0.8, 0.18, 0), (1, 0.24, 0)],
+               STILT_SKIN, bulge=-Y * 0.4)
+        if b.fine:
+            b.tube(f'{side}_upleg', [lerp(upleg, leg, 0.15) + V(-s * 0.18, -0.2, 0), lerp(upleg, leg, 0.55) +
+                                     V(-s * 0.14, -0.28, 0), lerp(upleg, leg, 0.9) + V(-s * 0.08, -0.18, 0)],
+                   [0.07, 0.08, 0.06], STILT_SKIN, blend=0.05)  # a cord down the thigh
+            b.ball(f'{side}_upleg', leg + V(0, -0.22, 0.06), 0.19, 0.14, 0.22, STILT_BONE, blend=0.08)  # kneecap
+        b.ball(f'{side}_upleg', leg, 0.27, colour=STILT_BONE)
+        b.limb(f'{side}_leg', leg, foot, [(0, 0.24, 0), (0.2, 0.2, 0.03), (0.9, 0.12, 0), (1, 0.15, 0)], STILT_SKIN,
                bulge=Y * 0.3)
-        b.ball(f'{side}_leg', foot, 0.2, colour=BLACK_SKIN)  # ankle
-        tip = toe + flat_dir(toe - foot) * 0.9 - Z * 0.25
-        b.tube(f'{side}_foot', [foot, lerp(foot, toe, 0.6) + Z * 0.05, toe], [0.18, 0.14, 0.1], BLACK_SKIN)
-        b.tube(f'{side}_toe', [toe - (toe - foot).normalized() * 0.1, tip], [0.1, 0.02], BLACK_SKIN, blend=0.04)
+        if b.fine:  # the shinbone's edge
+            b.tube(f'{side}_leg', [lerp(leg, foot, t) - Y * (0.2 - 0.08 * t) + Y * 0.3 * 0.03 * (t < 0.5)
+                                   for t in (0.12, 0.45, 0.8)], [0.07, 0.06, 0.045], STILT_BONE, blend=0.05)
+        b.ball(f'{side}_leg', foot, 0.19, colour=STILT_BONE)  # ankle
+        fwd = flat_dir(toe - foot)
+        w = Z.cross(fwd)
+        b.tube(f'{side}_foot', [foot, lerp(foot, toe, 0.6) + Z * 0.05, toe], [0.17, 0.13, 0.1], STILT_SKIN)
+        for k in ((-1, 0, 1) if b.fine else (0,)):  # three long toes, each with a talon
+            way = (Quaternion(Z, math.radians(22 * k)) @ fwd)
+            base = toe + w * k * 0.1
+            tip = base + way * (0.85 - 0.15 * abs(k)) - Z * 0.26
+            b.tube(f'{side}_toe', [base - fwd * 0.1, base + way * 0.45 - Z * 0.08, tip], [0.09, 0.075, 0.055],
+                   STILT_SKIN, blend=0.04)
+            if b.fine:
+                b.tube(f'{side}_toe', [tip - way * 0.04, tip + (way - Z * 0.5).normalized() * 0.38], [0.05, 0.008],
+                       TALON, n=8, cap=2, kind='keep')
 
 
 def ribs(b, bone, centre, axis, width, depth, count, colour, gap=0.42, r=0.12, arc=(-80, 75), back=None):

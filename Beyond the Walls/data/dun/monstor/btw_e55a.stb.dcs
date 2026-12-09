@@ -1,0 +1,482 @@
+// Beyond the Walls: the Stilt's boss fight (it replaces the Living Armor's AI, dun/monstor/e55a.stb, for the Stilt only:
+// backrooms.cpp BackroomsMonsterFile). Built the way Dark Cloud's own bosses are (Dran c12a, Utan c14a, Joe c16a):
+// phases by life, big attacks shown before they land, openings to punish, and no flinching from every hit.
+//   phase 1 (life > 66%): it stalks, swings (held wind-up, red flash) and lunges with the lance, which sticks after a lunge
+//   phase 2 (> 33%): faster; it howls, then starts sinking through the floor while the lights die and rises behind Toan
+//   phase 3: faster still, shorter tells, swing-thrust-swing chains, more vanishing
+//   every N hits it drops to a knee for a while (a free opening); hits during an attack don't stop it
+// Its body has five real motions (the Living Armor's KEY table points the rest at these frames): 0 idle (10-20),
+// 1 walk (30-50), 13 side swing (60-80, hits at 71.6-73.8), 16 lance thrust (90-120, hits at 107-111.4), 11 die (180-202).
+// Poses are held by motion speed 0 (SET_MOTION on the motion already playing only changes its speed).
+// Shared ints (only the Stilt is on its floor): 5 = attacks before it may vanish again, 6 = held pose (1 lance stuck, 2 kneeling), 7 = frames it still holds,
+// 8 = the phase it last howled for, 9 = hits since its last knee.
+script monster;
+main = main;
+program 110 = program_110;  // it was hit
+program 120 = program_120;  // it was killed
+program 1 = program_1;  // set up, when the monster is loaded
+program 100 = program_100;  // its behaviour: runs again whenever it has ended
+
+func main() {
+    return 0;
+}
+
+func wait_end() {  // until the motion's last frame
+    int v0;
+    v0 = 0;
+    while (v0 == 0) {
+        wait;
+        CHK_MOTION_FRM(&v0);
+    }
+    return 0;
+}
+
+func wait_frame(float a0) {  // until the motion reaches a frame
+    float v0;
+    v0 = 0.0;
+    while (v0 < a0) {
+        wait;
+        GET_MOTION_FRM(&v0);
+    }
+    return 0;
+}
+
+func idle(int a0) {
+    SET_MOVE_CANSEL();
+    SET_MOTION(0, 0.2, 2);
+    while (a0 > 0) {
+        wait;
+        a0 = a0 - 1;
+    }
+    return 0;
+}
+
+func phase() {
+    float v0;
+    STATUS_GET_LIFE_RATE(&v0);
+    if (v0 > 66.0) {
+        return 1;
+    }
+    if (v0 > 33.0) {
+        return 2;
+    }
+    return 3;
+    return 0;
+}
+
+func face(int a0) {  // turn to Toan, at most a0 frames
+    float v0;
+    float v1;
+    float v2;
+    int v3;
+    v3 = 0;
+    while (v3 == 0 && a0 > 0) {
+        GET_POSITION(-2, &v0, &v1, &v2);
+        SET_ROTATION(v0, v1, v2, 0.18);
+        wait;
+        CHK_ROTATION(&v3);
+        a0 = a0 - 1;
+    }
+    return 0;
+}
+
+func hold_rest() {  // keep the held pose for the frames left (shared int 7)
+    int v0;
+    GET_GLOBAL_INT(7, &v0);
+    while (v0 > 0) {
+        wait;
+        v0 = v0 - 1;
+        SET_GLOBAL_INT(7, v0);
+    }
+    SET_GLOBAL_INT(6, 0);
+    return 0;
+}
+
+func hold(int a0, int a1) {  // hold the pose: a0 = 1 lance stuck, 2 kneeling; a1 frames
+    SET_GLOBAL_INT(6, a0);
+    SET_GLOBAL_INT(7, a1);
+    hold_rest();
+    return 0;
+}
+
+func recover() {  // out of a held pose, slowly back to standing
+    SET_MOTION(0, 0.12, 2);
+    wait_end();
+    return 0;
+}
+
+// The side swing: it freezes at the top of the wind-up with a red flash (the tell), then the blade comes round
+func swing(int a0) {
+    face(20);
+    SET_MOVE_CANSEL();
+    SET_MOTION(13, 0.14, 2 | 4);
+    wait_frame(66.0);
+    SET_MOTION(13, 0.0, 2 | 4);
+    STATUS_SET_PALLET(255, 30, 30, 1, 0.12);
+    SET_SND_NOW(1627 + 1);
+    while (a0 > 0) {
+        wait;
+        a0 = a0 - 1;
+    }
+    SET_MOTION(13, 0.34, 2 | 4);
+    wait_end();
+    return 0;
+}
+
+// The lance: it draws back (the tell), lunges a long way, and the lance sticks - an opening of a0 frames
+func thrust(int a0, int a1) {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    float v8;
+    face(20);
+    SET_MOVE_CANSEL();
+    SET_MOTION(16, 0.14, 2 | 4);
+    wait_frame(100.0);
+    SET_MOTION(16, 0.0, 2 | 4);
+    STATUS_SET_PALLET(255, 30, 30, 1, 0.12);
+    SET_SND_NOW(1627 + 2);
+    while (a1 > 0) {
+        wait;
+        a1 = a1 - 1;
+    }
+    GET_POSITION(-2, &v0, &v1, &v2);
+    GET_POSITION(-1, &v3, &v4, &v5);
+    GET_VECTOR(v0, v4, v2, 0.0, &v6, &v7, &v8);
+    SET_MOTION(16, 0.4, 2 | 4);
+    SET_MOVE(v3 + v6 * 70.0, v4, v5 + v8 * 70.0, 3.2);
+    wait_frame(111.0);
+    SET_MOVE_CANSEL();
+    SET_MOTION(16, 0.0, 2 | 4);
+    SET_SND_NOW(1627 + 5);
+    hold(1, a0);
+    recover();
+    return 0;
+}
+
+// Lights out: it sinks through the floor (the lights die with it, backrooms.cpp), stalks Toan unseen (faded out, which
+// monstorunit.cpp then doesn't draw), and rises behind him - or beside him, where a wall is behind - already swinging
+func rise_spot(float a0, float a1, float a2, float *a3) {  // a spot a0 degrees round from the sink point, if clear
+    float v0;
+    float v1;
+    float v2;
+    int v3;
+    GET_VECTOR(a1, 0.0, a2, a0, &v0, &v1, &v2);
+    a3[0] = 0.0;
+    GET_POSITION(-2, &a3[1], &v1, &a3[2]);
+    a3[1] = a3[1] + v0 * 42.0;
+    a3[2] = a3[2] + v2 * 42.0;
+    CHK_MOVE_INFO(a3[1], 0.0, a3[2], &v3);
+    if (v3) {
+        a3[0] = 1.0;
+    }
+    return 0;
+}
+
+func vanish(int a0, int a1) {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6[3];
+    int v7;
+    GET_DISTANCE(&v0);
+    print("stilt: lights out, Toan ", v0);
+    print(" away\n");
+    SET_MOVE_CANSEL();
+    STATUS_SET_MUTEKI(a0 + 90);
+    STATUS_SET_COL_OFF(a0 + 90);
+    SET_LOCKON_SW(0);
+    STATUS_SET_FALL(0);
+    SET_MOTION(0, 0.0, 2);
+    SET_SND_NOW(119);
+    GET_POSITION(-1, &v3, &v4, &v5);
+    v7 = 0;
+    while (v7 < 30) {  // down through the carpet
+        v4 = v4 - 3.0;
+        SET_POSITION(v3, v4, v5);
+        wait;
+        v7 = v7 + 1;
+    }
+    STATUS_SET_ALPHA(128.0);  // gone
+    while (a0 > 0) {  // under Toan's feet, unseen and untouchable, while the lights are out
+        GET_POSITION(-2, &v0, &v1, &v2);
+        SET_POSITION(v0, 0.0, v2);
+        wait;
+        a0 = a0 - 1;
+    }
+    // behind him (away from where it went down), else to a side, else in front
+    rise_spot(180.0, v3, v5, &v6[0]);
+    if (v6[0] == 0.0) {
+        rise_spot(135.0, v3, v5, &v6[0]);
+    }
+    if (v6[0] == 0.0) {
+        rise_spot(225.0, v3, v5, &v6[0]);
+    }
+    if (v6[0] == 0.0) {
+        rise_spot(90.0, v3, v5, &v6[0]);
+    }
+    if (v6[0] == 0.0) {
+        rise_spot(270.0, v3, v5, &v6[0]);
+    }
+    if (v6[0] == 0.0) {
+        rise_spot(0.0, v3, v5, &v6[0]);
+    }
+    GET_POSITION(-2, &v0, &v1, &v2);
+    SET_POSITION(v6[1], -60.0, v6[2]);
+    SET_ROTATION(v0, 0.0, v2, 1.0);
+    STATUS_SET_ALPHA(-128.0);  // back
+    SET_SND_NOW(1627 + 11);
+    v4 = -60.0;
+    while (v4 < 0.0) {  // up out of the floor
+        v4 = v4 + 4.0;
+        if (v4 > 0.0) {
+            v4 = 0.0;
+        }
+        SET_POSITION(v6[1], v4, v6[2]);
+        GET_POSITION(-2, &v0, &v1, &v2);
+        SET_ROTATION(v0, 0.0, v2, 0.3);
+        wait;
+    }
+    STATUS_SET_FALL(1);
+    SET_LOCKON_SW(1);
+    STATUS_SET_COL_OFF(0);
+    STATUS_SET_MUTEKI(0);
+    swing(a1);
+    return 0;
+}
+
+// Between phases: it stops dead and convulses in place, glitching, while it shrieks; the lights stutter with it
+// (backrooms.cpp keys them to its life)
+func howl(int a0) {
+    int v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    print("stilt: phase ", a0);
+    print("\n");
+    SET_MOVE_CANSEL();
+    STATUS_SET_MUTEKI(140);
+    SET_MOTION(0, 0.0, 2);
+    STATUS_SET_PALLET(255, 0, 0, 4, 0.08);
+    SET_SND_NOW(1627 + 11);
+    GET_POSITION(-1, &v1, &v2, &v3);
+    v0 = 0;
+    while (v0 < 110) {
+        v4 = 1.6;
+        if ((v0 / 2) % 2) {
+            v4 = -1.6;
+        }
+        SET_POSITION(v1 + v4, v2, v3 - v4 * 0.5);
+        if (v0 == 55) {
+            SET_SND_NOW(1627 + 11);
+        }
+        wait;
+        v0 = v0 + 1;
+    }
+    SET_POSITION(v1, v2, v3);
+    SET_GLOBAL_INT(8, a0);
+    return 0;
+}
+
+// Walks Toan down, long strides, for at most a0 frames or until within a1
+func stalk(int a0, float a1, float a2) {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    float v8;
+    float v9;
+    while (a0 > 0) {
+        GET_POSITION(-2, &v0, &v1, &v2);
+        GET_POSITION(-1, &v3, &v4, &v5);
+        GET_VECTOR(v0, v1, v2, 0.0, &v6, &v7, &v8);
+        SET_MOVE(v3 + v6 * 30.0, v4 + v7 * 30.0, v5 + v8 * 30.0, a2);
+        SET_ROTATION(v0, v1, v2, 0.12);
+        SET_MOTION(1, a2 * 0.6, 0);
+        GET_DISTANCE(&v9);
+        if (v9 < a1) {
+            break;
+        }
+        wait;
+        a0 = a0 - 1;
+    }
+    SET_MOVE_CANSEL();
+    return 0;
+}
+
+func program_110() {
+    int v0;
+    int v1;
+    int v2;
+    int v3;
+    STATUS_SET_MUTEKI(6);
+    STATUS_SET_PALLET(255, 255, 255, 1, 0.3);
+    GET_GLOBAL_INT(9, &v0);
+    v0 = v0 + 1;
+    SET_GLOBAL_INT(9, v0);
+    // held (lance stuck, kneeling): it stays held, the opening goes on
+    GET_GLOBAL_INT(7, &v1);
+    if (v1 > 0) {
+        hold_rest();
+        recover();
+        return 0;
+    }
+    // in an attack: no flinch, the attack goes on at full speed
+    STATUS_GET_MOTION_ID(&v2);
+    if (v2 == 13 || v2 == 16) {
+        SET_MOTION(v2, 0.34, 2 | 4);
+        wait_end();
+        if (v2 == 16) {
+            recover();
+        }
+        return 0;
+    }
+    // enough hits: down on one knee, open to anything
+    v3 = 6 + 2 * phase();
+    if (v0 >= v3) {
+        print("stilt: down on a knee\n");
+        SET_GLOBAL_INT(9, 0);
+        SET_MOVE_CANSEL();
+        SET_MOTION(11, 0.25, 2 | 4);
+        wait_frame(186.0);
+        SET_MOTION(11, 0.0, 2 | 4);
+        SET_SND_NOW(1627 + 6);
+        hold(2, 150 - 25 * phase());
+        recover();
+        return 0;
+    }
+    face(8);
+    return 0;
+}
+
+func program_120() {
+    float v0;
+    float v1;
+    float v2;
+    int v3;
+    print("stilt: dies\n");
+    SET_MOVE_CANSEL();
+    STATUS_SET_MUTEKI(1000);
+    SET_LOCKON_SW(0);
+    STATUS_SET_PALLET(255, 0, 0, 6, 0.06);
+    SET_MOTION(11, 0.12, 4 | 2);
+    SET_SND_NOW(1627 + 11);
+    wait_end();
+    // then it noclips out: down through the floor it came for Toan through
+    STATUS_SET_FALL(0);
+    GET_POSITION(-1, &v0, &v1, &v2);
+    v3 = 0;
+    while (v3 < 150) {
+        v1 = v1 - 0.4;
+        SET_POSITION(v0, v1, v2);
+        wait;
+        v3 = v3 + 1;
+    }
+    SET_SHADOW_FLAG(0);
+    STATUS_SET_DEAD();
+    return 0;
+}
+
+func program_1() {
+    SET_BODY_COL("bcol0", 7.0);
+    SET_BODY_COL_PARA(12, 120.0);
+    SET_DMG_COL("dcol0", 10.2, 107.0, 111.4);  // the lance
+    SET_DMG_PARA(130, 0, 3, 0.0);
+    SET_DMG_COL("dcol1", 10.0, 107.0, 111.4);
+    SET_DMG_PARA(130, 0, 3, 0.0);
+    SET_DMG_COL("dcol0", 10.5, 71.6, 73.8);  // the swing
+    SET_DMG_PARA(115, 0, 3, 100.0);
+    SET_DMG_COL("dcol1", 9.0, 71.6, 73.8);
+    SET_DMG_PARA(115, 0, 3, 100.0);
+    SET_MOV_COL("mcol0", 6.0);
+    SET_MOV_COL("mcol2", 4.0);
+    SET_MOV_COL("mcol4", 5.5);
+    SET_MOV_COL("mcol5", 4.5);
+    STATUS_SET_LOCKON_TRG("lockon", 1.3, 1.8);
+    STATUS_SET_LOCKON_DIST(600.0);
+    STATUS_SET_CLIPLEVEL(1000.0);
+    SET_SND_FRM(30.0, 30.3, 1627 + 1);
+    SET_SND_FRM(40.0, 40.3, 1627 + 2);
+    SET_SND_FRM(106.8, 107.3, 1627 + 5);
+    SET_SND_FRM(69.0, 69.4, 1627 + 6);
+    SET_SND_FRM(190.0, 190.3, 1627 + 11);
+    SET_GLOBAL_INT(5, 0);
+    SET_GLOBAL_INT(6, 0);
+    SET_GLOBAL_INT(7, 0);
+    SET_GLOBAL_INT(8, 1);
+    SET_GLOBAL_INT(9, 0);
+    return 0;
+}
+
+func program_100() {
+    int v0;
+    int v1;
+    int v2;
+    float v3;
+    float v4;
+    int v5;
+    int v6;
+    int v7;
+    while (1) {
+        v0 = phase();
+        GET_GLOBAL_INT(8, &v1);
+        if (v0 > v1) {
+            howl(v0);
+            vanish(70, 18);
+            idle(20);
+        }
+        v4 = 0.5 + 0.12 * (float)v0;  // its stride
+        v5 = 30 - 8 * v0;            // how long a tell lasts
+        GET_DISTANCE(&v3);
+        GET_RAND(100, &v2);
+        GET_GLOBAL_INT(5, &v7);  // attacks to go before it may vanish again
+        if (v3 > 110.0 && v0 >= 2 && v2 < 12 * v0 && v7 <= 0) {
+            vanish(110 - 20 * v0, v5);
+            SET_GLOBAL_INT(5, 3);
+            idle(40 - 10 * v0);
+        } else {
+            if (v3 > 48.0 && v3 < 95.0 && v2 < 30) {
+                thrust(80 - 15 * v0, v5);
+            } else {
+                if (v3 > 40.0) {
+                    stalk(70, 40.0, v4);
+                } else {
+                    GET_RAND(100, &v6);
+                    if (v0 == 3 && v6 < 45) {  // the chain
+                        swing(v5);
+                        thrust(45, 4);
+                        swing(4);
+                    } else {
+                        if (v0 >= 2 && v6 < 22 && v7 <= 0) {
+                            vanish(90 - 20 * v0, v5);
+                            v7 = 4;
+                        } else {
+                            if (v6 < 60) {
+                                swing(v5);
+                            } else {
+                                thrust(80 - 15 * v0, v5);
+                            }
+                        }
+                    }
+                    SET_GLOBAL_INT(5, v7 - 1);
+                    idle(36 - 10 * v0);
+                }
+            }
+        }
+        wait;
+    }
+    return 0;
+}

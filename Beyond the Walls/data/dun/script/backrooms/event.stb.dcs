@@ -28,6 +28,7 @@ program 401 = program_401;
 program 402 = program_402;
 program 403 = program_403;
 program 510 = program_510;
+program 520 = btw_prize;
 program 200 = program_200;
 program 201 = program_201;
 
@@ -2341,6 +2342,11 @@ func program_100() {
     } else {
         FADE_IN(60);
     }
+    // the Liminal Edge, the first time the Stilt falls (the floor's last monster): btw_prize
+    SGET_GAME_FLAG(8152, &v14);
+    if (v0 == 18 - 1 && !v14) {
+        CLEAN_MONSTOR_SCRIPT_NO(520, 1);
+    }
     GO_DUNGEON();
     return 0;
 }
@@ -2892,33 +2898,35 @@ func btw_stilt() {
     sub_1();
     ACTIVE_FILE_BUFFER(0, 0);
     LOAD_CHARA(0, "info.cfg");
-    SET_NPC_POS(0, 0.0, 0.0, 190.0);
+    SET_NPC_POS(0, 0.0, 0.0, 960.0);
     SET_NPC_ROT(0, 0.0, 3.14, 0.0);
     SET_NPC_SCALE(0, 1.7);
     NPC_DRAW(0, 0);
     NPC_DRAW_SHADOW(0, 0);
     SET_CAMERA_SPEED(0.0);
+    SET_NPC_POS(-1, 0.0, 0.0, 870.0); // in the hall, cut from the walk in
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
     SET_NPC_MOTION(-1, 0);
     // 1. Behind him, the far end of the room: nothing there
-    btw_cam(14.0, 9.0, 156.0, 0.0, 6.0, 100.0);
-    btw_glide(14.0, 9.0, 156.0, 9.0, 10.0, 142.0, 150, 0.0, 6.0, 100.0, 0.0, 5.0, 100.0);
+    btw_cam(14.0, 9.0, 926.0, 0.0, 6.0, 870.0);
+    btw_glide(14.0, 9.0, 926.0, 9.0, 10.0, 912.0, 150, 0.0, 6.0, 870.0, 0.0, 5.0, 870.0);
     btw_say(9110);
     // 2. Something gets up off the carpet, the camera low, climbing it to its mask
     SET_NPC_MOTION(0, 10);
     NPC_DRAW(1, 0);
     NPC_DRAW_SHADOW(1, 0);
-    btw_cam(8.0, 4.0, 118.0, 0.0, 6.0, 190.0);
+    btw_cam(8.0, 4.0, 888.0, 0.0, 6.0, 960.0);
     sub_5(40);
-    btw_glide(8.0, 4.0, 118.0, 6.0, 5.0, 126.0, 240, 0.0, 6.0, 190.0, 0.0, 32.0, 190.0);
+    btw_glide(8.0, 4.0, 888.0, 6.0, 5.0, 896.0, 240, 0.0, 6.0, 960.0, 0.0, 32.0, 960.0);
     SET_NPC_MOTION(0, 0);
     btw_say(9111);
     // 3. Over its shoulder, down at him: he looks so small
-    btw_cam(16.0, 58.0, 222.0, 0.0, 6.0, 100.0);
+    btw_cam(16.0, 58.0, 992.0, 0.0, 6.0, 870.0);
     sub_5(60);
     btw_say(9112);
     // 4. It raises its arms; close on its mask, its name
     SET_NPC_MOTION(0, 14);
-    btw_glide(0.0, 22.0, 140.0, 0.0, 28.0, 162.0, 120, 0.0, 24.0, 190.0, 0.0, 29.0, 190.0);
+    btw_glide(0.0, 22.0, 910.0, 0.0, 28.0, 932.0, 120, 0.0, 24.0, 960.0, 0.0, 29.0, 960.0);
     btw_say(9113);
     FADE_OUT(40);
     sub_4();
@@ -2926,8 +2934,134 @@ func btw_stilt() {
     NPC_DRAW_SHADOW(0, 0);
     NPC_STOP(1, 0);
     FINISH();
+    SET_NPC_POS(-1, 0.0, 0.0, 640.0); // back by the hall's door, out of its reach
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
     RESET_CAMERA_ANGLE(3.14);
     SSET_GAME_FLAG(8151, 1);
     FADE_IN(60);
+    return 0;
+}
+
+// The Stilt dead, the first time (CLEAN_MONSTOR_SCRIPT_NO, program 520): the Demon Shaft's prize after the
+// Pendragon (dun/script/d07 sub_28) played over: a white flash, Toan in the hall's middle, the blade come down out of
+// the dark and into his hand, the fanfare. Item 277, the Liminal Edge.
+func btw_prize() {
+    int v0;
+    int v5;
+    INITIALIZE();
+    wait;
+    FADE_IN(-1);
+    sub_5(2);
+    ALL_DRAW_FLAG(0); // Toan takes it, whoever was leading
+    sub_5(3);
+    SET_MAIN_CHR2(0);
+    sub_5(3);
+    ALL_DRAW_FLAG(1);
+    wait;
+    wait;
+    CLEAR_EVENT_BUFF();
+    GET_OBJHDL(0, -1, "in_2");
+    sub_24(0);
+    SET_CURRENT_DIR("gedit/s78/chara/");
+    LOAD_CHR_FILE("e508c01d.chr"); // the Demon Shaft's Toan, with its prize motions (201-205)
+    wait;
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(-1, "e508c01d.cfg");
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_SET_POS(0, 0.0, 0.0, 860.0);
+    ASQ_SET_ROT(0, 0.0, 0.0, 0.0);
+    SET_CURRENT_DIR("commenu/weapon/");
+    LOAD_CHR_FILE("c01w20.chr");
+    wait;
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(2, "c01w20.cfg");
+    SET_NPC_POS(2, 0.0, 16.51, 960.0);
+    SET_NPC_ROT(2, 1.57, 0.0, 0.0);
+    NPC_DRAW(0, 2);
+    LOAD_SPECIAL_SE(47);
+    sub_2();
+    SET_CAMERA_SPEED(0);
+    BGM_FADE_OUT(60);
+    USER_WEAPON_DRAW(0);
+    // 1. Out of the white, Toan alone where the thing fell
+    FADE_OUT(1, 255, 255, 255);
+    sub_4();
+    NPC_DRAW(1, -1);
+    NPC_DRAW_SHADOW(1, -1);
+    SET_CAMERA_POS(-0.06, 13.16, 877.05);
+    SET_CAMERA_REF(0.63, 10.11, 829.89);
+    FADE_IN(120, 255, 255, 255);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_ANIME(0, 9, 1, 135);
+    ASQ_ANIME(0, 9, 0);
+    ASQ_ANIME(0, 11, 1, 60);
+    ASQ_ANIME(0, 11, 0);
+    ASQ_ANIME(0, 12, 1);
+    ASQ_ANIME_TRG(0);
+    ASQ_MOTION_NEXT(0, 201, -1.0, 4);
+    ASQ_MOTION_NEXT(0, 202);
+    ASQ_MOTION_NEXT(0, 203);
+    ASQ_MOTION_PLAY(0, 204, -1.0, 4);
+    ASQ_MOTION_TRG(0);
+    sub_5(240);
+    // 2. The blade hangs in the air ahead of him, turning, the camera sinking down it
+    NPC_DRAW(1, 2);
+    v0 = 0;
+    while (v0 <= 180) {
+        btw_cam(-2.58, 16.45 - 7.69 * btw_ease((float)v0 / 180.0), 939.48, 3.83, 19.79 - 7.69 * btw_ease((float)v0 / 180.0), 988.18);
+        SET_NPC_ROT(2, 1.57, (float)v0 * 0.02, 0.0);
+        v0 = v0 + 1;
+        wait;
+    }
+    sub_5(30);
+    // 3. In his hand, held up (the blade placed in the hand's own frame, so the entrance's world frame is off for it)
+    SET_WORLD_COORD(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    SET_NPC_POS(2, 0.0, 1.6, 1.9); // the grip through his curled fingers, the guard on his fist (offsets found by eye in the bone frame)
+    SET_NPC_ROT(2, 0.0, 0.0, 1.57);
+    SYNC_CHARA_CHARA(-1, "weapon", 2);
+    sub_24(0);
+    SET_CAMERA_POS(11.61, 10.31, 873.21);
+    SET_CAMERA_REF(-14.22, 15.7, 845.98);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_ANIME(0, 12, 0);
+    ASQ_ANIME(0, 0, 1);
+    ASQ_ANIME_TRG(0);
+    ASQ_MOTION_PLAY(0, 205, -1.0, 4);
+    ASQ_MOTION_TRG(0);
+    sub_5(30);
+    SET_CAMERA_SPEED(15);
+    SET_CAMERA_POS(25.42, 3.0, 887.78);
+    SET_CAMERA_REF(-0.4, 14.01, 860.55);
+    sub_5(60);
+    PLAY_SPECIAL_SE(47);
+    INIT_SYS_MES();
+    ITEM_GET_MES(277);
+    sub_5(300);
+    while (1) {
+        GET_PADON(&v5);
+        if (v5 & 32) {
+            break;
+        }
+        wait;
+    }
+    MES_CLOSE(4);
+    SITEM_GET(277);
+    SSET_GAME_FLAG(8152, 1);
+    FADE_OUT(60);
+    sub_4();
+    RELEASE_CHARA_CHARA(2);
+    wait;
+    RESET_CAMERA(1);
+    BGM_FADE_IN(60, -1, -1);
+    FINISH();
+    wait;
+    FADE_IN(60);
+    SET_RETURN_CODE(1);
+    wait;
     return 0;
 }

@@ -302,7 +302,7 @@
  
  // What a reading left with its camera: the AddAngle delta it makes, the stick's share of that
  // delta, and the pad read it belongs to.
-@@ -270,10 +270,157 @@
+@@ -270,10 +270,161 @@
      int     mask = request.fishing ? 1 : 0xFFFF;
      CBoxVu0 box = CameraBox(*camera);
      int     count = MouseCameraPolys(*ground, box, mask, g_town_polys);
@@ -364,6 +364,7 @@
 +    float chest = camera->ref[1];
 +    auto  indoors = [&](const float *eye) {
 +        constexpr int kWays = 8;
++        constexpr float kClear = 15.0f;
 +        int           inside = 0;
 +        for (int way = 0; way < kWays; ++way) {
 +            float angle = 2.0f * std::numbers::pi_v<float> * way / kWays;
@@ -372,6 +373,9 @@
 +            float to[4] = {eye[0] + dir[0] * 2000.0f, chest, eye[2] + dir[2] * 2000.0f, 1.0f};
 +            float hit[4] = {};
 +            int   i = CheckHit(sides.data(), static_cast<int>(sides.size()), from, to, hit, 1, 0);
++            if (i >= 0 && std::hypot(hit[0] - from[0], hit[2] - from[2]) < kClear) {
++                return false; // hard up against a wall or a door: the drawn one is often nearer
++            }
 +            if (i >= 0 && sides[i].normal[0] * dir[0] + sides[i].normal[2] * dir[2] < 0.0f) {
 +                ++inside;
 +            }

@@ -183,6 +183,38 @@ void BuzzOff() {
     }
 }
 
+// The Stilt's fight drives its hall's lights: how much life it has left (1 while it isn't fighting, or is dead) and
+// whether it is gone (its "lights out", btw_e55a.stb: it sinks into the floor, then follows Toan faded out).
+struct StiltState {
+    float life = 1.0f;
+    bool  under = false;
+};
+
+StiltState Stilt() {
+    StiltState stilt;
+    if (!BackroomsBossLevel() || NowMonstorUnit == nullptr) {
+        return stilt;
+    }
+    for (int i = 0; i < 16; i++) {
+        const MONSTOR &monster = NowMonstorUnit->monster[i];
+        if (monster.state == -1 || monster.hp <= 0 || monster.max_hp <= 0) {
+            continue;
+        }
+        sceVu0FVECTOR at;
+        NowMonstorUnit->chara[i][0].GetPosition(at);
+        stilt.life = std::clamp(static_cast<float>(monster.hp) / static_cast<float>(monster.max_hp), 0.0f, 1.0f);
+        stilt.under = at[1] < -30.0f || monster.palette_alpha <= 0.0f; // sinking, or faded out stalking Toan
+        static const bool log = std::getenv("BTW_LOG") != nullptr; // BTW_LOG=1: each change of its life
+        static int        last_hp = -1;
+        if (log && monster.hp != last_hp) {
+            last_hp = monster.hp;
+            std::println("beyond the walls: the Stilt has {}/{} life", monster.hp, monster.max_hp);
+        }
+        break;
+    }
+    return stilt;
+}
+
 // How lit the tubes are this frame: 1, or during a sputter (every 7-25 s, BTW_FLICKER=N frames apart to test)
 // a stutter of dips to 30-65 % lasting a third of a second to a second.
 float FlickerLevel() {
@@ -193,6 +225,7 @@ float FlickerLevel() {
     }();
     auto        roll = [](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
     static int  wait = every > 0 ? every : roll(420, 1500);
+    const bool  hall = BackroomsBossLevel(); // the Stilt's hall: every 2-7 s, down to every 0.5-2 s as it weakens
     static int  left = 0;
     static int  hold = 0;
     static float level = 1.0f;
@@ -200,7 +233,10 @@ float FlickerLevel() {
         if (--wait > 0) {
             return 1.0f;
         }
-        wait = every > 0 ? every : roll(420, 1500);
+        const float life = Stilt().life;
+        wait = every > 0 ? every
+               : hall    ? roll(30 + static_cast<int>(90.0f * life), 120 + static_cast<int>(300.0f * life))
+                         : roll(420, 1500);
         left = roll(20, 60);
         hold = 0;
     }
@@ -219,7 +255,9 @@ void Flicker() {
     if (!g_lights.saved) {
         return;
     }
-    const float level = FlickerLevel();
+    static float dark = 1.0f; // the tubes die while the Stilt is gone, and come back as it rises
+    dark += ((Stilt().under ? 0.15f : 1.0f) - dark) * 0.06f;
+    const float level = FlickerLevel() * dark;
     sceVu0FMATRIX *colors[2] = {&main_lightcolor, &sub_lightcolor};
     sceVu0FVECTOR *ambients[2] = {&main_ambientlight, &sub_ambientlight};
     u8            *fogs[2] = {main_fogColor, sub_fogColor};
@@ -405,7 +443,7 @@ void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed) {
     h ^= h >> 15;
     h *= 2246822519u;
     h ^= h >> 13;
-    const int shown = h % 100 < kChance ? static_cast<int>(h / 100 % static_cast<std::uint32_t>(n)) : -1;
+    const int shown = h % 100 < kChance && !BackroomsBossLevel() ? static_cast<int>(h / 100 % static_cast<std::uint32_t>(n)) : -1;
     for (int k = 0; k < n; k++) {
         props[k]->attr.draw_on = k == shown ? 1 : 2; // 2: not drawn (nor anything under it)
     }
@@ -475,13 +513,67 @@ int BackroomsMonsterCount(int count) {
     return level >= kLastLevel ? 1 : std::min(count, 5 + level / 3);
 }
 
-void BackroomsMonsterDied(const float *pos) {
-    if (!InBackrooms() || EntityLevel() < kLastLevel || PlayerAllItemCheck(ITEM_WEAPON_WEAPON_NO_277) != 0) {
+bool BackroomsBossLevel() {
+    return InBackrooms() && EntityLevel() >= kLastLevel;
+}
+
+std::string BackroomsMusic(std::string_view sequence) {
+    if (!InBackrooms()) {
+        return std::string(sequence);
+    }
+    return BackroomsBossLevel() ? "btw_boss.sq" : "btw_backrooms.sq";
+}
+
+void BackroomsPlaceBoss() {
+    if (!BackroomsBossLevel() || NowMonstorUnit == nullptr || NowDngMap == nullptr || NowDngMap->room_num < 1) {
         return;
     }
-    float at[4] = {pos[0], BackroomsFloorHeight(pos[1]), pos[2], 1.0f};
-    const int event = NowDngMap->SetTreasureBox(at, ITEM_WEAPON_WEAPON_NO_277, TREASURE_BOX_LARGE, 0);
-    std::println("beyond the walls: the Noclipper's chest at {:.0f} {:.0f} {:.0f} (event {})", at[0], at[1], at[2], event);
+    // the hall is room 0 (dungeonmap.cpp's buildBossHall): the Stilt stands in its middle, facing the way in (north)
+    constexpr float  kCellSize = 160.0f;
+    const ROOM_INFO &hall = NowDngMap->rooms[0];
+    for (int i = 0; i < 16; i++) {
+        if (NowMonstorUnit->monster[i].state == -1) {
+            continue;
+        }
+        sceVu0FVECTOR at;
+        NowMonstorUnit->chara[i][0].GetPosition(at);
+        at[0] = kCellSize * static_cast<float>(hall.x + hall.width / 2);
+        at[2] = kCellSize * static_cast<float>(hall.y + hall.height / 2);
+        NowMonstorUnit->chara[i][0].SetPosition(at);
+        NowMonstorUnit->chara[i][0].SetRotation(0.0f, std::numbers::pi_v<float>, 0.0f);
+        std::println("beyond the walls: the Stilt waits at {:.0f} {:.0f} {:.0f}", at[0], at[1], at[2]);
+        return;
+    }
+}
+
+namespace {
+
+bool g_fell_out = false; // left the Backrooms: Toan falls out of the sky into Norune
+
+} // namespace
+
+void BackroomsLeave() {
+    g_fell_out = InBackrooms();
+}
+
+char *BackroomsTownScene() {
+    static bool test = std::getenv("BTW_FALL") != nullptr; // test: the fall plays in the first town reached
+    if (test) {
+        test = false;
+        g_fell_out = true;
+    }
+    if (!g_fell_out) {
+        return nullptr;
+    }
+    g_fell_out = false;
+    static std::vector<std::uint8_t> script;
+    if (script.empty() && !dc::data::DataReadReadFile("gedit/btw/fall.stb", script)) {
+        std::println("beyond the walls: no gedit/btw/fall.stb, so no fall into town");
+        return nullptr;
+    }
+    SndVoiceLoad(0); // Toan's voice for his yell (towns don't load it)
+    std::println("beyond the walls: falling out of the sky into town");
+    return reinterpret_cast<char *>(script.data());
 }
 
 std::string BackroomsMonsterFile(std::string path) {
@@ -489,6 +581,10 @@ std::string BackroomsMonsterFile(std::string path) {
         for (const Entity &entity : kEntities) {
             if (path == std::format("dun/monstor/{}.chr", entity.file)) {
                 return std::format("dun/monstor/btw_{}.chr", entity.file);
+            }
+            if (entity.last == 1000 && path == std::format("dun/monstor/{}.stb", entity.file)) {
+                std::println("beyond the walls: the Stilt fights as a boss (btw_{}.stb)", entity.file);
+                return std::format("dun/monstor/btw_{}.stb", entity.file); // the Stilt (the one boss) fights as a boss
             }
         }
     }
@@ -505,6 +601,11 @@ void BackroomsMonsterLoaded(MONSTOR_MODEL &model, CCharacter &body) {
         }
         model.name_no = entity.name_no;
         model.max_hp *= entity.life_times;
+        static const char *test_life = std::getenv("BTW_STILT_LIFE"); // test: a short boss fight, N life, no defense
+        if (entity.last == 1000 && test_life != nullptr) {
+            model.max_hp = std::max(1, std::atoi(test_life));
+            model.defense = 0;
+        }
         model.collision_radius *= entity.size;
         if (entity.size != 1.0f) {
             body.SetScale(entity.size, entity.size, entity.size);
@@ -518,21 +619,24 @@ void BackroomsLighting() {
     }
     // Fluorescent panels everywhere: bright, even, slightly warm white light, barely any direction to it, and a
     // faint yellow haze far off.
-    const auto light = [](sceVu0FMATRIX &color, sceVu0FVECTOR &ambient, float (&fog)[4], u8 *fog_color, u8 *bg) {
-        ambient[0] = 112.0f;
-        ambient[1] = 108.0f;
-        ambient[2] = 92.0f;
-        color[0][0] = 56.0f;
-        color[0][1] = 55.0f;
-        color[0][2] = 48.0f;
-        color[1][0] = 24.0f;
-        color[1][1] = 24.0f;
-        color[1][2] = 20.0f;
-        fog[0] = 260.0f; // thick by 470: the dungeon fades pieces out past 480, which the haze hides
+    // The Stilt's hall: dimmer, a dirtier haze, closer in.
+    const float dim = BackroomsBossLevel() ? 0.62f : 1.0f;
+    const auto  light = [dim](sceVu0FMATRIX &color, sceVu0FVECTOR &ambient, float (&fog)[4], u8 *fog_color, u8 *bg) {
+        ambient[0] = 112.0f * dim;
+        ambient[1] = 108.0f * dim;
+        ambient[2] = 92.0f * dim;
+        color[0][0] = 56.0f * dim;
+        color[0][1] = 55.0f * dim;
+        color[0][2] = 48.0f * dim;
+        color[1][0] = 24.0f * dim;
+        color[1][1] = 24.0f * dim;
+        color[1][2] = 20.0f * dim;
+        fog[0] = dim < 1.0f ? 200.0f : 260.0f; // thick by 470: the dungeon fades pieces out past 480, which the haze hides
         fog[1] = 470.0f;
         fog[2] = 0.0f;
         fog[3] = 255.0f;
-        const u8 haze[3] = {196, 186, 132};
+        const u8 haze[3] = {static_cast<u8>(196 * dim * 1.15f), static_cast<u8>(186 * dim * 1.15f),
+                            static_cast<u8>(132 * dim * 1.15f)};
         std::copy(haze, haze + 3, fog_color);
         std::copy(haze, haze + 3, bg);
     };

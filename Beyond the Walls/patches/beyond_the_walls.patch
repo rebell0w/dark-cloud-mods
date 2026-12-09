@@ -78,10 +78,11 @@
 @@ -2578,1 +2578,1 @@
 -        if (infoMap != 0 && NowDngMap->map_type == 1) {
 +        if (infoMap != 0 && NowDngMap->map_type == 1 && !BackroomsBigFixedMap()) { // Beyond the Walls: no mini-map
-@@ -3265,1 +3268,1 @@
+@@ -3265,1 +3268,2 @@
 -    NowMonstorUnit->ArrangementPos(&MainDungeonMap, 15, -1, 0);
 +    NowMonstorUnit->ArrangementPos(&MainDungeonMap, BackroomsMonsterCount(15), -1, 0); // Beyond the Walls: fewer
-@@ -3304,1 +3307,3 @@
++    BackroomsPlaceBoss(); // Beyond the Walls: the Stilt waits in its hall
+@@ -3304,1 +3308,3 @@
 -    const BT_ENEMY_FLOOR &layout = floors[UserStatus->cur_floor];
 +    // Beyond the Walls: a Backrooms level holds its entities, not the temple's monsters
 +    const BT_ENEMY_FLOOR *backrooms = BackroomsEnemyFloor();
@@ -108,12 +109,40 @@
 @@ -477,1 +479,2 @@
 +            BackroomsCellProps(part.frame, 6, col + row * kMapWidth, this->map_seed); // Beyond the Walls: odd objects
              part.Draw();
-@@ -3239,1 +3242,4 @@
+@@ -3239,1 +3242,32 @@
 +bool BackroomsBigFixedMap(); // Beyond the Walls (backrooms.cpp)
 +int  BackroomsLevelSeed();
++bool BackroomsBossLevel();
++
++// Beyond the Walls: the last level is one 7x7 hall with a corridor in from the north (the arrival)
++// and one out to the south (the exit); the Stilt stands in the middle of it.
++static void buildBossHall(int first_build) {
++    buildRoom(5, 4, 7, 7, 0);
++    roomStack[0].x = 5;
++    roomStack[0].y = 4;
++    roomStack[0].width = 7;
++    roomStack[0].height = 7;
++    roomStackCnt = 1;
++    for (const int row : {2, 3, 11, 12}) {
++        buildMapDat[8 + row * 20].kind = 0;
++        buildMapDat[8 + row * 20].link[0] = 1;
++        buildMapDat[8 + row * 20].content |= BUILD_CELL_CORRIDOR;
++    }
++    for (const int row : {4, 10}) {
++        buildMapDat[8 + row * 20].content |= BUILD_CELL_DOOR;
++    }
++    if (first_build != 0) {
++        for (const int row : {1, 13}) { // the arrival above, the exit below
++            buildMapDat[8 + row * 20].content = row == 1 ? BUILD_CELL_STAIR_DOWN : BUILD_CELL_STAIR_UP;
++            buildMapDat[8 + row * 20].kind = 0;
++            buildMapDat[8 + row * 20].link[0] = 1;
++            buildMapDat[8 + row * 20].direction = row == 1 ? 0 : 2;
++        }
++    }
++}
 +
  void CDungeonMap::buildRandomMap(int room_max, int first_build) {
-@@ -3244,7 +3250,14 @@
+@@ -3244,7 +3278,14 @@
      int near_dist;
  
 +    // Beyond the Walls: a Backrooms level is laid out the same on every visit, and as big as the grid takes.
@@ -129,34 +158,69 @@
 +        this->map_seed = backrooms ? BackroomsLevelSeed() : static_cast<int>(static_cast<float>(rand()) / 100000.0f);
          srand(this->map_seed);
      }
-@@ -3297,4 +3297,4 @@
+@@ -3290,1 +3324,5 @@
+     roomStackCnt = 0;
++    const bool boss = BackroomsBossLevel();
++    if (boss) {
++        buildBossHall(first_build); // retry below then skips both random-room loops
++    }
+@@ -3291,1 +3329,1 @@
+-    retry = 0;
++    retry = boss ? 0x200 : 0;
+@@ -3297,4 +3335,4 @@
          while (done == 0) {
 -            w = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
 -            h = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
 +            w = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
 +            h = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
              x = static_cast<int>((static_cast<float>(16 - w) * static_cast<float>(rand())) / 2147483648.0f);
-@@ -3327,4 +3327,4 @@
+@@ -3320,1 +3358,1 @@
+-    joinRoom(0, 1);
++    if (!boss) joinRoom(0, 1);
+@@ -3327,4 +3365,4 @@
          while (done == 0) {
 -            w = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
 -            h = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
 +            w = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
 +            h = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
              x = static_cast<int>((static_cast<float>(16 - w) * static_cast<float>(rand())) / 2147483648.0f);
+@@ -3366,1 +3404,3 @@
+-    setRoomObject();
++    if (!boss) {
++        setRoomObject();
++    }
+@@ -3368,1 +3408,1 @@
+-    if (first_build != 0) {
++    if (first_build != 0 && !boss) {
+@@ -3374,1 +3414,1 @@
+-    if (first_build != 0) {
++    if (first_build != 0 && !boss) {
+@@ -3394,1 +3434,1 @@
+-    if (static_cast<int>((100.0f * static_cast<float>(rand())) / 2147483648.0f) < 0x33 && first_build != 0) {
++    if (static_cast<int>((100.0f * static_cast<float>(rand())) / 2147483648.0f) < 0x33 && first_build != 0 && !BackroomsBossLevel()) { // no locked doors in the hall (not `boss`: Dungeon Floors scopes it)
 --- a/port/src/game/monstorunit.cpp
 +++ b/port/src/game/monstorunit.cpp
 @@ -13,2 +13,3 @@
  #include "btactstatus.hpp"
 +#include "backrooms.hpp"
  #include "character.hpp"
-@@ -2389,1 +2390,2 @@
+@@ -791,1 +792,3 @@
+-            character->Draw();
++            if (monster[i].palette_alpha > 0.0f) { // Beyond the Walls: entities draw unblended, so one faded all the way out is not drawn
++                character->Draw();
++            }
+@@ -2389,1 +2392,2 @@
 -    std::string filename = MonstorFilePath(description->model_name[0], "chr");
 +    // Beyond the Walls: in the Backrooms an entity's copy (dun/monstor/btw_<name>.chr) where there is one
 +    std::string filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[0], "chr"));
-@@ -2400,1 +2402,1 @@
+@@ -2400,1 +2404,1 @@
 -            filename = MonstorFilePath(description->model_name[j + 1], "chr");
 +            filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[j + 1], "chr"));
-@@ -2441,2 +2443,3 @@
+@@ -2409,1 +2413,2 @@
+-    filename = MonstorFilePath(description->script_name, "stb");
++    // Beyond the Walls: the Stilt's own boss fight (dun/monstor/btw_e55a.stb) in place of the Living Armor's
++    filename = BackroomsMonsterFile(MonstorFilePath(description->script_name, "stb"));
+@@ -2441,2 +2446,3 @@
  
 +    BackroomsMonsterLoaded(model[slot], base_chara[slot][0]); // Beyond the Walls: an entity's name, life and size
      model_count++;
@@ -233,3 +297,41 @@
 +        FindEdgeNeighbours(visual.vertices, visual.shadow_neighbours);
 +        return vu_size;
 +    }
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -27,1 +27,2 @@
++#include "backrooms.hpp" // Beyond the Walls
+ #include "battlemenu.hpp"
+@@ -2132,1 +2133,21 @@
++    // Beyond the Walls: back from the Backrooms, Toan falls out of the sky into Norune (the mod's own scene script)
++    if (GameMode == ED_MODE_WALK && start_event_no <= 0 && start_system_event <= 0) {
++        if (char *scene = BackroomsTownScene(); scene != nullptr) {
++            sceVu0FVECTOR camera_pos;
++            sceVu0FVECTOR camera_ref;
++            NowCamera->GetPos(camera_pos);
++            NowCamera->GetRef(camera_ref);
++            EventCamera.FollowOff();
++            EventCamera.SetPos(camera_pos);
++            EventCamera.SetRef(camera_ref);
++            EventCamera.Step(-1);
++
++            if (EdEventInit(1, &EdWorkBuffer, scene) != 0) {
++                EdInitMesParam();
++                EdInitDrawDay();
++                GameMode = ED_MODE_EVENT;
++            }
++        }
++    }
++
+     if (EdDebugEventEnable != 0 && (start_event_no > 0 || start_system_event > 0)) {
+--- a/port/src/game/sound.cpp
++++ b/port/src/game/sound.cpp
+@@ -21,2 +21,3 @@
+ #include "data/data_read.hpp"
+ #include "dataread.hpp"
++#include "backrooms.hpp"
+@@ -406,1 +407,3 @@
+-    const auto recording = audio::SoundtrackRequestFor(SequenceName(*state.sequence[seq_no]));
++    // Beyond the Walls: the Backrooms' own music (data/soundtrack/btw_backrooms, btw_boss) where a mod gives it
++    const std::string name = port == MIDI_PORT_BGM ? BackroomsMusic(SequenceName(*state.sequence[seq_no])) : std::string(SequenceName(*state.sequence[seq_no]));
++    const auto recording = audio::SoundtrackRequestFor(name);

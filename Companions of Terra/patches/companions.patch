@@ -829,7 +829,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                                  fishing_mes++;
 diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
 --- a/port/src/game/editloop.cpp	2026-12-07 14:17:26.290824500 -0600
-+++ b/port/src/game/editloop.cpp	2026-12-07 16:50:55.113196700 -0600
++++ b/port/src/game/editloop.cpp	2026-12-08 14:47:22.352860700 -0600
 @@ -83,6 +83,7 @@
  #include "runeffect.hpp"
  #include "savedata.hpp"
@@ -855,19 +855,24 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
      sceVu0FVECTOR start_position = {0.0f, 0.0f, 0.0f, 1.0f};
      sceVu0FVECTOR start_rotation = {0.0f, 0.0f, 0.0f, 0.0f};
      sceVu0FVECTOR fade;
-@@ -1316,6 +1318,11 @@
+@@ -1316,6 +1318,16 @@
      EdExchangeInfo.camera = static_cast<CCameraFollow *>(NowCamera);
      EdExchangeInfo.event_marker = TreasureCursor;
      EdExchangeInfo.system_effect = SystemEffect;
 +    const bool companion_can_act = EdInteriorFlag == 0 && GameMode == ED_MODE_WALK && loop_counter > 90 &&
 +                                   goto_cmp_event == 0 && start_event_no <= 0 && start_system_event <= 0;
 +    companions::ReunionStep(companion_can_act);
++    // An arrival scene's cutscene is a program of the town's own event script, started as its story events are.
++    if (const int program = companions::TakeSceneEvent(); program > 0) {
++        RunEvent(program, NowCamera);
++    }
++    companions::SceneEventState(GameMode == ED_MODE_EVENT);
 +    companions::TownInput(companion_can_act);
 +    companions::TownStep();
      EdSetFlag();
      EdEventInfo.current_time = NowTime;
      CEditGround *ground = pEditGround;
-@@ -2595,6 +2602,7 @@
+@@ -2595,6 +2607,7 @@
                  draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
                  const auto draw_start = draw_trace.Start();
                  EdDrawCharacter(Chara, detail, 0xA, EdVillager, marks, shadow_on, event);
@@ -875,7 +880,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                  draw_trace.Finish(GameDrawPhase::CharacterDraw, draw_start);
                  break;
              }
-@@ -2756,6 +2764,7 @@
+@@ -2756,6 +2769,7 @@
  
          EdSystemMesStep();
          EdSystemMesDraw();
@@ -883,7 +888,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
  
          if (GameMode == ED_MODE_GEORAMA && (EditMenuStatus.mode == EDIT_MENU_MODE_PLACE || EditMenuStatus.mode == EDIT_MENU_MODE_REPLACE)) {
              EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(NowSelectParts);
-@@ -3966,7 +3975,7 @@
+@@ -3966,7 +3980,7 @@
              }
          }
  

@@ -9,6 +9,7 @@
 #include <string>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "clsmes.hpp"
@@ -250,6 +251,35 @@ int s_frames = 0;    // frames on the current page
 int s_release = 0;   // frames the town stays locked after the scene, so its last press is not reused
 int s_name = 0;
 
+// While an arrival's cutscene plays (the town's event.stb program 900 + scene, written by tools/make_scenes.py),
+// the scene sits on this page; the closing pages (naming, "has joined") show once the event is over.
+constexpr int kEventPage = 90;
+int  s_event_program = 0;  // the program to start, handed to the town loop once by TakeSceneEvent
+int  s_event_frames = 0;   // frames on kEventPage
+bool s_event_seen = false; // the event has been seen running
+
+// The first page to show once the cutscene is over.
+int AfterEvent(int scene) {
+    switch (scene) {
+        case kOwlScene:
+            return kJoined;
+        case kHareAskScene:
+            return kErrand;
+        case kHareJoinScene:
+            return kHareJoined;
+        case kCatScene:
+            return kCatJoined;
+        case kFoxScene:
+            return kFoxJoined;
+        case kBotScene:
+            return kBotJoined;
+        case kFamiliarScene:
+            return kFamiliarJoined;
+        default:
+            return kName;
+    }
+}
+
 void FinishReunion() {
     Record *record = GetRecord(true);
     if (record != nullptr) {
@@ -486,6 +516,17 @@ void ReunionStep(bool can_start) {
             s_frames = 0;
             std::println("companions: the familiar's arrival begins");
         }
+        // Every arrival but the keeper's errand (a request, not an arrival) plays as a cutscene first.
+        if (s_page == 0 && s_scene != kHareAskScene) {
+            s_page = kEventPage;
+            s_event_program = 900 + s_scene;
+            s_event_frames = 0;
+            s_event_seen = false;
+        }
+        return;
+    }
+
+    if (s_page == kEventPage) {
         return;
     }
 
@@ -545,12 +586,34 @@ void ReunionStep(bool can_start) {
     }
 }
 
+int TakeSceneEvent() {
+    return std::exchange(s_event_program, 0);
+}
+
+void SceneEventState(bool event_running) {
+    if (s_page != kEventPage) {
+        return;
+    }
+    s_event_seen = s_event_seen || event_running;
+    ++s_event_frames;
+    if (s_event_seen && !event_running) {
+        s_page = AfterEvent(s_scene);
+        s_frames = 0;
+        std::println("companions: the cutscene is over");
+    } else if (!s_event_seen && s_event_frames > 45) {
+        // No cutscene in this town's script (or it did not start): the scene's own pages tell it instead.
+        s_page = 0;
+        s_frames = 0;
+        std::println("companions: no cutscene {}, the pages tell the scene", 900 + s_scene);
+    }
+}
+
 bool ReunionShowing() {
     return s_page >= 0 || s_release > 0;
 }
 
 bool ReunionDraw() {
-    if (s_page < 0) {
+    if (s_page < 0 || s_page == kEventPage) {
         return false;
     }
 
