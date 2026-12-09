@@ -38,6 +38,9 @@
  
  #include <libvu0.h>
  
+@@ -383,1 +384,1 @@
+-    if (map_no != 5) {
++    if (map_no != 5 && !BackroomsBossLevel()) { // Beyond the Walls: no battle music over the Stilt's btw_boss
 @@ -975,4 +976,5 @@
      TEIGIImgLoad(read_buffer, &MapModelBuffer);
      TEIGIMdsLoad(read_buffer, 0);
@@ -332,6 +335,112 @@
 +#include "backrooms.hpp"
 @@ -406,1 +407,3 @@
 -    const auto recording = audio::SoundtrackRequestFor(SequenceName(*state.sequence[seq_no]));
-+    // Beyond the Walls: the Backrooms' own music (data/soundtrack/btw_backrooms, btw_boss) where a mod gives it
-+    const std::string name = port == MIDI_PORT_BGM ? BackroomsMusic(SequenceName(*state.sequence[seq_no])) : std::string(SequenceName(*state.sequence[seq_no]));
++    // Beyond the Walls: the Backrooms' own music (data/soundtrack/btw_backrooms, btw_boss, btw_combat) where a mod gives it
++    const std::string name = BackroomsMusic(SequenceName(*state.sequence[seq_no]), port == MIDI_PORT_BGM);
 +    const auto recording = audio::SoundtrackRequestFor(name);
+--- a/port/src/game/dungeonmap.cpp
++++ b/port/src/game/dungeonmap.cpp
+@@ -1238,6 +1238,8 @@
+     }
+ }
+ 
++float BackroomsBoxLid(int kind, float y); // Beyond the Walls (backrooms.cpp): the crates' lids sit higher
++
+ void CDungeonMap::DrawItemBox(float *pos) {
+     float lid[4];
+     int   i;
+@@ -1265,7 +1267,7 @@
+             case TREASURE_BOX_LARGE:
+                 this->box_body_model->SetPosition(this->boxes[i].pos);
+                 sceVu0CopyVector(lid, this->box_body_model->position);
+-                lid[1] += 8.0f;
++                lid[1] += BackroomsBoxLid(TREASURE_BOX_LARGE, 8.0f);
+                 lid[2] -= 5.0f;
+                 this->box_lid_model->SetPosition(lid);
+                 angle = this->boxes[i].lid_angle;
+@@ -1276,7 +1278,7 @@
+             case TREASURE_BOX_SMALL:
+                 this->chest_body_model->SetPosition(this->boxes[i].pos);
+                 sceVu0CopyVector(lid, this->chest_body_model->position);
+-                lid[1] += 3.0f;
++                lid[1] += BackroomsBoxLid(TREASURE_BOX_SMALL, 3.0f);
+                 lid[2] -= 3.0f;
+                 this->chest_lid_model->SetPosition(lid);
+                 angle = this->boxes[i].lid_angle;
+@@ -2383,6 +2385,8 @@
+     return event_no;
+ }
+ 
++int BackroomsChestItem(int item); // Beyond the Walls (backrooms.cpp): supplies in the Backrooms' crates
++
+ void CDungeonMap::buildEventData(int floor_no, int enabled, int place_atla) {
+     float box_pos[4];
+     float object_pos[4];
+@@ -2438,7 +2442,7 @@
+                     object_count++;
+                 }
+             } else {
+-                int item_no = PresetSmallItemNo_Get(selectMapNo, floor_no, special, 1);
++                int item_no = BackroomsChestItem(PresetSmallItemNo_Get(selectMapNo, floor_no, special, 1));
+ 
+                 if (place_atla != 0) {
+                     if (object_count == 0) {
+--- a/port/src/game/dngstatusdata.cpp
++++ b/port/src/game/dngstatusdata.cpp
+@@ -473,6 +473,8 @@
+     }
+ }
+ 
++float BackroomsThirst(); // Beyond the Walls (backrooms.cpp)
++
+ void CUserStatus::Step(int mode) {
+     if (this->step_disable != 0) {
+         return;
+@@ -480,6 +482,7 @@
+ 
+     float drain = 1.0f + 0.2f * static_cast<float>(this->cur_georama);
+     drain = 0.003f * drain;
++    drain *= BackroomsThirst(); // Beyond the Walls: thirst comes slower in the Backrooms' damp air
+ 
+     if (this->water_drain_disable == 0 && mode == 0) {
+         float &water = this->water_now[this->cur_chara];
+--- a/port/src/game/mainitemmodel.cpp
++++ b/port/src/game/mainitemmodel.cpp
+@@ -291,6 +291,8 @@
+     }
+ }
+ 
++int BackroomsItemAs(int item); // Beyond the Walls (backrooms.cpp)
++
+ int CActiveItemPack::CheckStatusType() {
+     if (now <= 0) {
+         return ACTIVE_ITEM_NONE;
+@@ -302,7 +304,7 @@
+         return ACTIVE_ITEM_NONE;
+     }
+ 
+-    switch (item_no) {
++    switch (BackroomsItemAs(item_no)) { // Beyond the Walls: its supplies drink and eat like the game's
+         case ITEM_REGULAR_WATER:
+         case ITEM_TASTY_WATER:
+         case ITEM_PREMIUM_WATER:
+--- a/port/src/game/itembombeffect.cpp
++++ b/port/src/game/itembombeffect.cpp
+@@ -31,6 +31,8 @@
+ 
+ } // namespace
+ 
++int BackroomsItemAs(int item); // Beyond the Walls (backrooms.cpp)
++
+ int checkItemUsed(int slot) {
+     const int   character = UserStatus->cur_chara;
+     const float water_now = UserStatus->water_now[character];
+@@ -44,7 +46,7 @@
+         return 0;
+     }
+ 
+-    switch (item) {
++    switch (BackroomsItemAs(item)) { // Beyond the Walls: its supplies are used when they would help
+         case ITEM_REGULAR_WATER:
+         case ITEM_TASTY_WATER:
+         case ITEM_PREMIUM_WATER:

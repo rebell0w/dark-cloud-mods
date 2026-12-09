@@ -918,4 +918,63 @@ void TownOverlayDraw() {
     }
 }
 
+// ---- The opening: Toan's dog asleep in its bed in his house ------------------------------------------------------
+// The bed is the house model's own added object (data/opdat/toan/t0101.mds.add.json, tools/make_dogbed.py); the dog
+// is a copy of its model whose motions are made for the bed (pet_motion.py variant bed): idle asleep in a sploot (flat
+// on its belly, chin on its paws, hind legs out behind), sit its head up and cocked at the door, one ear up, wagging.
+
+namespace {
+
+TownPet s_opening;
+constexpr float kBedX = -41.0f;      // make_dogbed.py BED_CENTER, in the house model's space
+constexpr float kBedZ = 1.0f;
+constexpr float kCushionTop = 0.9f;  // make_dogbed.py CUSHION_TOP
+constexpr float kBedScale = 1.3f;    // as in town
+constexpr float kHeadShift = 0.5f;   // the dog lies this far toward the door from the cushion's middle
+
+} // namespace
+
+void OpeningDogLoad() {
+    TownPet &dog = s_opening;
+    dog.loaded = false;
+    dog.block = 68; // free in the opening too (its scenes use 0-26)
+    SetDataBuffer(&dog.buffer, 0x10000);
+    dog.chara.Initialize();
+    char info[] = "info.cfg";
+    LoadFile(const_cast<char *>("gedit/e01/chara/c04dogbed.chr"), read_buffer, nullptr);
+    dog.chara.LoadPackData2(read_buffer, info, &dog.buffer, dog.block, &dog.buffer, 0);
+    if (dog.chara.frame == nullptr) {
+        std::println("companions: the dog's bed model failed to load in the opening");
+        return;
+    }
+    CFrameAttr attr;
+    attr.clip_enable = false;
+    dog.chara.frame->SetAttr(attr, 1, 4);
+    dog.chara.SetScale(kBedScale, kBedScale, kBedScale);
+    dog.chara.SetPosition(kBedX, kCushionTop, kBedZ - kHeadShift); // its head toward the front door (-z)
+    dog.chara.SetRotation(0.0f, 3.14159265f, 0.0f);
+    dog.chara.motion_type.state.blend_step = 0.05f;
+    dog.chara.motion_no = 0;
+    dog.chara.motion_flags = 0;
+    dog.chara.motion_speed = 0.15f;
+    dog.loaded = true;
+}
+
+void OpeningDogDraw(int camera, bool paused) {
+    TownPet &dog = s_opening;
+    if (!dog.loaded) {
+        return;
+    }
+    // Asleep through the meal; the knock at the door (camera 52) and Paige's greeting (53) get a cocked-head look
+    // and a wag, and it flops back to sleep when Toan's mother speaks (54).
+    const bool look = camera == 52 || camera == 53;
+    dog.chara.motion_no = look ? 1 : 0;
+    dog.chara.motion_speed = look ? 0.22f : 0.15f;
+    TexManager.ReloadTexture(Vif1Packet, dog.block);
+    if (!paused) {
+        dog.chara.Step();
+    }
+    dog.chara.Draw();
+}
+
 } // namespace dc::game::companions

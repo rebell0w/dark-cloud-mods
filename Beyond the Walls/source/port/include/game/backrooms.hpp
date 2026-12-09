@@ -46,6 +46,30 @@ float BackroomsFloorHeight(float y);
 bool BackroomsBigFixedMap();
 
 /**
+ * A small treasure box's item: in the Backrooms the supplies a shipping crate holds (Almond Water most of all,
+ * Repair Powder, Royal Rations, Moth Jelly, the game's food and cures), picked with the game's rand(); elsewhere item
+ * as it is. -1 (nothing) stays -1.
+ */
+int BackroomsChestItem(int item);
+
+/**
+ * How high a treasure box's lid sits on it (kind TREASURE_BOX_LARGE or TREASURE_BOX_SMALL; y the game's): in the
+ * Backrooms its boxes are taller shipping crates (tools/make_crate.py); elsewhere y.
+ */
+float BackroomsBoxLid(int kind, float y);
+
+/**
+ * The water gauge's drain, times: 0.6 in the Backrooms, 1 elsewhere.
+ */
+float BackroomsThirst();
+
+/**
+ * The game's item a Backrooms supply is used like from the quick slot (Almond Water as Premium Water, a Royal Ration
+ * as Cheese, Moth Jelly as Mighty Healing); any other item itself. Everywhere, since they leave with the party.
+ */
+int BackroomsItemAs(int item);
+
+/**
  * The seed a Backrooms level is built from: fixed per level (BTW_SEED=N, for testing, builds every level from N).
  */
 int BackroomsLevelSeed();
@@ -100,11 +124,12 @@ void BackroomsLeave();
 char *BackroomsTownScene();
 
 /**
- * The name the soundtrack looks a music sequence up by: in the Backrooms btw_boss on the Stilt's level and
- * btw_backrooms elsewhere, so data/soundtrack/btw_boss.ogg (.flac, .wav) plays there in place of the game's music
- * (which plays when there is none); outside, the sequence's own name.
+ * The name the soundtrack looks a music sequence up by: in the Backrooms, the BGM port's music becomes btw_boss on
+ * the Stilt's level and btw_backrooms elsewhere, and the battle music (m01a_e, on any port) btw_combat, so
+ * data/soundtrack/btw_boss.ogg (.flac, .wav) etc. play there in place of the game's music (which plays when there
+ * is none); outside, the sequence's own name.
  */
-std::string BackroomsMusic(std::string_view sequence);
+std::string BackroomsMusic(std::string_view sequence, bool bgm_port);
 
 /**
  * A monster's .chr path: on a Backrooms level, an entity's remodelled copy (tools/make_entities.py) where there is

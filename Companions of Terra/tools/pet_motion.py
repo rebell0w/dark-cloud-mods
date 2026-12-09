@@ -77,9 +77,10 @@ LEGS = (('arm_hidari', 'farm_hidari', 'te_hidari', None, 1, True), ('arm_migi', 
 
 
 class Poser:
-    def __init__(self, rig, species):
+    def __init__(self, rig, species, variant=''):
         self.rig, self.sp = rig, SPECIES[species]
         self.species = species
+        self.variant = variant  # 'bed': the dog asleep in its bed in Toan's house (the opening), see bed()
         self.n = len(rig.game['nodes'])
         self.idx = rig.index
         self.parent = rig.parent
@@ -301,15 +302,76 @@ class Poser:
                 paws[leg] = (np.array([p[0] + 0.08 * leg[4], 0.0, hip[2] + 0.85 * l3]), 0.0, 6.0)
         return tip
 
+    # ---- the bed (the opening's house scene) ----------------------------------------------------------------------
+    # Slots: idle = asleep in a sploot (flat on its belly, chin on its front paws, hind legs stretched out behind like
+    # a frog), sit = the "huh?" look at the door: head up and cocked, one ear up, tail thumping. The other three as
+    # idle. Model y 0 is the cushion's top (the game stands the dog on it); the dog faces +z.
+    BED = dict(belly=0.15, neck=12.0, chin=10.0, sigh=4.0)
+
+    def bed(self, action, u):
+        B = self.BED
+        trs = [[t.copy(), r.copy(), s.copy()] for t, r, s in self.base]
+        w = 2 * math.pi * u
+        X, Y, Z = np.eye(3)
+        peek = action == 'sit'
+        root = self.root
+        breath = math.sin(w)
+        # flat down: the chest a touch lower than the hips, breathing (a slow sigh asleep)
+        trs = self.turn(trs, 'c', axis_angle(X, math.radians(3)))
+        trs = self.turn(trs, 'sebone2', axis_angle(X, math.radians((1.0 if peek else B['sigh']) * breath)))
+        W = self.worlds(trs)
+        low = min(self.P(W, n)[1] for n in ('c', 'kosibone', 'sebone1', 'sebone2'))
+        trs[root][0] = trs[root][0] + [0, B['belly'] + 0.9 - low + 0.04 * breath, 0]
+        W = self.worlds(trs)
+        # front legs flat out ahead, paws side by side; hind legs straight out behind, soles up
+        for leg in LEGS:
+            a, b, c, d, s, front = leg
+            J = self.P(W, a)
+            l = sum(np.linalg.norm(self.P(W, q) - self.P(W, p)) for p, q in ((a, b), (b, c)))
+            if front:
+                paw = np.array([0.45 * s, 0.35, J[2] + 0.62 * l])
+                self.two_bone(trs, a, b, c, paw, np.array([0.4 * s, 0.3, -1.0]))
+                self.aim_x(trs, c, np.array([0.1 * s, -0.15, 1.0]))
+            else:
+                twitch = 0.0 if peek or s > 0 else 0.3 * max(0.0, math.sin(2 * w)) ** 8  # a dream twitch
+                hock = np.array([J[0] + 0.45 * s, 0.3 + twitch, J[2] - 0.8 * l])
+                self.two_bone(trs, a, b, c, hock, np.array([0.4 * s, -1.0, 0.0]))
+                l3 = np.linalg.norm(self.P(self.worlds(trs), d) - self.P(self.worlds(trs), c))
+                self.aim(trs, c, d, hock + [0.05 * s, 0.12, -l3])
+                self.aim_x(trs, d, np.array([0.1 * s, 0.25, -1.0]))
+            W = self.worlds(trs)
+        if peek:  # head up off the paws, cocked, looking at the door
+            trs = self.turn(trs, 'sebone2', axis_angle(X, math.radians(-12)))
+            trs = self.turn(trs, 'kao', axis_angle(Z, math.radians(24 + 4 * math.sin(w))) @ axis_angle(X, math.radians(-10)))
+        else:  # chin down on the paws, the head a little on its side
+            trs = self.turn(trs, 'sebone2', axis_angle(X, math.radians(B['neck'])))
+            trs = self.turn(trs, 'kao', axis_angle(Z, math.radians(-12)) @ axis_angle(X, math.radians(B['chin'] + breath)))
+        W = self.worlds(trs)
+        for s, name in ((1, 'mimi_hidari'), (-1, 'mimi_migi')):
+            side = np.sign(self.P(W, name)[0] - self.P(W, 'kao')[0]) or s
+            up = peek and s > 0
+            tip = np.array([0.25 * side, 1.0, -0.2]) if up else np.array([0.85 * side, -0.7, -0.2 + 0.1 * math.sin(w + s)])
+            self.aim_x(trs, name, -tip)  # an ear's x axis runs from its tip to its root
+        # the tail flat behind; a slow sweep asleep, thumping while it looks
+        wag = 28 * math.sin(3 * w) if peek else 10 * math.sin(w)
+        for k in range(1, 8):
+            name = 'o%d' % k
+            if name in self.idx:
+                down = -35 if k == 1 else -4
+                trs = self.turn(trs, name, axis_angle(X, math.radians(down)) @ axis_angle(Y, math.radians(wag / 4.0)))
+        return trs
+
     def frames(self, action):
         n = ACTIONS[action] * SUB
+        if self.variant == 'bed':
+            return [self.bed(action, k / n) for k in range(n + 1)]
         return [self.pose(action, k / n) for k in range(n + 1)]
 
 
-def gltf(rig, species, add):
+def gltf(rig, species, add, variant=''):
     """The .mod.gltf's nodes (the rig's shaped rest) and the species' own animations."""
     nodes, _ = rig.gltf(lambda *a, **k: 0)
-    poser = Poser(rig, species)
+    poser = Poser(rig, species, variant)
     anims = []
     for action, keys in ACTIONS.items():
         frames = poser.frames(action)

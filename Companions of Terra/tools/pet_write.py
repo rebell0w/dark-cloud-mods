@@ -154,7 +154,7 @@ a = game['accessors'][skin['inverseBindMatrices']]
 bv = game['bufferViews'][a['bufferView']]
 start = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
 ibm = add(np.frombuffer(blob[start: start + 64 * a['count']], np.float32).reshape(-1, 16), 5126, 'MAT4')
-nodes, animations = pet_motion.gltf(rig, SPECIES, add)  # its own motions, not the cat's
+nodes, animations = pet_motion.gltf(rig, SPECIES, add, VARIANT)  # its own motions, not the cat's (bed: lying in its bed)
 for node, n in zip(nodes, game['nodes']):
     if n.get('name') == 'skin':
         node.update(mesh=0, skin=0)

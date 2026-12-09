@@ -46,6 +46,13 @@ constexpr int              kPushFrames = 120; // two seconds against the wall pe
 constexpr int              kOdds = 300;
 constexpr int              kHumFrames = 90; // then the hum swells for 1.5 s: still pushing, the party clips
 
+// The Backrooms' own supplies, in item slots the game left empty (their tables in datapack/gameplay/items, their
+// names in lang/): Almond Water quenches thirst and heals a little, a Royal Ration heals, Moth Jelly cures as
+// Mighty Healing does.
+constexpr int kAlmondWater = 143;
+constexpr int kRoyalRation = 144;
+constexpr int kMothJelly = 156;
+
 int  g_push_frames = 0;
 int  g_hum_frames = 0; // frames of the warning hum left, 0 when none
 bool g_falling = false;
@@ -402,6 +409,59 @@ bool BackroomsSkipFire() {
         }
         near_after += near_after >= 0;
     }
+    // BTW_CRATES=N (testing) gathers a level's crates round the party N frames after the level starts (once its
+    // story scene is over): a small one (with Almond Water if one has it) just behind where it stands, so that cross
+    // opens it, the rest in an arc in
+    // front of it (the far side from the camera), each logged with what it holds.
+    static const char *pull_crates = std::getenv("BTW_CRATES");
+    static int         crates_seed = -1;
+    static int         crates_frames = 0;
+    if (pull_crates != nullptr && NowDngMap != nullptr) {
+        if (NowDngMap->map_seed != crates_seed) {
+            crates_seed = NowDngMap->map_seed;
+            crates_frames = 0;
+        }
+        sceVu0FVECTOR at;
+        CharaMain.GetPosition(at);
+        if (++crates_frames == std::max(1, std::atoi(pull_crates))) {
+            const float eye = NowCamera__3 != nullptr ? NowCamera__3->GetAngle() : 0.0f;
+            int feet = -1; // a small one holding Almond Water if there is one, else the first small one
+            for (int i = 0; i < 24; i++) {
+                const TREASURE_BOX &box = NowDngMap->boxes[i];
+                if (box.used != 0 && box.kind == TREASURE_BOX_SMALL && (feet == -1 || box.item_no == kAlmondWater) &&
+                    (feet == -1 || NowDngMap->boxes[feet].item_no != kAlmondWater)) {
+                    feet = i;
+                }
+            }
+            int k = 0;
+            for (int i = 0; i < 24; i++) {
+                TREASURE_BOX &box = NowDngMap->boxes[i];
+                if (box.used == 0) {
+                    continue;
+                }
+                float to[4] = {at[0], at[1], at[2], 1.0f};
+                if (i == feet) {
+                    to[2] -= 8.0f; // its event is 8 in front of it (+z): where the party stands
+                } else {
+                    const float a = eye + std::numbers::pi_v<float> + 0.5f * (static_cast<float>(k++) - 1.5f);
+                    to[0] += 34.0f * std::sin(a);
+                    to[2] += 34.0f * std::cos(a);
+                }
+                sceVu0CopyVector(box.pos, to);
+                for (DUNGEON_EVENT &event : NowDngMap->events) {
+                    if (event.kind == DNG_EVENT_TREASURE_BOX && event.index == i) {
+                        event.origin_x = static_cast<int>(to[0]);
+                        event.origin_z = static_cast<int>(to[2]);
+                        event.pos[0] = to[0];
+                        event.pos[1] = to[1];
+                        event.pos[2] = to[2] + (box.kind == TREASURE_BOX_LARGE ? 10.0f : 8.0f);
+                    }
+                }
+                std::println("beyond the walls: crate {} ({}) holds item {}, now at {:.0f} {:.0f} {:.0f}", i,
+                             box.kind == TREASURE_BOX_LARGE ? "large" : "small", box.item_no, to[0], to[1], to[2]);
+            }
+        }
+    }
     // The rooms' ceiling is 60 up (tools/make_rooms.py) and the eye sits about 13 over the feet plus this height
     // (35 as the camera settles): raising the view past 38 would put the eye through the ceiling.
     constexpr float kMaxCameraHeight = 38.0f;
@@ -418,6 +478,73 @@ float BackroomsFloorHeight(float y) {
 
 bool BackroomsBigFixedMap() {
     return InBackrooms();
+}
+
+namespace {
+
+struct Supply {
+    int item;
+    int weight;
+};
+
+// What a small crate holds: Almond Water above all (no other water turns up here), then Repair Powder for the
+// weapons the entities wear down, food and cures.
+constexpr Supply kSupplies[] = {
+    {kAlmondWater,        30},
+    {ITEM_REPAIR_POWDER,  18},
+    {kRoyalRation,        12},
+    {ITEM_BREAD,          8 },
+    {ITEM_CHEESE,         6 },
+    {kMothJelly,          6 },
+    {ITEM_ANTIDOTE_DRINK, 4 },
+    {ITEM_HOLY_WATER,     4 },
+    {ITEM_STAMINA_DRINK,  4 },
+    {ITEM_SOAP,           3 },
+    {ITEM_REVIVAL_POWDER, 3 },
+};
+
+} // namespace
+
+int BackroomsChestItem(int item) {
+    if (!InBackrooms() || item == -1) { // -1: the game's table had nothing for this box, so it stays empty
+        return item;
+    }
+    int total = 0;
+    for (const Supply &supply : kSupplies) {
+        total += supply.weight;
+    }
+    int roll = static_cast<int>((static_cast<float>(total) * static_cast<float>(rand())) / 2147483648.0f);
+    for (const Supply &supply : kSupplies) {
+        if (roll < supply.weight) {
+            return supply.item;
+        }
+        roll -= supply.weight;
+    }
+    return kAlmondWater;
+}
+
+float BackroomsBoxLid(int kind, float y) {
+    if (!InBackrooms()) {
+        return y;
+    }
+    return kind == TREASURE_BOX_LARGE ? 9.0f : 5.0f; // tools/make_crate.py CRATES: the crates' heights
+}
+
+float BackroomsThirst() {
+    return InBackrooms() ? 0.6f : 1.0f;
+}
+
+int BackroomsItemAs(int item) {
+    switch (item) {
+        case kAlmondWater:
+            return ITEM_PREMIUM_WATER;
+        case kRoyalRation:
+            return ITEM_CHEESE;
+        case kMothJelly:
+            return ITEM_MIGHTY_HEALING;
+        default:
+            return item;
+    }
 }
 
 void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed) {
@@ -517,8 +644,14 @@ bool BackroomsBossLevel() {
     return InBackrooms() && EntityLevel() >= kLastLevel;
 }
 
-std::string BackroomsMusic(std::string_view sequence) {
+std::string BackroomsMusic(std::string_view sequence, bool bgm_port) {
     if (!InBackrooms()) {
+        return std::string(sequence);
+    }
+    if (sequence.starts_with("m01a_e")) {
+        return "btw_combat.sq"; // the dungeons' battle music, faded in while a monster is near
+    }
+    if (!bgm_port) {
         return std::string(sequence);
     }
     return BackroomsBossLevel() ? "btw_boss.sq" : "btw_backrooms.sq";
@@ -667,11 +800,14 @@ using Json = nlohmann::json;
 // The entities (tools/make_entities.py, only loaded here) draw their monster's textures' names as their own
 // painted picture, textures/backrooms/btw_<file>.png (white if it is missing), with the monster's own material,
 // opaque.
-enum class Role { kWall, kCarpet, kCeiling, kBase, kProps, kEntity, kTint };
+// The treasure boxes (tools/make_crate.py: shipping crates) name their texture, d01t05, and draw the crates'
+// picture, textures/backrooms/crate.png.
+enum class Role { kWall, kCarpet, kCeiling, kBase, kProps, kEntity, kCrate, kTint };
 
 constexpr std::string_view kPictures[] = {"textures/backrooms/wallpaper.png", "textures/backrooms/carpet.png",
                                           "textures/backrooms/ceiling.png", "textures/backrooms/baseboard.png",
-                                          "textures/backrooms/props.png", "textures/backrooms/white.png"};
+                                          "textures/backrooms/props.png", "textures/backrooms/white.png",
+                                          "textures/backrooms/crate.png"};
 
 Role RoleOf(std::string_view name) {
     if (name == "d04b01") {
@@ -688,6 +824,9 @@ Role RoleOf(std::string_view name) {
     }
     if (name == "minimap1") {
         return Role::kProps;
+    }
+    if (name == "d01t05") {
+        return Role::kCrate;
     }
     // the entities' parts (tools/make_entities.py) name their monster's textures: vertex colours over white
     for (const game::Entity &entity : game::kEntities) {
@@ -868,7 +1007,8 @@ void BackroomsBinding(std::string_view texture_name, gfx::TextureBinding &bindin
         binding.texture = made->second;
         binding.palette = gfx::kNullTexture;
         // the rooms' UVs run on in world units; the objects' and entities' stay in their atlas cells
-        const gfx::Wrap wrap = role == Role::kProps || role == Role::kEntity ? gfx::Wrap::Clamp : gfx::Wrap::Repeat;
+        const gfx::Wrap wrap =
+            role == Role::kProps || role == Role::kEntity || role == Role::kCrate ? gfx::Wrap::Clamp : gfx::Wrap::Repeat;
         if (role != Role::kTint) {
             binding.wrap_u = wrap;
             binding.wrap_v = wrap;

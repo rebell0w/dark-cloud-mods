@@ -1157,6 +1157,33 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
              continue;
          }
  
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/title/op_b.cpp b/port/src/game/title/op_b.cpp
+--- a/port/src/game/title/op_b.cpp	2026-12-08 21:08:48.899361500 -0600
++++ b/port/src/game/title/op_b.cpp	2026-12-08 21:08:49.859971100 -0600
+@@ -17,6 +17,7 @@
+ #include <string_view>
+ 
+ #include "camera.hpp"
++#include "companions.hpp"
+ #include "camerafollow.hpp"
+ #include "character.hpp"
+ #include "data/data_read.hpp"
+@@ -963,6 +964,7 @@
+     Door.step[2] = 0.0f;
+     SetFrameName(Door, "door_1");
+     InitObjAnime(ToansHouse, &Door);
++    companions::OpeningDogLoad(); // Companions of Terra: Toan's dog in its bed by the door
+ 
+     CSnd.SE_Stop(MIDI_PORT_SE_TITLE, 16, 22, 0);
+     CSnd.SE_Stop(MIDI_PORT_SE_TITLE, 16, 21, 0);
+@@ -1265,6 +1267,7 @@
+         }
+ 
+         Komono.Draw();
++        companions::OpeningDogDraw(CScript__2.camera_start, Pause != 0);
+     }
+ 
+     if (CScript__2.scene == OP_SCENE_NORUNE) {
 diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/ui/menu_mouse.cpp b/port/src/ui/menu_mouse.cpp
 --- a/port/src/ui/menu_mouse.cpp	2026-12-07 14:17:26.333014200 -0600
 +++ b/port/src/ui/menu_mouse.cpp	2026-12-07 14:17:56.005522000 -0600

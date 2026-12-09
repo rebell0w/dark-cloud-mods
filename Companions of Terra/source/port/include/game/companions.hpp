@@ -345,4 +345,14 @@ bool TownBusy();
  */
 void TownOverlayDraw();
 
+/**
+ * Loads Toan's dog for the opening's house scene (op_b.cpp OpB_InitProcess2), to lie in its bed by the door.
+ */
+void OpeningDogLoad();
+
+/**
+ * Draws the dog in its bed for one frame of the house scene; camera is the script's current camera (51-57).
+ */
+void OpeningDogDraw(int camera, bool paused);
+
 } // namespace dc::game::companions
