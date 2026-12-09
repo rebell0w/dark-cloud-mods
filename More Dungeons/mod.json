@@ -1,6 +1,6 @@
 {
   "name": "More Dungeons",
   "version": "0.3",
-  "author": "Claude",
+  "author": "rebel",
   "description": "Framework for mods that add dungeons beyond the game's seven. A mod adds one as data/dun/extra/<id>.json: {\"name\": \"...\", \"base\": 0-6, \"script\": \"dun/script/<folder>/event.stb\", \"messages\": \"dun/script/<folder>/<name>_{lang}.mes\", \"escape\": false (Escape Powder cannot leave it), \"town\": 0 (its exit leads to that town map)}. It runs on the base dungeon's tables (enemies, items, floor count, music) with its own event script (which picks its floor maps), no Atla, and its own progress (deepest floor, kills), saved beside the save as dungeons.json, so saves stay the game's. Enter one with --jump dungeon:<id>, or from code with ExtraDungeonEnter(\"<id>\"). Needs a rebuild (Build & Play)."
 }
