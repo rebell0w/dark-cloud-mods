@@ -872,7 +872,15 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
      EdSetFlag();
      EdEventInfo.current_time = NowTime;
      CEditGround *ground = pEditGround;
-@@ -2595,6 +2607,7 @@
+@@ -1600,6 +1612,7 @@
+             NowCamera = static_cast<CCamera *>(&EventCamera);
+             MainEditMode();
+             EventMode();
++            companions::SceneGround();
+             VillagerCollision();
+             EdEventNPCStep();
+             NowCamera->Step(1);
+@@ -2595,6 +2608,7 @@
                  draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
                  const auto draw_start = draw_trace.Start();
                  EdDrawCharacter(Chara, detail, 0xA, EdVillager, marks, shadow_on, event);
@@ -880,7 +888,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                  draw_trace.Finish(GameDrawPhase::CharacterDraw, draw_start);
                  break;
              }
-@@ -2756,6 +2769,7 @@
+@@ -2756,6 +2770,7 @@
  
          EdSystemMesStep();
          EdSystemMesDraw();
@@ -888,7 +896,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
  
          if (GameMode == ED_MODE_GEORAMA && (EditMenuStatus.mode == EDIT_MENU_MODE_PLACE || EditMenuStatus.mode == EDIT_MENU_MODE_REPLACE)) {
              EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(NowSelectParts);
-@@ -3966,7 +3980,7 @@
+@@ -3966,7 +3981,7 @@
              }
          }
  

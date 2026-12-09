@@ -68,6 +68,21 @@ int TakeSceneEvent();
  */
 void SceneEventState(bool event_running);
 
+/** Whether one of the companions' own arrival cutscenes is playing. */
+bool SceneEventActive();
+
+/**
+ * Called in an event each frame once its script has moved the actors: an arrival cutscene's actors stand at heights
+ * relative to Toan's feet, so the ground under each is added in (no floating over a dip, no sinking into a rise).
+ */
+void SceneGround();
+
+/**
+ * Before arrival cutscene `program` starts: turns Toan to the facing nearest his own in which every spot the scene
+ * walks its actors over (laid out relative to his facing) is ground near his height, not a canal, a drop or a wall.
+ */
+void FaceSceneGround(int program);
+
 /**
  * Whether an arrival scene has the screen, so the town takes no input.
  */
@@ -149,6 +164,10 @@ struct Look {
     bool        flies; // follows at shoulder height on its wings, landing when the player stands still
     bool        hops;  // bounds along in hops (the hare)
     bool        glows; // a spirit: a light of its own (it shines in the dark), floating a little above the ground
+    // The sculpted pets' own gaits (tools/pet_motion.py reach): ground one key of the walk (a trot) and of the run (a
+    // gallop) covers at scale 1, so they are played as fast as the ground goes by. 0: the motions' own pace.
+    float walk_reach = 0.0f;
+    float run_reach = 0.0f;
 };
 
 /**

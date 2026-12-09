@@ -6,13 +6,17 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <print>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "character.hpp"
 #include "companions.hpp"
 #include "dataalloc.hpp"
 #include "dataread.hpp"
+#include "collision.hpp"
 #include "editground.hpp"
 #include "editloop.hpp"
 #include "editloop3.hpp"
@@ -26,6 +30,7 @@
 #include "mapparts.hpp"
 #include "menu_draw.hpp"
 #include "mglib.hpp"
+#include "npcharacter.hpp"
 #include "itemdata.hpp"
 #include "savedata.hpp"
 #include "texture.hpp"
@@ -72,6 +77,7 @@ struct TownPet {
     float lift = 0.0f;    // a flying follower's height above the ground
     float hop = 0.0f;     // a hopper's distance along its bounds
     float bob = 0.0f;     // a spirit's float: its phase
+    float pace = 0.0f;    // a follower's speed (a frame), eased so its gait stays steady
 };
 
 TownPet s_home;   // the companion who lives in this town, at home
@@ -249,12 +255,31 @@ float GroundY(float x, float y, float z) {
     return y;
 }
 
+constexpr float kCalm = 0.05f;   // keys a frame a sculpted pet's idle and rest play at: a loop of about 3 s
+constexpr float kTrotMax = 1.1f; // keys a frame a trot plays at most before it breaks into a gallop
+
 void SetMotion(TownPet &pet, int motion) {
     if (pet.chara.motion_no != motion) {
         pet.chara.motion_no = motion;
         pet.chara.motion_flags = 0;
-        pet.chara.motion_speed = -1.0f;
+        const bool still = motion == pet.look.idle || motion == pet.look.rest;
+        pet.chara.motion_speed = pet.look.walk_reach > 0.0f && still ? kCalm : -1.0f;
     }
+}
+
+// Moving step a frame: a sculpted pet's trot or gallop played as fast as the ground goes by, so its paws stay where
+// they land (a gallop once a trot would blur); the others take their run above run_above, at the motions' own pace.
+void Gait(TownPet &pet, float step, float run_above) {
+    const Look &look = pet.look;
+    if (look.walk_reach <= 0.0f) {
+        SetMotion(pet, step > run_above ? look.run : look.walk);
+        return;
+    }
+    const float trot = look.walk_reach * look.scale;
+    const bool  galloping = look.run != look.walk && pet.chara.motion_no == look.run;
+    const bool  run = step > trot * (galloping ? kTrotMax * 0.75f : kTrotMax);
+    SetMotion(pet, run ? look.run : look.walk);
+    pet.chara.motion_speed = std::clamp(step / ((run ? look.run_reach : look.walk_reach) * look.scale), 0.08f, 2.4f);
 }
 
 // Moves toward a point at speed along the ground (a flier: at its lift above it); returns true once there.
@@ -438,6 +463,7 @@ void FollowStep(TownPet &pet, bool walking) {
 
     const float excess = distance - kFollow;
     if (!walking || excess <= 0.5f) {
+        pet.pace = 0.0f;
         pet.still++;
         // A flier hangs in the air a moment before it lands.
         Lift(pet, pet.still < 20);
@@ -452,8 +478,10 @@ void FollowStep(TownPet &pet, bool walking) {
     pet.still = 0;
     Lift(pet, true);
 
-    // Close the gap faster the further behind it falls, so it keeps up with a running player.
-    const float step = std::min(excess, std::max(0.8f, excess * 0.12f));
+    // Close the gap faster the further behind it falls, so it keeps pace with a walking or a running player; the
+    // speed eases there (no lurching at a fixed speed), so the gait it plays stays steady.
+    pet.pace += (std::min(excess * 0.2f, 3.2f) - pet.pace) * 0.2f;
+    const float step = std::min(excess, std::max(pet.pace, 0.05f));
     MoveToward(pet, player, step);
     if (pet.look.hops) {
         pet.hop += step;
@@ -461,7 +489,7 @@ void FollowStep(TownPet &pet, bool walking) {
                             pet.chara.pos[2], 1.0f};
         pet.chara.SetPosition(at);
     }
-    SetMotion(pet, step > 1.4f ? pet.look.run : pet.look.walk);
+    Gait(pet, step, 1.4f);
 }
 
 void HomeStep(TownPet &pet, bool walking) {
@@ -517,7 +545,7 @@ void HomeStep(TownPet &pet, bool walking) {
             } else {
                 Lift(pet, true);
                 MoveToward(pet, player, 1.2f);
-                SetMotion(pet, pet.look.run);
+                Gait(pet, 1.2f, 0.0f);
             }
             return;
         }
@@ -551,7 +579,7 @@ void HomeStep(TownPet &pet, bool walking) {
             SetMotion(pet, pet.look.idle);
         }
     } else {
-        SetMotion(pet, routine.speed > 0.6f ? pet.look.run : pet.look.walk);
+        Gait(pet, routine.speed, 0.6f);
     }
 }
 
@@ -958,6 +986,135 @@ void OpeningDogLoad() {
     dog.chara.motion_flags = 0;
     dog.chara.motion_speed = 0.15f;
     dog.loaded = true;
+}
+
+// The town's own floor (its collision triangles, what Toan stands on; not the georama areas GroundY reads) under
+// (x, z): the highest walkable triangle at most `climb` above y. False where there is none (a canal, off the map).
+bool FloorY(float x, float y, float z, float climb, float &out) {
+    static std::vector<CCPoly> polys(1200);
+    CBoxVu0 box;
+    box.min[0] = x - 1.0f, box.min[1] = y - 60.0f, box.min[2] = z - 1.0f, box.min[3] = 1.0f;
+    box.max[0] = x + 1.0f, box.max[1] = y + climb, box.max[2] = z + 1.0f, box.max[3] = 1.0f;
+    const int count = std::min(pEditGround->PickUpPoly(polys.data(), box, 0), static_cast<int>(polys.size()));
+    bool found = false;
+    for (int i = 0; i < count; ++i) {
+        const float *a = polys[i].vertex[0], *b = polys[i].vertex[1], *c = polys[i].vertex[2];
+        // where (x, z) falls in the triangle seen from above (barycentric), and its height there
+        const float d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        if (std::abs(d) < 1e-6f) {
+            continue; // a wall, edge on from above
+        }
+        const float u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+        const float v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+        if (u < -0.001f || v < -0.001f || u + v > 1.001f) {
+            continue;
+        }
+        // walkable: no steeper than about 50 degrees
+        const float ex[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, ey[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        const float n[3] = {ex[1] * ey[2] - ex[2] * ey[1], ex[2] * ey[0] - ex[0] * ey[2], ex[0] * ey[1] - ex[1] * ey[0]};
+        if (std::abs(n[1]) < 0.65f * std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])) {
+            continue;
+        }
+        const float h = u * a[1] + v * b[1] + (1.0f - u - v) * c[1];
+        if (h <= y + climb && (!found || h > out)) {
+            out = h;
+            found = true;
+        }
+    }
+    return found;
+}
+
+void FaceSceneGround(int program) {
+    struct Spot {
+        float d, s; // along Toan's facing, to his right, as tools/make_scenes.py places them (keep in step with it)
+    };
+    std::vector<Spot> spots;
+    switch (program) {
+        case 900: spots = {{40, 3}, {22, 2}, {13, 0}}; break;                                    // the dog's last stretch
+        case 901: spots = {{28, -30}, {12, 3}}; break;                                           // the elder, Toan's arm
+        case 903: spots = {{52, 0}, {39, 0}, {26, 1}, {13, 1}}; break;                           // the hare's bounds
+        case 904: spots = {{-34, 6}, {-25, 4}, {-17, 2}, {-9, 0}, {-6.4f, -6.4f}, {0, -9}, {6.4f, -6.4f}, {9, 0}, {26, -28}};
+            break;                                                                               // the cat round his legs
+        case 905: spots = {{80, 34}, {56, 20}, {35, 11}, {14, 3}, {28, -30}}; break;             // the fox
+        case 906: spots = {{90, 0}, {60, 0}, {30, 0}, {14, 0}, {30, -28}}; break;                // the bot
+        case 907: spots = {{40, 0}, {14, 4}, {24, -28}}; break;                                  // the familiar, Ruby
+        default: return;
+    }
+    if (pEditGround == nullptr || Chara == nullptr) {
+        return;
+    }
+    sceVu0FVECTOR feet;
+    sceVu0FVECTOR rotation;
+    Chara->GetPosition(feet);
+    Chara->GetRotation(rotation);
+    // How many spots stand on ground near Toan's height (further off, the ground may rise or fall a little more).
+    auto on_ground = [&](float yaw) {
+        int good = 0;
+        for (const Spot &spot : spots) {
+            const float x = feet[0] + std::sin(yaw) * spot.d + std::cos(yaw) * spot.s;
+            const float z = feet[2] + std::cos(yaw) * spot.d - std::sin(yaw) * spot.s;
+            const float reach = 1.5f + 0.06f * std::sqrt(spot.d * spot.d + spot.s * spot.s);
+            // the spot and a body length round it: an animal at the very lip of a canal hangs half over the water
+            bool solid = true;
+            for (const auto [dx, dz] : {std::pair{0.0f, 0.0f}, {4.0f, 0.0f}, {-4.0f, 0.0f}, {0.0f, 4.0f}, {0.0f, -4.0f}}) {
+                float floor = 0.0f;
+                solid = solid && FloorY(x + dx, feet[1], z + dz, reach, floor) && std::abs(floor - feet[1]) <= reach;
+            }
+            good += solid ? 1 : 0;
+        }
+        return good;
+    };
+    {
+        std::string heights; // the ground under each spot at his own facing, against his feet (in the log, for tuning)
+        for (const Spot &spot : spots) {
+            const float x = feet[0] + std::sin(rotation[1]) * spot.d + std::cos(rotation[1]) * spot.s;
+            const float z = feet[2] + std::cos(rotation[1]) * spot.d - std::sin(rotation[1]) * spot.s;
+            float floor = 0.0f;
+            heights += FloorY(x, feet[1], z, 8.0f, floor) ? std::format(" {:.1f}", floor - feet[1]) : std::string(" none");
+        }
+        std::println("companions: cutscene {} ground under its spots:{}", program, heights);
+    }
+    float best_yaw = rotation[1];
+    int   best = -1;
+    for (int k = 0; k <= 12 && best < static_cast<int>(spots.size()); ++k) { // his own facing, then 15 degrees each way
+        for (const int sign : {1, -1}) {
+            const float yaw = rotation[1] + sign * k * 0.2618f;
+            if (const int good = on_ground(yaw); good > best) {
+                best = good;
+                best_yaw = yaw;
+            }
+            if (k == 0 || best == static_cast<int>(spots.size())) {
+                break;
+            }
+        }
+    }
+    if (best_yaw != rotation[1]) {
+        Chara->SetRotation(rotation[0], best_yaw, rotation[2]);
+        std::println("companions: cutscene {} turned {:.0f} degrees onto ground ({} of {} spots)", program,
+                     (best_yaw - rotation[1]) * 57.3f, best, spots.size());
+    }
+}
+
+void SceneGround() {
+    static float s_put[2] = {-1e9f, -1e9f}; // the height this last put each actor at: unchanged, the script has not moved it
+    if (!SceneEventActive() || EdEventInfo.main_character == nullptr) {
+        s_put[0] = s_put[1] = -1e9f;
+        return;
+    }
+    const float feet = EdEventInfo.main_character->pos[1];
+    for (int i = 0; i < std::min(2, EdEventInfo.npc_count); ++i) {
+        CCharacter &actor = EdEventInfo.npcs[i];
+        if (actor.frame == nullptr || actor.pos[1] == s_put[i]) {
+            continue;
+        }
+        float floor = feet;
+        if (!FloorY(actor.pos[0], feet, actor.pos[2], 8.0f, floor)) {
+            floor = feet; // nothing under it: leave the height the scene gave
+        }
+        sceVu0FVECTOR at = {actor.pos[0], actor.pos[1] + floor - feet, actor.pos[2], 1.0f};
+        actor.SetPosition(at);
+        s_put[i] = actor.pos[1];
+    }
 }
 
 void OpeningDogDraw(int camera, bool paused) {

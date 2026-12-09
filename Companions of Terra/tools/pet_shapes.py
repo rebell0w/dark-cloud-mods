@@ -7,6 +7,7 @@ out.npz: points (game space, posed as the frame), triangles, colour (sRGB 0..1 a
 pet_write.py imports parts() to weigh the final points to their bones.
 """
 import json
+import math
 import sys
 
 import numpy as np
@@ -305,6 +306,33 @@ RED = np.array([0.80, 0.13, 0.11])
 IRIS = np.array([0.20, 0.11, 0.05])
 
 
+def thigh(U, L, s, r0, r1):
+    """A hind thigh: flat-sided muscle from inside the croup to the stifle. The hip joint stands wide of the body
+    (Xiao's rig), so its top is tucked in under the croup instead of bulging out from it as a ball."""
+    top = U + np.array([-0.28 * s, 0.08, 0.0])
+    return Squash(Cone(top, L, r0, r1), (top + L) / 2, np.array([1.0, 0.0, 0.0]), 0.72)
+
+
+def upper_arm(A, E, s, r0, r1):
+    """An upper arm from the shoulder blade to the elbow, its top tucked in against the chest (the shoulder joint
+    stands wide of the body, as the hip does) and flat-sided."""
+    top = A + np.array([-0.2 * s, -0.05, 0.0])
+    return Squash(Cone(top, E, r0, r1), (top + E) / 2, np.array([1.0, 0.0, 0.0]), 0.78)
+
+
+# Eye centres in the head's frame (forward, up, side), shared by the sculpt and its paint.
+def DOG_EYE(H, s):
+    return H(0.44, 0.1, 0.25 * s)
+
+
+def FOX_EYE(H, s):
+    return H(0.38, 0.1, 0.21 * s)
+
+
+def HARE_EYE(H, s):
+    return H(0.2, 0.1, 0.34 * s)
+
+
 def ss(e0, e1, x):
     t = np.clip((x - e0) / (e1 - e0), 0, 1)
     return t * t * (3 - 2 * t)
@@ -324,41 +352,41 @@ def dog(fr, variant=''):
     add(Part(Egg([0, 2.86, 1.2], (0.72, 0.88, 0.8)), 'fur', ['sebone2', 'arm_hidari', 'arm_migi'], 0.25))
     add(Part(Egg([0, 3.42, 0.95], (0.4, 0.26, 0.5)), 'fur', ['sebone2', 'sebone1'], 0.25))
     add(Part(Cone([0, 2.98, 0.7], [0, 3.22, -0.95], 0.7, 0.5), 'fur', spine, 0.25))
-    add(Part(Egg([0, 3.27, -1.45], (0.66, 0.56, 0.7)), 'fur', ['kosibone', 'upleg_hidari', 'upleg_migi'], 0.22))
+    add(Part(Egg([0, 3.22, -1.45], (0.78, 0.6, 0.74)), 'fur', ['kosibone', 'upleg_hidari', 'upleg_migi'], 0.3))
     # neck up to the head
     n0, n1 = np.array([0, 3.25, 1.25]), H(-0.28, -0.22)
     add(Part(Cone(n0, n1, 0.56, 0.4), 'fur', ['sebone2', 'kao'], 0.2))
     # head: skull, brows over a clear stop, a long muzzle with hanging lips, a jaw, a black nose
-    add(Part(Eg(H(0.0, 0.1), (0.45, 0.42, 0.52)), 'fur', ['kao'], 0.12 * z))
+    add(Part(Eg(H(0.0, 0.12), (0.47, 0.45, 0.5)), 'fur', ['kao'], 0.14 * z))
     for s in (1, -1):
-        add(Part(Eg(H(0.36, 0.2, 0.17 * s), (0.17, 0.13, 0.17)), 'fur', ['kao'], 0.1 * z))
-        add(Part(Eg(H(0.22, -0.12, 0.29 * s), (0.17, 0.19, 0.24)), 'fur', ['kao'], 0.12 * z))
-    muzzle = Cone(H(0.42, -0.1), H(1.05, -0.16), 0.29 * z, 0.22 * z)
-    add(Part(Squash(muzzle, H(0.75, -0.14), HR[:, 1], 0.86), 'fur', ['kao', 'kuti'], 0.12 * z))
-    for s in (1, -1):  # the upper lips hang a little over the jaw
-        add(Part(Eg(H(0.8, -0.3, 0.15 * s), (0.12, 0.15, 0.28)), 'fur', ['kao', 'kuti'], 0.07 * z))
-    add(Part(Cone(H(0.32, -0.36), H(0.92, -0.4), 0.19 * z, 0.12 * z), 'fur', ['kuti', 'kao'], 0.08 * z))
-    add(Part(Eg(H(1.2, -0.11), (0.15, 0.115, 0.11)), 'nose', ['kao', 'kuti'], 0.05 * z))
+        add(Part(Eg(H(0.34, 0.22, 0.16 * s), (0.15, 0.11, 0.15)), 'fur', ['kao'], 0.12 * z))  # brows
+        add(Part(Eg(H(0.24, -0.1, 0.28 * s), (0.17, 0.19, 0.22)), 'fur', ['kao'], 0.14 * z))  # cheeks
+    # a soft, rounded muzzle (not a box): an egg running out from a gentle stop
+    add(Part(Eg(H(0.68, -0.14), (0.27, 0.22, 0.4)), 'fur', ['kao', 'kuti'], 0.16 * z))
+    for s in (1, -1):  # the upper lips round over the jaw
+        add(Part(Eg(H(0.78, -0.27, 0.13 * s), (0.13, 0.12, 0.22)), 'fur', ['kao', 'kuti'], 0.1 * z))
+    add(Part(Cone(H(0.36, -0.33), H(0.85, -0.36), 0.16 * z, 0.1 * z), 'fur', ['kuti', 'kao'], 0.1 * z))
+    add(Part(Eg(H(1.06, -0.07), (0.12, 0.085, 0.085)), 'nose', ['kao', 'kuti'], 0.05 * z))
     for s in (1, -1):
-        add(Part(Ball(H(1.3, -0.14, 0.06 * s), 0.035 * z), 'nose', ['kao'], 0.02, 'cut'))
-    fr.eyes = [(H(0.47, 0.08, 0.255 * s), 0.08 * z) for s in (1, -1)]
-    for s in (1, -1):  # eyes, set under the brows and looking forward
-        add(Part(Ball(H(0.47, 0.08, 0.255 * s), 0.08 * z), 'eye', ['kao'], 0.015))
-    # floppy ears: soft leaves hanging from the top of the skull to the jaw
+        add(Part(Ball(H(1.14, -0.1, 0.05 * s), 0.026 * z), 'nose', ['kao'], 0.015, 'cut'))
+    fr.eyes = [(DOG_EYE(H, s), 0.095 * z) for s in (1, -1)]
+    for s in (1, -1):  # big round eyes set in under the brows, looking forward
+        add(Part(Ball(DOG_EYE(H, s), 0.095 * z), 'eye', ['kao'], 0.015))
+    # floppy ears: thin, wide leaves from the top of the skull, lying against the cheeks
     for s in (1, -1):
-        top, tip = H(-0.06, 0.34, 0.33 * s), H(0.1, -0.5, 0.5 * s)
-        leaf = Cone(top, tip, 0.18 * z, 0.27 * z)
-        n = unit(HR[:, 0] * s * 0.9 + HR[:, 2] * 0.15)
-        add(Part(Squash(leaf, (top + tip) / 2, n, 0.28), 'ear', ['kao', side('mimi', s)], 0.07))
+        top, tip = H(-0.08, 0.36, 0.32 * s), H(0.06, -0.48, 0.46 * s)
+        leaf = Cone(top, tip, 0.2 * z, 0.3 * z)
+        n = unit(HR[:, 0] * s * 0.92 + HR[:, 2] * 0.1)
+        add(Part(Squash(leaf, (top + tip) / 2, n, 0.17), 'ear', ['kao', side('mimi', s)], 0.06))
     # legs: shoulders and upper arms, straight forearms, neat paws
     for s in (1, -1):
         A, E, W = fr.J(side('arm', s)), fr.J(side('farm', s)), fr.J(side('te', s))
-        add(Part(Egg(A + [-0.12 * s, -0.22, 0], (0.28, 0.45, 0.4)), 'fur', [side('arm', s), 'sebone2'], 0.25))
-        add(Part(Cone(A, E, 0.36, 0.25), 'fur', [side('arm', s)], 0.2))
+        add(Part(Egg(A + [-0.16 * s, -0.22, 0], (0.24, 0.45, 0.34)), 'fur', [side('arm', s), 'sebone2'], 0.35))
+        add(Part(upper_arm(A, E, s, 0.34, 0.24), 'fur', [side('arm', s)], 0.25))
         add(Part(Cone(E, W, 0.23, 0.165), 'fur', [side('farm', s)], 0.12))
         parts.extend(paw(fr, side('te', s), s, 0.29, 0.19))
         U, L, Fo, T = (fr.J(side(n, s)) for n in ('upleg', 'leg', 'foot', 'toe'))
-        add(Part(Cone(U + [0.0, 0.05, 0.05], L, 0.46, 0.27), 'fur', [side('upleg', s), 'kosibone'], 0.3))
+        add(Part(thigh(U, L, s, 0.44, 0.26), 'fur', [side('upleg', s), 'kosibone'], 0.38))
         add(Part(Cone(L, Fo, 0.25, 0.165), 'fur', [side('leg', s)], 0.15))
         add(Part(Cone(Fo, T, 0.165, 0.15), 'fur', [side('foot', s)], 0.1))
         parts.extend(paw(fr, side('toe', s), s, 0.28, 0.18))
@@ -373,16 +401,18 @@ def dog(fr, variant=''):
     c = n0 + (n1 - n0) * 0.42
     axis = unit(n1 - n0)
     rad = 0.56 + (0.4 - 0.56) * 0.42 - 0.02
-    add(Part(Ring(c, axis, rad, 0.065), 'collar', ['sebone2', 'kao'], 0.015))
+    fest = variant == 'bandana'  # Inseparable: the festival collar (red, gold studs, a gold medal), not the everyday one
+    add(Part(Ring(c, axis, rad + (0.01 if fest else 0), 0.08 if fest else 0.065), 'bandana' if fest else 'collar',
+             ['sebone2', 'kao'], 0.015))
     down = unit(np.array([0, -1.0, 0.25]) - (np.array([0, -1.0, 0.25]) @ axis) * axis)
-    tag = c + down * (rad + 0.12)
-    add(Part(Squash(Ball(tag, 0.11), tag, unit(down * 0.3 + axis * 0 + np.cross(axis, [1.0, 0, 0])), 0.3), 'tag', ['sebone2', 'kao'], 0.01))
-    if variant == 'bandana':  # a red neckerchief from the collar, its point lying on the chest
-        top = surface(parts, c, down) - axis * 0.06  # the throat under the collar
-        tip = surface(parts, np.array([0, 2.72, 1.2]), [0, -0.15, 1.0])  # the front of the chest
-        n = unit(down + unit([0, -0.15, 1.0]))  # out of throat and chest
-        top, tip = top + n * 0.04, tip + n * 0.06
-        add(Part(Squash(Cone(top, tip, 0.48, 0.08), (top + tip) / 2, n, 0.12), 'bandana', ['sebone2', 'kao'], 0.05))
+    face = unit(down * 0.3 + np.cross(axis, [1.0, 0, 0]))
+    tag = c + down * (rad + (0.15 if fest else 0.12))
+    add(Part(Squash(Ball(tag, 0.15 if fest else 0.11), tag, face, 0.3), 'tag', ['sebone2', 'kao'], 0.01))
+    if fest:
+        across = unit(np.cross(axis, down))
+        for a in np.radians([-110, -70, -35, 35, 70, 110, 180]):  # studs round the collar (the medal hangs at 0)
+            d = down * math.cos(a) + across * math.sin(a)
+            add(Part(Ball(c + d * (rad + 0.07), 0.04), 'tag', ['sebone2', 'kao'], 0.005))
     return parts
 
 
@@ -416,7 +446,7 @@ def dog_paint(fr, P, tag):
     if tag == 'eye':
         out = np.tile(IRIS, (n, 1))
         for s in (1, -1):
-            c = H(0.47, 0.08, 0.255 * s)  # the eye's centre (as dog() puts it)
+            c = DOG_EYE(H, s)  # the eye's centre (as dog() puts it)
             v = P - c
             v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
             look = unit(HR[:, 2] * 0.8 + HR[:, 0] * 0.55 * s)
@@ -515,7 +545,7 @@ def fox(fr, variant=''):
     # a slim body: chest, ribs into a narrow waist, small haunches
     add(Part(Egg(sh + [0, -0.22, 0.45], (0.66, 0.86, 0.78)), 'fur', ['sebone2', 'arm_hidari', 'arm_migi'], 0.3))
     add(Part(Cone(sh + [0, -0.12, 0.1], hip + [0, 0.1, 0.45], 0.7, 0.56), 'fur', spine, 0.3))
-    add(Part(Egg(hip + [0, 0.15, -0.05], (0.62, 0.6, 0.66)), 'fur', ['kosibone', 'upleg_hidari', 'upleg_migi'], 0.28))
+    add(Part(Egg(hip + [0, 0.12, -0.05], (0.72, 0.6, 0.68)), 'fur', ['kosibone', 'upleg_hidari', 'upleg_migi'], 0.32))
     # neck, a fluffy ruff at the throat
     n0, n1 = sh + [0, 0.12, 0.6], H(-0.3, -0.2)
     add(Part(Cone(n0, n1, 0.52, 0.4), 'fur', ['sebone2', 'kao'], 0.22))
@@ -529,13 +559,15 @@ def fox(fr, variant=''):
     for s in (1, -1):
         add(Part(Cone(H(0.1, -0.1, 0.2 * s), H(-0.18, -0.18, 0.36 * s), 0.16 * z, 0.06 * z), 'fur', ['kao'], 0.16 * z))
         add(Part(Eg(H(0.3, 0.14, 0.15 * s), (0.13, 0.1, 0.14)), 'fur', ['kao'], 0.08 * z))
-    snout = Cone(H(0.3, -0.08), H(1.08, -0.2), 0.22 * z, 0.075 * z)
+    for s in (1, -1):  # cheek and brow fill round the eyes, so they sit in the face, not on its sides
+        add(Part(Eg(H(0.26, -0.04, 0.15 * s), (0.12, 0.11, 0.15)), 'fur', ['kao'], 0.1 * z))
+    snout = Cone(H(0.3, -0.08), H(1.08, -0.2), 0.25 * z, 0.09 * z)
     add(Part(Squash(snout, H(0.7, -0.14), HR[:, 0], 0.85), 'fur', ['kao'], 0.12 * z))
     add(Part(Cone(H(0.28, -0.26), H(0.92, -0.29), 0.13 * z, 0.05 * z), 'fur', ['kuti', 'kao'], 0.06 * z))
     add(Part(Eg(H(1.1, -0.19), (0.075, 0.06, 0.06)), 'nose', ['kao'], 0.03 * z))
-    fr.eyes = [(H(0.4, 0.09, 0.2 * s), 0.08 * z) for s in (1, -1)]
-    for s in (1, -1):  # almond eyes, set forward and a little up
-        add(Part(Squash(Ball(H(0.4, 0.09, 0.2 * s), 0.08 * z), H(0.4, 0.09, 0.2 * s), HR[:, 1], 0.8), 'eye', ['kao'], 0.012))
+    fr.eyes = [(FOX_EYE(H, s), 0.085 * z) for s in (1, -1)]
+    for s in (1, -1):  # almond eyes, set forward and a little up, sunk into the face
+        add(Part(Squash(Ball(FOX_EYE(H, s), 0.085 * z), FOX_EYE(H, s), HR[:, 1], 0.75), 'eye', ['kao'], 0.012))
     # enormous ears standing up and out, cupped to the front
     for s in (1, -1):
         base, tip = H(-0.1, 0.24, 0.25 * s), H(-0.26, 1.42, 0.72 * s)
@@ -548,12 +580,12 @@ def fox(fr, variant=''):
     # slender legs, small neat paws
     for s in (1, -1):
         A, E, W = fr.J(side('arm', s)), fr.J(side('farm', s)), fr.J(side('te', s))
-        add(Part(Egg(A + [-0.2 * s, -0.25, 0], (0.2, 0.34, 0.28)), 'fur', [side('arm', s), 'sebone2'], 0.3))
-        add(Part(Cone(A, E, 0.28, 0.18), 'fur', [side('arm', s)], 0.15))
+        add(Part(Egg(A + [-0.22 * s, -0.25, 0], (0.18, 0.34, 0.22)), 'fur', [side('arm', s), 'sebone2'], 0.4))
+        add(Part(upper_arm(A, E, s, 0.27, 0.18), 'fur', [side('arm', s)], 0.22))
         add(Part(Cone(E, W, 0.18, 0.13), 'leg', [side('farm', s)], 0.1))
         parts.extend(paw(fr, side('te', s), s, 0.24, 0.15, tag='legpaw'))
         U, L, Fo, T = (fr.J(side(n, s)) for n in ('upleg', 'leg', 'foot', 'toe'))
-        add(Part(Cone(U + [-0.14 * s, -0.1, 0.05], L, 0.34, 0.22), 'fur', [side('upleg', s), 'kosibone'], 0.3))
+        add(Part(thigh(U, L, s, 0.36, 0.21), 'fur', [side('upleg', s), 'kosibone'], 0.36))
         add(Part(Cone(L, Fo, 0.22, 0.135), 'leg', [side('leg', s)], 0.12))
         add(Part(Cone(Fo, T, 0.135, 0.125), 'leg', [side('foot', s)], 0.08))
         parts.extend(paw(fr, side('toe', s), s, 0.24, 0.145, tag='legpaw'))
@@ -574,7 +606,7 @@ def fox_paint(fr, P, tag):
     if tag == 'nose':
         return np.tile(NOSE, (n, 1))
     if tag == 'eye':
-        return eye_paint(fr, P, lambda s: H(0.4, 0.09, 0.2 * s), AMBER, 0.6)
+        return eye_paint(fr, P, lambda s: FOX_EYE(H, s), AMBER, 0.6)
     q = (P - K) @ HR / fr.hs
     y = P[:, 1]
     back = ss(2.9, 3.5, y)
@@ -624,7 +656,7 @@ INK = np.array([0.08, 0.07, 0.11])
 def hare(fr, variant=''):
     parts = []
     add = parts.append
-    fr.hs = 1.45
+    fr.hs = 1.6
     K, HR, H = fr.head()
     z = fr.hs
 
@@ -632,44 +664,52 @@ def hare(fr, variant=''):
         return Egg(c, np.array(r) * z, HR)
     sh = fr.J('sebone2')
     hip = (fr.J('upleg_hidari') + fr.J('upleg_migi')) / 2
-    # body: chest, a rounded back rising to a big rump
-    add(Part(Egg(sh + [0, -0.25, 0.3], (0.66, 0.78, 0.72)), 'fur', ['sebone2', 'arm_hidari', 'arm_migi'], 0.35))
-    add(Part(Cone(sh + [0, 0.0, 0.0], hip + [0, 0.15, 0.3], 0.72, 0.84), 'fur', ['sebone1', 'sebone2', 'kosibone'], 0.4))
-    add(Part(Egg(hip + [0, -0.05, -0.2], (0.68, 0.9, 0.9)), 'fur', ['kosibone', 'upleg_hidari', 'upleg_migi'], 0.35))
-    # a short thick neck up to the head
-    add(Part(Cone(sh + [0, 0.25, 0.45], H(-0.2, -0.25), 0.5, 0.4), 'fur', ['sebone2', 'kao'], 0.25))
-    # head: round skull, fluffy cheeks, a short muzzle whose front carries the nose, big eyes on the sides
-    add(Part(Eg(H(0.0, 0.05), (0.42, 0.4, 0.46)), 'fur', ['kao'], 0.12 * z))
+    # body: a compact loaf: a full chest, a round back rising to a big rump, a soft belly between
+    add(Part(Egg(sh + [0, -0.2, 0.3], (0.72, 0.8, 0.78)), 'fur', ['sebone2', 'arm_hidari', 'arm_migi'], 0.4))
+    add(Part(Cone(sh + [0, 0.05, 0.0], hip + [0, 0.15, 0.2], 0.8, 0.92), 'fur', ['sebone1', 'sebone2', 'kosibone'], 0.45))
+    add(Part(Egg(hip + [0, -0.02, -0.12], (0.84, 0.95, 0.86)), 'fur', ['kosibone', 'upleg_hidari', 'upleg_migi'], 0.4))
+    add(Part(Egg((sh + hip) / 2 + [0, -0.45, 0], (0.7, 0.55, 0.8)), 'fur', ['sebone1', 'kosibone'], 0.4))
+    add(Part(Egg(sh + [0, -0.5, 0.75], (0.48, 0.5, 0.42)), 'fur', ['sebone2'], 0.3))  # a fluffy chest ruff
+    # no long neck: a thick scruff joins the head straight onto the shoulders
+    back_of_head = H(-0.28, -0.05)
+    add(Part(Egg((sh + [0, 0.3, 0.55] + back_of_head) / 2, (0.56, 0.6, 0.55)), 'fur', ['sebone2', 'kao'], 0.35))
+    # head: a round skull, full cheeks, a short soft muzzle of two whisker pads, a small nose and chin
+    add(Part(Eg(H(0.0, 0.06), (0.48, 0.46, 0.5)), 'fur', ['kao'], 0.16 * z))
     for s in (1, -1):
-        add(Part(Eg(H(0.12, -0.14, 0.24 * s), (0.22, 0.22, 0.26)), 'fur', ['kao'], 0.14 * z))
-        add(Part(Ball(H(0.44, -0.16, 0.09 * s), 0.12 * z), 'fur', ['kao'], 0.08 * z))  # whisker pads
-    add(Part(Eg(H(0.3, -0.08), (0.24, 0.22, 0.22)), 'fur', ['kao'], 0.12 * z))
-    add(Part(Eg(H(0.5, -0.06), (0.075, 0.055, 0.045)), 'nose', ['kao'], 0.03 * z))
-    add(Part(Eg(H(0.36, -0.3), (0.1, 0.06, 0.1)), 'fur', ['kuti', 'kao'], 0.06 * z))
-    fr.eyes = [(H(0.2, 0.08, 0.31 * s), 0.1 * z) for s in (1, -1)]
+        add(Part(Eg(H(0.12, -0.14, 0.27 * s), (0.25, 0.24, 0.28)), 'fur', ['kao'], 0.16 * z))  # cheeks
+        add(Part(Eg(H(0.42, -0.15, 0.1 * s), (0.13, 0.12, 0.13)), 'fur', ['kao'], 0.08 * z))  # whisker pads
+        add(Part(Eg(H(0.2, 0.2, 0.2 * s), (0.12, 0.08, 0.14)), 'fur', ['kao'], 0.1 * z))  # brows over the eyes
+    add(Part(Eg(H(0.3, -0.06), (0.22, 0.2, 0.22)), 'fur', ['kao'], 0.14 * z))
+    add(Part(Eg(H(0.52, -0.06), (0.06, 0.045, 0.04)), 'nose', ['kao'], 0.025 * z))
+    add(Part(Eg(H(0.36, -0.3), (0.09, 0.06, 0.09)), 'fur', ['kuti', 'kao'], 0.06 * z))
+    fr.eyes = [(HARE_EYE(H, s), 0.125 * z) for s in (1, -1)]
     for s in (1, -1):
-        add(Part(Ball(H(0.2, 0.08, 0.31 * s), 0.1 * z), 'eye', ['kao'], 0.015))
-    # long ears standing up and a little back, hollowed in front
+        add(Part(Ball(HARE_EYE(H, s), 0.125 * z), 'eye', ['kao'], 0.015))
+    # long leaf ears: each one smooth ellipsoid leaf (slim root, broad past the middle, round tip), hollowed in front
     for s in (1, -1):
-        base, tip = H(-0.12, 0.3, 0.16 * s), H(-0.42, 1.75, 0.34 * s)
-        n = unit(HR[:, 2] * 0.8 + HR[:, 0] * 0.5 * s)
-        mid = (base + tip) / 2
-        add(Part(Squash(Cone(base, tip, 0.15 * z, 0.13 * z), mid, n, 0.4), 'ear', ['kao', side('mimi', s)], 0.06 * z))
-        ax = tip - base
-        hollow = Cone(base + ax * 0.12 + n * 0.06, tip - ax * 0.08 + n * 0.05, 0.1 * z, 0.08 * z)
-        add(Part(Squash(hollow, mid + n * 0.05, n, 0.3), 'earin', ['kao', side('mimi', s)], 0.02, 'cut'))
-    # slim front legs, small round forepaws
+        root, tip = H(-0.12, 0.28, 0.22 * s), H(-0.42, 1.78, 0.44 * s)
+        along = unit(tip - root)
+        n = unit(HR[:, 2] * 0.85 + HR[:, 0] * 0.45 * s)
+        n = unit(n - (n @ along) * along)
+        R = np.stack([np.cross(along, n), along, n], 1)
+        L = np.linalg.norm(tip - root)
+        ear = [side('mimi', s), 'kao']
+        c = root + along * L * 0.56
+        add(Part(Egg(c, (0.2 * z, L * 0.56, 0.075 * z), R), 'ear', ear, 0.03 * z))
+        add(Part(Cone(root - along * 0.1, root + along * 0.4, 0.1 * z, 0.12 * z), 'ear', ear, 0.08 * z))
+        add(Part(Egg(c + along * 0.05 + n * 0.07 * z, (0.13 * z, L * 0.44, 0.05 * z), R), 'earin', ear, 0.02, 'cut'))
+    # short sturdy front legs, round forepaws
     for s in (1, -1):
         A, E, W = fr.J(side('arm', s)), fr.J(side('farm', s)), fr.J(side('te', s))
-        add(Part(Cone(A + [-0.1 * s, 0, 0], E, 0.31, 0.21), 'fur', [side('arm', s)], 0.2))
-        add(Part(Cone(E, W, 0.19, 0.155), 'fur', [side('farm', s)], 0.1))
-        parts.extend(paw(fr, side('te', s), s, 0.22, 0.16, toes=False, tag='paw'))
-        # big round haunches, long hind feet flat on the ground
+        add(Part(Cone(A + [-0.12 * s, 0.1, 0], E, 0.34, 0.23), 'fur', [side('arm', s)], 0.25))
+        add(Part(Cone(E, W, 0.22, 0.18), 'fur', [side('farm', s)], 0.12))
+        parts.extend(paw(fr, side('te', s), s, 0.26, 0.19, toes=False, tag='paw'))
+        # big round haunches that hide the thigh down to the hock, long hind feet flat on the ground
         U, L, Fo, T = (fr.J(side(n, s)) for n in ('upleg', 'leg', 'foot', 'toe'))
-        add(Part(Egg((U + L) / 2 + [0.16 * s, 0.0, -0.15], (0.36, 0.7, 0.72)), 'fur', [side('upleg', s), 'kosibone'], 0.3))
-        add(Part(Cone(L + [0.05 * s, 0, 0], Fo, 0.3, 0.18), 'fur', [side('leg', s)], 0.18))
-        add(Part(Cone(Fo, T, 0.17, 0.16), 'fur', [side('foot', s)], 0.1))
-        parts.extend(paw(fr, side('toe', s), s, 0.42, 0.17, toes=False, tag='paw'))
+        add(Part(Egg((U + L) / 2 + [0.1 * s, 0.05, -0.05], (0.42, 0.78, 0.9)), 'fur', [side('upleg', s), 'kosibone'], 0.35))
+        add(Part(Cone(L + [0.04 * s, 0.05, 0], Fo, 0.32, 0.22), 'fur', [side('leg', s)], 0.2))
+        add(Part(Cone(Fo, T, 0.21, 0.18), 'fur', [side('foot', s)], 0.12))
+        parts.extend(paw(fr, side('toe', s), s, 0.48, 0.2, toes=False, tag='paw'))
     # a cotton tail on the rump
     rump = hip + [0, 0.3, -1.05]
     add(Part(Ball(rump, 0.3), 'tail', ['o1', 'kosibone'], 0.12))
@@ -683,7 +723,7 @@ def hare_paint(fr, P, tag):
     if tag == 'nose':
         return np.tile(ROSE, (n, 1))
     if tag == 'eye':
-        return eye_paint(fr, P, lambda s: H(0.2, 0.08, 0.31 * s), INK * 2, 0.9)
+        return eye_paint(fr, P, lambda s: HARE_EYE(H, s), INK * 2, 0.9)
     if tag == 'earin':
         return LILAC
     if tag == 'tail':

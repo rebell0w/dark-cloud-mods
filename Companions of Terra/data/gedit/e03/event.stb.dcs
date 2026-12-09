@@ -2188,8 +2188,8 @@ func cot_cat() {
     SET_NPC_MOTION(0, 2);
     NPC_DRAW(1, 0);
     NPC_DRAW_SHADOW(1, 0);
-    cot_put(0, v0, v1, v2, v6, v7, 60.0, 0.0, 0.0);
-    SET_NPC_ROT(0, 0.0, v4 + 3.1416, 0.0);
+    cot_put(0, v0, v1, v2, v6, v7, -34.0, 6.0, 0.0);
+    SET_NPC_ROT(0, 0.0, v4 + 0.0, 0.0);
     SET_CURRENT_DIR("gedit/e01/chara/");
     LOAD_CHR_FILE("c04b.chr");
     cot_load();
@@ -2201,26 +2201,28 @@ func cot_cat() {
     NPC_DRAW_SHADOW(1, 1);
     cot_put(1, v0, v1, v2, v6, v7, 26.0, -28.0, 0.0);
     SET_NPC_ROT(1, 0.0, v4 + 1.5708, 0.0);
-    cot_cam(v0, v1, v2, v6, v7, -24.0, 12.0, 18.0);
-    cot_ref(v0, v1, v2, v6, v7, 60.0, 0.0, 6.0);
+    cot_cam(v0, v1, v2, v6, v7, 22.0, -8.0, 16.0);
+    cot_ref(v0, v1, v2, v6, v7, -34.0, 6.0, 6.0);
     FADE_IN(30);
     cot_fade();
     cot_say(9300, 2, 1, 330, 260);
+    SET_NPC_MOTION(0, 2, 0.3);
     v8 = 0;
-    while (v8 <= 110) {
-        v9 = (float)v8 / 110.0;
+    while (v8 <= 170) {
+        v9 = (float)v8 / 170.0;
         v10 = v9 * v9 * (3.0 - 2.0 * v9);
-        cot_cam(v0, v1, v2, v6, v7, 40.0 + -20.0 * v10, -20.0 + -4.0 * v10, 12.0);
-        cot_ref(v0, v1, v2, v6, v7, 60.0 + -48.0 * v10, 0.0, 6.0);
-        cot_put(0, v0, v1, v2, v6, v7, 60.0 + -48.0 * v9, 0.0, 0.0);
+        cot_cam(v0, v1, v2, v6, v7, 22.0 + -6.0 * v10, -8.0 + -6.0 * v10, 16.0 + -4.0 * v10);
+        cot_ref(v0, v1, v2, v6, v7, -34.0 + 25.0 * v10, 6.0 + -6.0 * v10, 6.0 + -1.0 * v10);
+        cot_put(0, v0, v1, v2, v6, v7, -34.0 + 25.0 * v9, 6.0 + -6.0 * v9, 0.0);
         v8 = v8 + 1;
         wait;
     }
-    v11 = 0.0;
+    cot_cam(v0, v1, v2, v6, v7, 14.0, 16.0, 12.0);
+    cot_ref(v0, v1, v2, v6, v7, 0.0, 0.0, 5.0);
     v8 = 0;
-    while (v8 <= 120) {
-        v11 = (float)v8 / 120.0 * 6.2832;
-        cot_put(0, v0, v1, v2, v6, v7, 12.0 * cos(v11), 12.0 * sin(v11), 0.0);
+    while (v8 <= 190) {
+        v11 = 3.1416 + (float)v8 / 190.0 * 3.1416;
+        cot_put(0, v0, v1, v2, v6, v7, 9.0 * cos(v11), 9.0 * sin(v11), 0.0);
         SET_NPC_ROT(0, 0.0, v4 + 3.1416 - v11 - 1.5708, 0.0);
         v8 = v8 + 1;
         wait;
@@ -2228,7 +2230,7 @@ func cot_cat() {
     SET_NPC_ROT(0, 0.0, v4 + 3.1416, 0.0);
     SET_NPC_MOTION(0, 1);
     cot_cam(v0, v1, v2, v6, v7, 24.0, -8.0, 12.0);
-    cot_ref(v0, v1, v2, v6, v7, 12.0, 0.0, 7.0);
+    cot_ref(v0, v1, v2, v6, v7, 9.0, 0.0, 6.0);
     cot_say(9301, 2, 0, 320, 224);
     cot_cam(v0, v1, v2, v6, v7, 34.0, 6.0, 15.0);
     cot_ref(v0, v1, v2, v6, v7, 26.0, -28.0, 14.0);

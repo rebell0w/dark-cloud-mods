@@ -587,7 +587,11 @@ void ReunionStep(bool can_start) {
 }
 
 int TakeSceneEvent() {
-    return std::exchange(s_event_program, 0);
+    const int program = std::exchange(s_event_program, 0);
+    if (program > 0) {
+        FaceSceneGround(program);
+    }
+    return program;
 }
 
 void SceneEventState(bool event_running) {
@@ -606,6 +610,10 @@ void SceneEventState(bool event_running) {
         s_frames = 0;
         std::println("companions: no cutscene {}, the pages tell the scene", 900 + s_scene);
     }
+}
+
+bool SceneEventActive() {
+    return s_page == kEventPage && s_event_seen;
 }
 
 bool ReunionShowing() {
@@ -775,7 +783,7 @@ Look LookOf(int index) {
     if (index == 4) {
         // Xiao's rig under a name of its own (c04fox.mod.gltf: a fennec, big ears, long muzzle, bushy black-tipped
         // tail). Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run.
-        return {"gedit/e01/chara/c04fox.chr", 1.0f, 0, 1, 2, 4, false};
+        return {"gedit/e01/chara/c04fox.chr", 1.0f, 0, 1, 2, 4, false, false, false, 0.1786f, 0.6f};
     }
     if (index == 3) {
         // Xiao's rig under a name of its own (c04hcat.mod.gltf: slate tabby, white paws, green eyes, a navy
@@ -785,7 +793,7 @@ Look LookOf(int index) {
     if (index == 2) {
         // Xiao's rig under a name of its own (c04hare.mod.gltf: long ears, a puff of a tail, silver with a gold
         // crescent). Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run; it hops as it goes.
-        return {"gedit/e01/chara/c04hare.chr", 0.95f, 0, 1, 2, 4, false, true};
+        return {"gedit/e01/chara/c04hare.chr", 0.95f, 0, 1, 4, 4, false, true, false, 0.4583f, 0.4583f}; // always bounds
     }
     if (index == 1) {
         // Mr. Moustache's rig under a name of its own (c04owl.mod.gltf: tawny, no moustache, brows or glasses).
@@ -794,7 +802,7 @@ Look LookOf(int index) {
     }
     // Xiao's rig under a name of its own (c04dog.mod.gltf), with the festival bandana once Inseparable.
     // Motions: 0 idle, 1 sit, 2 walk, 3 brace, 4 run.
-    return {Inseparable("dog") ? "gedit/e01/chara/c04dogb.chr" : "gedit/e01/chara/c04dog.chr", 1.3f, 0, 1, 2, 4, false};
+    return {Inseparable("dog") ? "gedit/e01/chara/c04dogb.chr" : "gedit/e01/chara/c04dog.chr", 1.3f, 0, 1, 2, 4, false, false, false, 0.1667f, 0.5769f};
 }
 
 int HomeTown(int index) {

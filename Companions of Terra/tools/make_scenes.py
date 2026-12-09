@@ -20,6 +20,8 @@ MOD = os.path.dirname(HERE)
 ROOT = os.path.dirname(os.path.dirname(MOD))  # DarkCloudPC
 sys.path.insert(0, os.path.join(ROOT, 'ModManager'))
 import dcscript  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pet_motion  # noqa: E402
 
 GAME_DATA = os.path.join(ROOT, 'Chronicle', 'port', 'run', 'data')
 PI = 3.14159
@@ -249,6 +251,15 @@ def _mix(a, b, t):
 
 
 # ------------------------------------------------------------------------------------------------- the scenes
+CALM = 0.05  # keys a frame a sculpted pet's idle and sit play at (companions_town.cpp kCalm)
+CAT_WALK = 0.3  # the game cat's walk at its own pace (its info.cfg), for the cat and the familiar
+
+
+def gait(species, action, scale, per_frame):
+    """The pace (keys a frame) at which a sculpted pet's gait keeps its paws planted while it moves per_frame."""
+    return per_frame / (pet_motion.reach(species, action) * scale)
+
+
 # Actor slots: 0 the companion, 1 the friend who speaks. Companion motions (their mod animations): 0 idle,
 # 1 sit, 2 walk, 3 brace, 4 run; the owl 0 perch, 2 fly; the bot 0 idle, 1 roll.
 
@@ -259,6 +270,7 @@ TALK_L = (250, 250)  # the tail's spot for a friend framed left of centre
 def dog():
     sc = Scene(900, 'cot_dog')
     sc.load(0, CHARA, 'c04dog.chr', 1.3, 0)
+    sc.motion(0, 0, CALM)
     sc.put(0, 150, 6)
     sc.face(0, PI)
     # Over Toan's shoulder, the square ahead; a dog stands far off, ears up.
@@ -267,25 +279,26 @@ def dog():
     sc('cot_fade();')
     sc.glide(90, cam=((-34, 16, 20), (-26, 12, 17)), ref=((120, 2, 10), (140, 5, 8)))
     sc.say(9300, tail=(330, 250))
-    # Low on the dog: it crouches, then runs.
+    # Low on the dog: it drops into a play bow, then gallops over.
     sc.shot((122, -12, 5), (150, 6, 7))
     sc.motion(0, 3)
     sc.wait(40)
-    sc.motion(0, 4)
-    sc.glide(80, cam=((20, -22, 6), (14, -24, 9)), ref=((150, 6, 8), (16, 1, 8)),
-             moves=[(0, (150, 6, 0), (16, 1, 0), 0)])
-    # It leaps up at him.
-    sc.shot((8, -30, 14), (9, 0, 9))
+    sc.motion(0, 4, gait('dog', 'run', 1.3, 128 / 140))
+    sc.glide(140, cam=((20, -22, 6), (14, -24, 9)), ref=((150, 6, 8), (22, 2, 8)),
+             moves=[(0, (150, 6, 0), (22, 2, 0), 0)])
+    # It slows to a trot, then wriggles in a happy play bow at his feet, tail going.
+    sc.motion(0, 2, gait('dog', 'walk', 1.3, 9 / 40))
+    sc.glide(40, cam=((14, -24, 9), (12, -22, 9)), ref=((22, 2, 8), (13, 0, 6)),
+             moves=[(0, (22, 2, 0), (13, 0, 0), 0)])
     sc.motion(0, 3)
-    sc.glide(26, moves=[(0, (16, 1, 0), (11, 0, 0), 10)])
-    sc.glide(18, moves=[(0, (11, 0, 0), (13, 0, 0), 5)])
-    sc.motion(0, 1)
+    sc.wait(60)
+    sc.motion(0, 1, CALM)
     sc.say(9301)
     # Renee, from her doorway; the camera settles on the two of them.
     sc.glide(150, cam=((-24, 32, 24), (-12, 22, 15)), ref=((10, 0, 10), (12, 0, 8)))
     sc.say(9302)
     sc.shot((22, -6, 6), (12, 0, 9))
-    sc.motion(0, 0)
+    sc.motion(0, 0, CALM)
     sc.wait(70)
     return sc
 
@@ -309,8 +322,11 @@ def familiar():
     # Ruby steps up.
     sc.shot((40, -2, 14), (24, -28, 14))
     sc.say(9312, tail=TALK_L)
-    sc.glide(80, moves=[(0, (40, 0, 10), (14, 4, 7), 0)],
+    # It pads down the air to him, still floating, its paws walking.
+    sc.motion(0, 2, CAT_WALK * 0.8)
+    sc.glide(150, moves=[(0, (40, 0, 10), (14, 4, 7), 0)],
              cam=((-20, 18, 18), (-14, 14, 15)), ref=((30, 0, 10), (12, 2, 9)))
+    sc.motion(0, 0)
     sc.wait(50)
     return sc
 
@@ -321,7 +337,7 @@ def owl():
     sc.put(0, 130, 40, 70)
     sc.face(0, PI)
     sc.load(1, 'gedit/e02/chara/', 'p32a.chr', 1.0, 0)
-    sc.put(1, 28, -30)
+    sc.put(1, 28, -30, 0.6)  # the elder is short: a touch up, so the grass doesn't swallow him
     sc.face(1, PI / 2)
     sc.shot((-10, 8, 12), (90, 30, 50))
     sc('FADE_IN(30);')
@@ -332,7 +348,8 @@ def owl():
              moves=[(0, (130, 40, 70), (12, 3, 17), 0)])
     sc.motion(0, 0)
     sc.say(9301)
-    sc.shot((30, 4, 16), (28, -30, 14))
+    # From above, looking down over the tall grass at the little elder (a low shot shows only grass and his head).
+    sc.shot((34, -4, 27), (28, -30, 7))
     sc.say(9302, tail=TALK_L)
     sc.shot((22, 10, 18), (12, 3, 16))
     sc.wait(60)
@@ -342,6 +359,7 @@ def owl():
 def hare():
     sc = Scene(903, 'cot_hare')
     sc.load(0, CHARA, 'c04hare.chr', 0.95, 1)
+    sc.motion(0, 1, CALM)
     # Brownboo's walkways are narrow: it starts straight ahead on Toan's path.
     sc.put(0, 52, 0)
     sc.face(0, PI)
@@ -349,12 +367,13 @@ def hare():
     sc('FADE_IN(30);')
     sc('cot_fade();')
     sc.say(9300, tail=(330, 260))
-    # It bounds over in three hops.
-    sc.motion(0, 4)
+    # It bounds over: six low bounds, one gallop loop (16 keys) each.
+    sc.motion(0, 4, 1.0)
     sc.shot((-18, -14, 14), (34, 0, 6))
-    for a, b in (((52, 0), (38, 0)), ((38, 0), (25, 1)), ((25, 1), (13, 1))):
-        sc.glide(22, moves=[(0, (a[0], a[1], 0), (b[0], b[1], 0), 8)], ref=((a[0], a[1], 6), (b[0], b[1], 6)))
-    sc.motion(0, 1)
+    spots = [(52 - (52 - 13) * k / 6, k / 6) for k in range(7)]
+    for a, b in zip(spots, spots[1:]):
+        sc.glide(16, moves=[(0, (a[0], a[1], 0), (b[0], b[1], 0), 2.5)], ref=((a[0], a[1], 6), (b[0], b[1], 6)))
+    sc.motion(0, 1, CALM)
     sc.shot((22, -10, 6), (12, 1, 6))
     sc.say(9301)
     sc.glide(100, cam=((-20, 24, 20), (-12, 16, 15)), ref=((12, 0, 10), (12, 1, 8)))
@@ -366,30 +385,33 @@ def hare():
 def cat():
     sc = Scene(904, 'cot_cat')
     sc.load(0, CHARA, 'c04hcat.chr', 1.1, 2)
-    sc.put(0, 60, 0)
-    sc.face(0, PI)
+    # It comes up behind Toan, along the way he came (ground he has just walked, not over the water).
+    sc.put(0, -34, 6)
+    sc.face(0, 0)
     sc.load(1, CHARA, 'c04b.chr', 1.0, 0, cfg='base.cfg')  # c04b has no info.cfg
     sc.put(1, 26, -28)
     sc.face(1, PI / 2)
-    sc.shot((-24, 12, 18), (60, 0, 6))
+    sc.shot((22, -8, 16), (-34, 6, 6))
     sc('FADE_IN(30);')
     sc('cot_fade();')
     sc.say(9300, tail=(330, 260))
-    # Up the pier, then once round his legs.
-    sc.glide(110, cam=((40, -20, 12), (20, -24, 12)), ref=((60, 0, 6), (12, 0, 6)),
-             moves=[(0, (60, 0, 0), (12, 0, 0), 0)])
-    sc('v11 = 0.0;')
+    # An unhurried walk up to his heels (about a cat's walking pace) ...
+    sc.motion(0, 2, CAT_WALK)
+    sc.glide(170, cam=((22, -8, 16), (16, -14, 12)), ref=((-34, 6, 6), (-9, 0, 5)),
+             moves=[(0, (-34, 6, 0), (-9, 0, 0), 0)])
+    # ... then half way round his legs, rubbing past them, to sit in front of him.
+    sc.shot((14, 16, 8), (0, 0, 5))
     sc('v8 = 0;')
-    sc('while (v8 <= 120) {')
-    sc('    v11 = (float)v8 / 120.0 * 6.2832;')
-    sc('    cot_put(0, v0, v1, v2, v6, v7, 12.0 * cos(v11), 12.0 * sin(v11), 0.0);')
+    sc('while (v8 <= 190) {')
+    sc('    v11 = 3.1416 + (float)v8 / 190.0 * 3.1416;')
+    sc('    cot_put(0, v0, v1, v2, v6, v7, 9.0 * cos(v11), 9.0 * sin(v11), 0.0);')
     sc('    SET_NPC_ROT(0, 0.0, v4 + 3.1416 - v11 - 1.5708, 0.0);')
     sc('    v8 = v8 + 1;')
     sc('    wait;')
     sc('}')
     sc.face(0, PI)
     sc.motion(0, 1)
-    sc.shot((24, -8, 7), (12, 0, 7))
+    sc.shot((24, -8, 7), (9, 0, 6))
     sc.say(9301)
     sc.shot((34, 6, 15), (26, -28, 14))
     sc.say(9302, tail=TALK_L)
@@ -400,6 +422,7 @@ def cat():
 def fox():
     sc = Scene(905, 'cot_fox')
     sc.load(0, CHARA, 'c04fox.chr', 1.0, 0)
+    sc.motion(0, 0, CALM)
     sc.put(0, 80, 34)
     sc.face(0, PI + 0.5)
     sc.load(1, 'gedit/e04/chara/', 'c10a.chr', 1.0, 0)
@@ -410,14 +433,14 @@ def fox():
     sc('cot_fade();')
     sc.say(9300, tail=(330, 250))
     # It edges out of the shade, then trots over.
-    sc.motion(0, 2)
-    sc.glide(90, moves=[(0, (80, 34, 0), (56, 20, 0), 0)], ref=((80, 34, 7), (56, 20, 7)))
+    sc.motion(0, 2, gait('fox', 'walk', 1.0, 27.8 / 140))
+    sc.glide(140, moves=[(0, (80, 34, 0), (56, 20, 0), 0)], ref=((80, 34, 7), (56, 20, 7)))
     sc.face(0, PI + 0.3)
-    sc.motion(0, 4)
+    sc.motion(0, 4, gait('fox', 'run', 1.0, 45.3 / 70))
     sc.shot((-16, 24, 10), (40, 10, 6))
-    sc.glide(50, moves=[(0, (56, 20, 0), (14, 3, 0), 0)], ref=((56, 20, 6), (14, 3, 6)))
+    sc.glide(70, moves=[(0, (56, 20, 0), (14, 3, 0), 0)], ref=((56, 20, 6), (14, 3, 6)))
     sc.face(0, PI)
-    sc.motion(0, 1)
+    sc.motion(0, 1, CALM)
     sc.shot((24, -8, 7), (13, 3, 7))
     sc.say(9301)
     sc.shot((36, 6, 15), (28, -30, 15))

@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rig_shape import _m2q, _q2m  # noqa: E402
 
 ACTIONS = {'idle': 10, 'sit': 10, 'walk': 20, 'brace': 10, 'run': 16}  # keys (at 30 a second) each loop takes
-SUB = 2  # keys written per game key
+SUB = 4  # keys written per game key (the idle plays slowly: companions_town.cpp kCalm)
 
 
 def unit(v):
@@ -57,20 +57,29 @@ def ss(x):
 # paw: front contact (x, z offset from the shoulder), hind contact (x, z offset from the hip); wrist/toe heights;
 # meta: the hind foot's angle up from the ground (deg); walk/run: stride, lift, stance share, phase of each paw
 # (LF, RF, LH, RH), body bob; tail: carriage and wag; ears: 'flop' or 'stand'.
+# walk is a trot (diagonal pairs, two beats a loop), run a gallop (a short stance, the body flying between strides);
+# the game plays them as fast as the ground goes by (companions_town.cpp Gait, from reach() below), so paws stay put.
 SPECIES = {
     'dog': dict(front=(0.42, 0.25), hind=(0.5, -0.1), wrist=0.3, toe=0.17, meta=68,
-                walk=dict(stride=0.95, lift=0.32, stance=0.62, phase=(0.25, 0.75, 0.0, 0.5), bob=0.06, pitch=1.5),
-                run=dict(stride=1.9, lift=0.5, stance=0.38, phase=(0.55, 0.62, 0.0, 0.08), bob=0.22, pitch=7, flex=13),
-                wag=24, wag_idle=30, tail_up=10, ears='flop'),
+                walk=dict(stride=1.5, lift=0.38, stance=0.45, phase=(0.0, 0.5, 0.5, 0.0), bob=0.07, pitch=1.2),
+                run=dict(stride=2.4, lift=0.6, stance=0.26, phase=(0.5, 0.58, 0.0, 0.08), bob=0.3, pitch=8, flex=16),
+                wag=24, wag_idle=26, tail_up=10, ears='flop'),
     'fox': dict(front=(0.36, 0.25), hind=(0.42, -0.12), wrist=0.27, toe=0.15, meta=68,
-                walk=dict(stride=1.0, lift=0.3, stance=0.6, phase=(0.25, 0.75, 0.0, 0.5), bob=0.05, pitch=1.2),
-                run=dict(stride=2.0, lift=0.5, stance=0.36, phase=(0.55, 0.62, 0.0, 0.08), bob=0.2, pitch=6, flex=12),
+                walk=dict(stride=1.5, lift=0.34, stance=0.42, phase=(0.0, 0.5, 0.5, 0.0), bob=0.05, pitch=1.0),
+                run=dict(stride=2.4, lift=0.6, stance=0.25, phase=(0.5, 0.58, 0.0, 0.08), bob=0.28, pitch=7, flex=15),
                 wag=10, wag_idle=8, tail_up=-6, ears='stand'),
     'hare': dict(front=(0.32, 0.3), hind=(0.42, 0.75), wrist=0.24, toe=0.12, meta=7, crouch=0.6, crouch_head=0.85,
-                 walk=dict(stride=0.9, lift=0.22, stance=0.5, phase=(0.45, 0.5, 0.0, 0.03), bob=0.14, pitch=-4, flex=5),
-                 run=dict(stride=1.4, lift=0.32, stance=0.42, phase=(0.45, 0.52, 0.0, 0.04), bob=0.24, pitch=-6, flex=7),
+                 walk=dict(stride=1.3, lift=0.26, stance=0.42, phase=(0.45, 0.5, 0.0, 0.03), bob=0.18, pitch=-5, flex=7),
+                 run=dict(stride=2.2, lift=0.36, stance=0.3, phase=(0.45, 0.52, 0.0, 0.04), bob=0.3, pitch=-7, flex=10),
                  wag=6, wag_idle=4, tail_up=0, ears='stand'),
 }
+
+
+def reach(species, action):
+    """How far the body goes in one motion key of a gait (model units): a paw planted for the stance share of the loop
+    slides back one stride under it."""
+    g = SPECIES[species][action]
+    return g['stride'] / (g['stance'] * ACTIONS[action])
 LEGS = (('arm_hidari', 'farm_hidari', 'te_hidari', None, 1, True), ('arm_migi', 'farm_migi', 'te_migi', None, -1, True),
         ('upleg_hidari', 'leg_hidari', 'foot_hidari', 'toe_hidari', 1, False),
         ('upleg_migi', 'leg_migi', 'foot_migi', 'toe_migi', -1, False))
@@ -173,12 +182,14 @@ class Poser:
         tail_lift, wag = 0.0, 0.0
         ear = 0.0
         paws = {}
-        if action == 'idle':  # breathing, a look round, a slow wag
-            trs[root][0] = trs[root][0] + [0, 0.025 * math.sin(w), 0]
-            head_turn = 7 * math.sin(w)
-            head_nod = 3 * math.sin(2 * w)
-            wag = sp['wag_idle'] * math.sin(2 * w)
-            ear = math.sin(w + 1.0)
+        if action == 'idle':  # (a slow loop, about 3 s) two breaths, a look off to one side that holds, an ear flick
+            trs[root][0] = trs[root][0] + [0, 0.02 * math.sin(2 * w), 0]
+            trs = self.turn(trs, 'sebone2', axis_angle(X, math.radians(1.2 * math.sin(2 * w))))
+            look = math.sin(w)
+            head_turn = 16 * look * abs(look)  # eases into the look and lingers there
+            head_nod = 2.5 * math.sin(2 * w + 0.6) - 3 * max(0.0, -look)
+            wag = sp['wag_idle'] * 0.6 * math.sin(2 * w)
+            ear = 0.6 * math.sin(w + 0.5) + 1.4 * math.exp(-((u - 0.72) / 0.035) ** 2)
             for leg in LEGS:
                 paws[leg] = self.stance(leg)
         elif action == 'brace':  # crouched forward, alert: a play bow for the dog, a crouch for the others

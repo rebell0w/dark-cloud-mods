@@ -2227,7 +2227,7 @@ func cot_owl() {
     SET_NPC_MOTION(1, 0);
     NPC_DRAW(1, 1);
     NPC_DRAW_SHADOW(1, 1);
-    cot_put(1, v0, v1, v2, v6, v7, 28.0, -30.0, 0.0);
+    cot_put(1, v0, v1, v2, v6, v7, 28.0, -30.0, 0.6);
     SET_NPC_ROT(1, 0.0, v4 + 1.5708, 0.0);
     cot_cam(v0, v1, v2, v6, v7, -10.0, 8.0, 12.0);
     cot_ref(v0, v1, v2, v6, v7, 90.0, 30.0, 50.0);
@@ -2246,8 +2246,8 @@ func cot_owl() {
     }
     SET_NPC_MOTION(0, 0);
     cot_say(9301, 2, 0, 320, 224);
-    cot_cam(v0, v1, v2, v6, v7, 30.0, 4.0, 16.0);
-    cot_ref(v0, v1, v2, v6, v7, 28.0, -30.0, 14.0);
+    cot_cam(v0, v1, v2, v6, v7, 34.0, -4.0, 27.0);
+    cot_ref(v0, v1, v2, v6, v7, 28.0, -30.0, 7.0);
     cot_say(9302, 2, 1, 250, 250);
     cot_cam(v0, v1, v2, v6, v7, 22.0, 10.0, 18.0);
     cot_ref(v0, v1, v2, v6, v7, 12.0, 3.0, 16.0);

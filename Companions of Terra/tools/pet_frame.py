@@ -29,13 +29,13 @@ FRAMES = {
                 turns={'kao': 0, 'sebone2': -12, 'o1': 20},
                 shifts={'kao': (0, 0.6, 0.2), 'o1': (0, 0.75, 0.15)},
                 more_lengths={'o%d' % i: 0.8 for i in range(2, 8)}),
-    'hare': dict(lengths={'sebone2': 0.6, 'mata_hidari': 0.85, 'mata_migi': 0.85, 'arm_hidari': 0.95, 'arm_migi': 0.95,
-                          'farm_hidari': 0.78, 'farm_migi': 0.78, 'te_hidari': 0.8, 'te_migi': 0.8,
+    'hare': dict(lengths={'sebone2': 0.5, 'mata_hidari': 0.85, 'mata_migi': 0.85, 'arm_hidari': 0.75, 'arm_migi': 0.75,
+                          'farm_hidari': 0.6, 'farm_migi': 0.6, 'te_hidari': 0.7, 'te_migi': 0.7,
                           'upleg_hidari': 0.6, 'upleg_migi': 0.6,
                           'leg_hidari': 0.85, 'leg_migi': 0.85, 'foot_hidari': 0.85, 'foot_migi': 0.85,
                           'toe_hidari': 1.35, 'toe_migi': 1.35},
                  turns={'kao': -30, 'sebone2': -4},
-                 shifts={'kao': (0, 1.0, 0.1)}),
+                 shifts={'kao': (0, 0.85, -0.7)}),  # the head sits back over the shoulders, no long neck
 }
 
 
