@@ -241,12 +241,12 @@ def compose(data):
 
 # ---- one swap ---------------------------------------------------------------------------------------------------------
 def family(models, m):
-    """The game's other models of the same character (Toan's second model c01s, Xiao's hand model): swapped with it."""
-    if m['kind'] != 'party' or not m.get('skin'):
-        return []
+    """The game's other models of the same thing, swapped with it: same name (the Dagger's four models), and for the
+    party the character's other models (Toan's second model c01s, Xiao's hand model)."""
     who = m['name'].split(' (')[0]
-    return [x for x in models if x is not m and (x['name'] == who or x['kind'] == 'party' and x['name'].split(' (')[0] == who
-            and x.get('skin') and set(x['skin']) <= set(m['skin']))]
+    return [x for x in models if x is not m and (x['name'] == m['name'] or m['kind'] == 'party' and m.get('skin') and (
+        x['name'] == who or x['kind'] == 'party' and x['name'].split(' (')[0] == who and x.get('skin')
+        and set(x['skin']) <= set(m['skin'])))]
 
 
 def choose(models, words, interactive):
@@ -295,7 +295,7 @@ def swap(model, words, opts, data):
         shared.add(pic)
         body, how = swap_fit.fit(src, meta, t, opts['fit'], opts['turn'], opts['size'])
         w, meshes, show, skin, keep = swap_fit.mesh_data(body, t)
-        info = {'id': m['id'], 'name': m['name'], 'source': model, 'source_key': os.path.abspath(model).lower(),
+        info = {'id': m['id'], 'name': m['name'], 'group': target['id'], 'group_name': target['name'], 'source': model, 'source_key': os.path.abspath(model).lower(),
                 'how': how, 'kind': body['kind'], 'copies': m['copies'], 'primary': [rel, si],
                 'material': t.main_material[0], 'picture': pic, 'clear_materials': sorted(t.cloth_materials()),
                 'show': show, 'keep': keep, 'options': {k: opts[k] for k in ('fit', 'turn', 'size')}}
@@ -345,9 +345,14 @@ def main():
         for s in on:
             print('%-20s %-28s <- %s  [%s]' % (s['id'], s['name'], os.path.basename(s['source']), s['how']))
         print('%d swap(s) on' % len(on))
-    elif rest[0] == '--remove':
+    elif rest[0] == '--remove':  # an id, a name, the model a group was made for (all its models), several ids, or all
         what = ' '.join(rest[1:]).strip().lower()
-        gone = [s for s in swaps() if what in ('all', s['id'].lower(), s['name'].lower())]
+        ids = {w.lower() for w in rest[1:]}
+        on = swaps()
+        gone = [s for s in on if what in ('all', s['id'].lower(), s['name'].lower(), s.get('group', '').lower(),
+                                          s.get('group_name', '').lower())]
+        if not gone and ids <= {s['id'].lower() for s in on}:
+            gone = [s for s in on if s['id'].lower() in ids]
         if not gone:
             raise SystemExit('no swap "%s" (see --swaps)' % what)
         for s in gone:

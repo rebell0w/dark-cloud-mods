@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, '.cache', 'catalog.json')
-VERSION = 6
+VERSION = 7
 
 PARTY = {'c01d': 'Toan', 'c04b': 'Xiao', 'c06b': 'Goro', 'c05a': 'Ruby', 'c10b': 'Ungaga', 'c18a': 'Osmond'}
 CHARA_CODE = {'TOAN': 'c01', 'XIAO': 'c04', 'GORO': 'c06', 'RUBY': 'c05', 'UNGAGA': 'c10', 'OSMOND': 'c18'}
@@ -116,7 +116,7 @@ def nice_name(scene, rel, kind, monsters, weapons):
         who = VILLAGERS['p%sa' % m.group(1)]
         return who if m.group(2) == 'a' else '%s (%s)' % (who, scene)
     for key in (scene, stem, scene[:-1] + 'a' if scene[-1:].isalpha() else scene):
-        if key in monsters and monsters[key]:
+        if key in monsters and monsters[key] and not monsters[key].startswith('('):  # '(DG effect ...)': not a name
             return monsters[key]
     for key in (scene, stem):
         if key in weapons:
