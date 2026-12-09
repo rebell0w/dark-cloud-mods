@@ -1667,6 +1667,12 @@ void Spawn(const std::vector<std::string_view> &args) {
         return;
     }
     CMonstorUnit &unit = *NowMonstorUnit;
+    // an event with its own models (Divine Beast Cave's first-floor tutorial) borrows the monsters' memory
+    // (MonstorModelBuffer.used = 0) until BtLoadMonstor reloads them: their scripts are garbage meanwhile
+    if (MonstorModelBuffer.used == 0 || BtEventInfo.ext_memory) {
+        Print("this floor's monsters aren't loaded right now (an event is using their memory); try again after it");
+        return;
+    }
     std::vector<int> kinds;
     for (int i = 0; i < unit.model_count && i < 9; ++i) {
         kinds.push_back(i);
