@@ -1,6 +1,6 @@
 {
   "name": "Enemies (Creation Kit)",
   "version": "1.0",
-  "author": "Claude",
+  "author": "rebel",
   "description": "Code mod: lets a project change enemy stats and drops (HP, defence, experience, money, attachment and rare drops, steal item...) - gameplay/items/enemies.json, edited in the Creation Kit's Enemies table. Needs a rebuild (Build & Play)."
 }
