@@ -11,10 +11,10 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 
 | Mod | Version | What it does |
 |---|---|---|
-| [Beyond the Walls](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beyond-the-Walls.zip) | 0.18 | Secret Backrooms dungeon: after reaching the Sun and Moon Temple, pushing into a wall can noclip you out of the world. Needs More Dungeons. |
+| [Beyond the Walls](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beyond-the-Walls.zip) | 0.19 | Secret Backrooms dungeon: after reaching the Sun and Moon Temple, pushing into a wall can noclip you out of the world. Needs More Dungeons. |
 | [Chests (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Chests-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change what dungeon chests hold. |
-| [Companions of Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Companions-of-Terra.zip) | 1.11 | Pets: find their Atla in the dungeons, then they follow you, live in town, bond with you and help (dog, owl). |
-| [Dev Tools](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dev-Tools.zip) | 0.9 | Testing aids for mod makers (jump to any dungeon floor, autosave in test runs). |
+| [Companions of Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Companions-of-Terra.zip) | 1.12 | Pets: find their Atla in the dungeons, then they follow you, live in town, bond with you and help (dog, owl, hare, cat, fox and more), each arriving in its own cutscene. Needs HD Textures. |
+| [Dev Tools](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dev-Tools.zip) | 0.10 | Testing aids for mod makers (jump to any dungeon floor, autosave in test runs). |
 | [Dungeon Floors (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dungeon-Floors-Creation-Kit.zip) | 1.0 | Lets the game load dungeon floors made in the World Editor. |
 | [Enemies (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Enemies-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change enemy stats and drops. |
 | [Fishing Overhaul](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Fishing-Overhaul.zip) | 0.4 | Fishing becomes a real sport: hooked fish fight back (reel in, mind the tension), fish change with time of day, weather and season, rare legends per spot, and a Fish Guide (Triangle). |
@@ -49,7 +49,7 @@ No installer? Each part is a normal zip: right-click → Extract All into your `
 2. Open **Dark Cloud Mod Manager**, install the zip, and double-click the mod to turn it on.
 3. Press **Build & Play**. Code mods rebuild the game, which takes a minute.
 
-Some mods need others: Beyond the Walls and More Dungeons Example need **More Dungeons**.
+Some mods need others: Beyond the Walls and More Dungeons Example need **More Dungeons**; Companions of Terra needs **HD Textures** (installed and on).
 Fishing Overhaul, Seasons and Weather work alone and add extras when they are on together.
 The Mod Manager tells you if one is missing.
 
