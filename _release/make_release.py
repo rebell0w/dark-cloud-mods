@@ -24,17 +24,31 @@ def tracked_mods():
     return sorted({f.split('/')[0] for f in files if '/' in f and os.path.isfile(os.path.join(MODS, f.split('/')[0], 'mod.json'))})
 
 
+def drop_untracked(path, tracked):
+    """dcmod pack takes every file in the mod folder; a release ships only what git has (not a player's own made
+    files, e.g. Model Swap's data/ and swaps/ made from third-party models)."""
+    with zipfile.ZipFile(path) as z:
+        keep = [(i, z.read(i)) for i in z.infolist() if i.filename in tracked]
+        dropped = len(z.infolist()) - len(keep)
+    if dropped:
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            for i, data in keep:
+                z.writestr(i, data)
+        print(f'  {dropped} file(s) not in git left out')
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     mods = tracked_mods()
     metas = {m: json.load(open(os.path.join(MODS, m, 'mod.json'), encoding='utf-8')) for m in mods}
+    files = subprocess.run(['git', 'ls-files'], cwd=MODS, capture_output=True, text=True, check=True).stdout.split('\n')
     for m in mods:
         r = subprocess.run([sys.executable, DCMOD, 'pack', m, os.path.join(out, asset(m))], cwd=MODS,
                            capture_output=True, text=True)
         print(r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip())
         if r.returncode:
             sys.exit(f'{m}: pack failed')
-    files = subprocess.run(['git', 'ls-files'], cwd=MODS, capture_output=True, text=True, check=True).stdout.split('\n')
+        drop_untracked(os.path.join(out, asset(m)), set(files))
     keep = [f for f in files if f and (f.split('/')[0] in mods or f in ('README.txt', 'MODDING_GUIDE.md'))]
     with zipfile.ZipFile(os.path.join(out, 'All-Dark-Cloud-Mods.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
         for f in keep:
