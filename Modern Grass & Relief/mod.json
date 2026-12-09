@@ -1,7 +1,7 @@
 {
   "name": "Modern Grass & Relief",
   "version": "1.0",
-  "author": "Claude",
+  "author": "rebel",
   "description": "Code mod. Thick grass and flowers in the towns that reach to the horizon and fade in smoothly as you walk (no patches popping), and depth lighting (\"relief\") on walls and ground: light and shadow follow the cracks and stones in their pictures. Characters, monsters and items are left alone. Needs a rebuild (Build & Play). Start the game with KZ_RELIEF=0 to turn the relief off, or 1.5 (up to 1.75) for more; KZ_RELIEF_LOG=1 lists which textures get it.",
   "requires": [],
   "load_after": [],
