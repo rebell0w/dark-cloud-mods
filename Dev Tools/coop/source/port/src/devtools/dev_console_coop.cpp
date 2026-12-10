@@ -36,6 +36,8 @@
 #include "coop/player_no.hpp"
 #include "dngstatusdata.hpp"
 #include "dun/gameloop.hpp" // NowMonstorUnit
+#include "editloop.hpp"     // Chara, EdInteriorFlag (pos)
+#include "frame.hpp"
 #include "itemdata.hpp"
 #include "main.hpp"
 #include "monstorunit.hpp"
@@ -73,6 +75,7 @@ enum Op : std::uint8_t {
     kHeal = 9, // every character's life and water full, ailments cured
     kGold = 10, // b = player (0: everyone), c = Gilda
     kKill = 11, // every monster of the floor falls the game's way
+    kPos = 12,  // the host's Toan to a place in the town: b = x + 32768, c = (z + 32768) | facing degrees << 16
 };
 
 struct Bind {
@@ -471,6 +474,23 @@ void ApplyAdmin(int sender, const NetCommand &command) {
                 }
             }
             break;
+        case kPos: {
+            if (mode != GAME_MODE_EDIT || EdInteriorFlag != 0 || Chara == nullptr || Chara->frame == nullptr) {
+                if (Me() == sender) {
+                    Print("pos works outdoors in a town");
+                }
+                break;
+            }
+            float at[4] = {};
+            Chara->GetPosition(at);
+            at[0] = static_cast<float>(static_cast<int>(command.b) - 32768);
+            at[2] = static_cast<float>(static_cast<int>(command.c & 0xFFFF) - 32768);
+            Chara->SetPosition(at);
+            Chara->frame->SetPosition(at);
+            Chara->SetRotation(0.0f, static_cast<float>(command.c >> 16) * 3.14159265f / 180.0f, 0.0f);
+            std::fprintf(stderr, "console: pos: Toan to %.0f %.0f %.0f\n", at[0], at[1], at[2]);
+            break;
+        }
         case kKill: {
             const int marked = KillAll();
             if (Me() == sender) {
@@ -867,7 +887,7 @@ void Help(const std::vector<std::string_view> &args) {
     Print("tpa <player>          ask to teleport to them           tpahere <player>   ask them to come to you");
     Print("tpaccept [player]     yes to the last ask (or theirs)   tpdeny [player]    no");
     Print("tp <player>  tphere <player>  tpall   at once, no asking: only with the host's debug_mode on");
-    Print("Host, with debug_mode:  give [player|all] <item> [n]   heal   gold [player|all] <n>   kill");
+    Print("Host, with debug_mode:  give [player|all] <item> [n]   heal   gold [player|all] <n>   kill   pos <x> <z> [facing]");
     Print("exec <file>   run a file of commands (dev_autoexec.txt runs at start)   echo <text>   clear");
     Print("bind <key> <command>   the key runs it with the console shut (bind alone: list)   unbind <key>");
     Print("Teleports work between players on the same map (a town, a building, a floor).");
@@ -913,6 +933,14 @@ void Execute(std::string_view line) {
         }
     } else if (command == "gold" || command == "gilda" || command == "money") {
         GoldCommand(args);
+    } else if (command == "pos" && args.size() >= 3) { // the host's Toan to x z [facing degrees], every copy alike (tests)
+        int x = 0, z = 0, facing = 0;
+        const auto num = [](std::string_view s, int &out) { return std::from_chars(s.data(), s.data() + s.size(), out).ec == std::errc{}; };
+        if (!num(args[1], x) || !num(args[2], z) || (args.size() >= 4 && !num(args[3], facing))) {
+            Print("pos <x> <z> [facing degrees]: whole numbers");
+        } else if (Admin("pos")) {
+            Send(kPos, std::clamp(x, -32767, 32767) + 32768, (std::clamp(z, -32767, 32767) + 32768) | ((((facing % 360) + 360) % 360) << 16));
+        }
     } else if (command == "kill" || command == "killall") {
         if (Admin("kill")) {
             Send(kKill, 0);
