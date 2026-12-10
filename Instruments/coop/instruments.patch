@@ -1,0 +1,472 @@
+diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+index 66801fb..0436b61 100644
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -32,6 +32,7 @@
+ #include "editloop3.hpp"
+ #include "gamemode.hpp"
+ #include "gamepad.hpp"
++#include "instrument.hpp" // Instruments mod
+ #include "langset.hpp"
+ #include "localize/localize.hpp"
+ #include "main.hpp"
+@@ -1193,6 +1194,9 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+                 std::fprintf(stderr, "tickrand %lld %d %08x\n", (long long) g_frames, (int) mode, PortRandState());
+             }
+             GameApplyLoopResult(old_main_mode, result);
++            // Instruments mod: may be taken out walking in a town or on a dungeon floor (co-op: Toan's, every copy alike)
++            InstrumentFrame(mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK && loop_counter > 2 && Chara != nullptr && !MenuOptionOpen(),
++                            mode == GAME_MODE_DUNGEON && BtGameModeFlag == BT_GAME_MODE_PLAY && BtEventMode == 0);
+             if (result == 0 && LocalizeLanguagePending() && !MenuOptionOpen() &&
+                 (mode == GAME_MODE_EDIT || mode == GAME_MODE_TITLE)) {
+                 // The language was changed in this town or title and the Options screen has closed: load
+diff --git a/port/src/coop/coop_wheel.cpp b/port/src/coop/coop_wheel.cpp
+index 5b6c5e6..5224134 100644
+--- a/port/src/coop/coop_wheel.cpp
++++ b/port/src/coop/coop_wheel.cpp
+@@ -37,6 +37,7 @@ namespace dc::game {
+ extern s32 gameTask;
+ void QuickChangeKeepLockOn(bool keep); // coop-p2controls: DunMoveChara's quick change lock-on, split out (movechara.cpp)
+ void QuickChangeLockOnBack();
++bool InstrumentHeld(); // Instruments mod (game/instrument.cpp): Toan's instrument is out
+ } // namespace dc::game
+ 
+ void CoopCharaWheelMark(int chara, float x, float y, int alpha); // coop_hud.cpp: the 1P/2P marks retail's ring draws (coop-swapmenulook)
+@@ -489,6 +490,15 @@ bool SelectOpens(Wheel &w, std::uint16_t buttons, std::uint16_t pressed, coop::P
+ // coop-dpadwheel (Jep 11-17: "D-pad Down opens the character wheel, the same ring Select opens; D-pad Up stays the element ring"):
+ // the player's D-pad Down press, with their own Character Quick Select on (game.chara_quick_select, on by default; off: the
+ // game's D-pad Down, which does nothing on a floor). Every copy alike (the agreed pads, each player's own option row).
++// Instruments mod: L3 + R3 takes Toan's instrument out (not R3's wheel), and while it is out his pad plays it (the D-pad's
++// notes, Select's instruments): his wheel stays shut.
++std::uint16_t InstrumentPressed(std::uint16_t pressed, const InputPadState &pad, coop::PlayerNum player) {
++    if (player.n() == 1 && dc::game::InstrumentHeld()) {
++        return 0;
++    }
++    return (pad.buttons & kInputL3) != 0 ? pressed & ~kInputR3 : pressed;
++}
++
+ bool DownOpens(std::uint16_t pressed, const InputPadState &pad, coop::PlayerNum player) {
+     if ((pressed & kInputDown) == 0 || (pad.buttons & kInputSelect) != 0) {
+         return false;
+@@ -1043,6 +1053,7 @@ bool StepWheel(const InputPadState &pad) {
+     SoundOwner            sound(player); // coop-menuse: its player's wheel
+ 
+     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
++    pressed = InstrumentPressed(pressed, pad, player); // Instruments mod
+     // coop-wheelcrash: her Select opens it (Jep's 2026-10-27 playtest: "P2 pressing Select no longer opens her wheel").
+     const bool    select = SelectOpens(CurWheel(), pad.buttons, pressed, player);
+ 
+@@ -1562,6 +1573,7 @@ bool StepTownWheel(const InputPadState &pad, int loaded) {
+     const int             port = player.slot();
+     SoundOwner            sound(player); // coop-menuse
+     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
++    pressed = InstrumentPressed(pressed, pad, player); // Instruments mod
+ 
+     CurWheel().held = pad.buttons;
+ 
+diff --git a/port/src/coop/netplay_cmd.hpp b/port/src/coop/netplay_cmd.hpp
+index 592fb1d..69e2966 100644
+--- a/port/src/coop/netplay_cmd.hpp
++++ b/port/src/coop/netplay_cmd.hpp
+@@ -40,6 +40,7 @@ enum NetCommandKind : std::uint8_t {
+     kCmdDialogPick = 16, // coop-pt1111e: a pointer's click on a dialog framework choice: b = the choice + 1, selected in the clicker's session on every copy (coop_town.cpp)
+     kCmdSetting = 17, // coop-soakjoin: player 1's change of a shared setting (one of netplay_hello's adopted keys) while linked: a = the key, c = its
+                       // value; every copy runs by it from that tick (netplay.cpp ApplySetting)
++    kCmdInstruments = 61, // Instruments mod (game/instrument.cpp): player 1's copy's word on whether Toan's note was on the music's beat: a = 1 yes, 0 no
+     kCmdOwnOptions = 18, // coop-settings: the sender's own Element Quick Select, Swap Keeps Lock-On and QTE Always Win: a = their bits (1, 2, 4);
+                          // every copy sets that player's row from that tick (netplay.cpp ApplyOwnOptions)
+     kCmdFishBuy = 19, // coop-fishpools2: a buy at the fishing exchange claimed: b = the item, c = its price; granted or refused on every copy (coop_inventory.cpp)
+@@ -151,6 +152,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
+         case kCmdQuestion:     // (a question between players of that group, as the next two: every copy has to have the answer, so none does)
+         case kCmdStarTrade:
+         case kCmdHostlessCall:
++        case kCmdInstruments: // (a note's timing: heard again as it is played again)
+             break;
+     }
+     return CommandEnd::kOver;
+diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+index d382a0d..e484a2e 100644
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -61,6 +61,7 @@
+ #include "gamemode.hpp"
+ #include "gamepad.hpp"
+ #include "gameutil.hpp"
++#include "instrument.hpp"
+ #include "gfx/gfx.hpp"
+ #include "healeffect.hpp"
+ #include "hit_machingun_effect.hpp"
+@@ -2116,6 +2117,7 @@ void Draw_MainUnit() {
+         TexManager.ReloadTexture(Vif1Packet, 0x1D);
+         NowWeapon->Draw();
+     }
++    InstrumentLookDraw(&CharaMain); // Instruments mod: what he plays, in his hands
+ 
+     MGSetAmbient(saved_ambient);
+     sceVu0CopyMatrix(light, saved_light);
+diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+index b236924..1f1f329 100644
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -58,6 +58,7 @@
+ #include "gamemode.hpp"
+ #include "gamepad.hpp"
+ #include "gameutil.hpp"
++#include "instrument.hpp"
+ #include "gfx/gfx.hpp"
+ #include "input/camera_zoom.hpp"
+ #include "input/mouse_look.hpp"
+@@ -3520,6 +3521,7 @@ void EditMainDraw() {
+ 
+                 draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
+                 const auto draw_start = draw_trace.Start();
++                InstrumentLookDraw(CoopTownSkinsToan() ? nullptr : Chara); // Instruments mod: what he plays, in his hands (not when he isn't drawn)
+                 // coop-worlds: player 2's copy apart draws her in Toan's place, so Toan himself is not drawn.
+                 // coop-warplight: and in his place in the order too: before the event's characters (an event's escape.chr light
+                 // drawn without depth over the player, as retail draws Toan first), not after them.
+diff --git a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
+index 7b99339..b1ce892 100644
+--- a/port/src/game/gamepad.cpp
++++ b/port/src/game/gamepad.cpp
+@@ -23,6 +23,7 @@
+ #include "mainselect.hpp"
+ #include "platform/input.hpp"
+ #include "ui/menu_pointer.hpp"
++#include "instrument.hpp" // Instruments mod
+ 
+ namespace dc::game {
+ 
+@@ -231,6 +232,9 @@ int read_pad(PAD_STATUS *status, int port, int slot) {
+             status->extended_id = 0;
+             std::copy(std::begin(kAligned), std::end(kAligned), status->actuator);
+         }
++        if (port == 0) {
++            InstrumentPad(status); // Instruments mod: Toan's pad (every copy agreed on it) plays his instrument while it is out
++        }
+         return 0;
+     }
+ 
+@@ -346,6 +350,10 @@ int read_pad(PAD_STATUS *status, int port, int slot) {
+         status->right_x = 128;
+     }
+ 
++    if (port == 0) {
++        InstrumentPad(status); // Instruments mod: the pad plays the instrument while it is out
++    }
++
+     return 0;
+ }
+ 
+diff --git a/port/src/game/gameutil.cpp b/port/src/game/gameutil.cpp
+index f4ef0ff..3424138 100644
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -39,6 +39,7 @@
+ #include "texture.hpp"
+ #include "visualvu1.hpp"
+ #include "vu0_ops.hpp"
++#include "instrument.hpp"
+ 
+ namespace dc::game {
+ 
+@@ -554,6 +555,7 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
+         for (list = motion->proc_list; list != nullptr;) {
+             list = MotionProc(frame, state, list);
+         }
++        InstrumentPoseMotion(frame); // Instruments mod: his arms hold the instrument
+ 
+         if (state->look_at != 0) {
+             if (state->look_target != nullptr) {
+@@ -578,6 +580,7 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
+     for (list2 = motion->proc_list; list2 != nullptr;) {
+         list2 = MotionProc(frame, state, list2);
+     }
++    InstrumentPoseMotion(frame); // Instruments mod
+ 
+     if (state->look_at != 0) {
+         if (state->look_target != nullptr) {
+diff --git a/port/src/game/instrument.cpp b/port/src/game/instrument.cpp
+index 89be15a..e281715 100644
+--- a/port/src/game/instrument.cpp
++++ b/port/src/game/instrument.cpp
+@@ -35,6 +35,8 @@
+ #include "savedata.hpp"
+ #include "platform/input.hpp"
+ #include "ui/framework.hpp"
++#include "coop/netplay.hpp"
++#include "coop/netplay_cmd.hpp"
+ 
+ namespace dc::game {
+ 
+@@ -599,6 +601,9 @@ bool Repeat(bool held, int &frames) {
+ }
+ 
+ void Keyboard() {
++    if (NetplayConfigured()) { // co-op: the controller alone (keys read on one PC would play on that copy alone)
++        return;
++    }
+     if (Pressed("P", S.toggle_key)) {
+         if (S.out) {
+             PutAway();
+@@ -760,16 +765,44 @@ void Flourish(std::initializer_list<int> degrees) {
+ 
+ // How a note or strum sits with the music's beat: on a beat or half beat it fills the harmony, off it drains a little.
+ // In a town, playing well in time draws tips from whoever is listening.
++void TimedApply(bool on_beat);
++
++// Co-op: whether a note was on the beat is heard on one copy (the music plays on each PC at its own pace), so while
++// linked player 1's copy (Toan's) sends its verdict and every copy fills the meter (and pays the tips) on that word's
++// tick, alike.
++bool TimedTogether() {
++    return NetplayLocalPlayer() != 0;
++}
++
++void TimedWord(int player, const NetCommand &command, std::int64_t /*tick*/) {
++    if (player == 1 && command.a <= 1) {
++        TimedApply(command.a != 0);
++    }
++}
++
++[[maybe_unused]] const bool g_timed_word = (NetplaySetCommandHandler(kCmdInstruments, TimedWord), true);
++
+ void Timed() {
+     const double beat = InstrumentLookBeat() * 2.0;
+     const double off = std::abs(beat - std::round(beat)) / 2.0; // in beats, 0 .. 0.25
+-    if (off < 0.08) {
++    if (!TimedTogether()) {
++        TimedApply(off < 0.08);
++    } else if (NetplayLocalPlayer() == 1) {
++        NetCommand command;
++        command.kind = kCmdInstruments;
++        command.a = off < 0.08 ? 1 : 0;
++        NetplayQueueCommand(command);
++    }
++}
++
++void TimedApply(bool on_beat) {
++    if (on_beat) {
+         S.harmony = std::min(1.0f, S.harmony + 0.06f);
+         S.beat_flash = 10;
+         if (S.town && S.harmony > 0.6f && ++S.busk_notes >= 16 && SaveData != nullptr) {
+             S.busk_notes = 0;
+             CDngStatusData &status = *SaveData->GetDngStatus();
+-            const int       tip = std::min({3 + std::rand() % 6 + static_cast<int>(8 * S.harmony), 150 - S.busk_total,
++            const int       tip = std::min({3 + static_cast<int>(status.money % 6) + static_cast<int>(8 * S.harmony), 150 - S.busk_total,
+                                             0xFFFF - static_cast<int>(status.money)});
+             if (tip > 0) {
+                 status.money = static_cast<u16>(status.money + tip);
+@@ -993,6 +1026,9 @@ void InstrumentFrame(bool town, bool dungeon) {
+         midi.swap(g_midi_notes);
+     }
+     for (const int note : midi) { // a key's note in the scale, any octave, is heard as that note of the scale
++        if (NetplayConfigured()) { // co-op: a MIDI keyboard is one PC's: it sounds, but sings no song
++            break;
++        }
+         const auto at = std::ranges::find(Scale(), ((note - S.tonic) % 12 + 12) % 12);
+         if (S.out && at != Scale().end()) {
+             Heard(static_cast<int>(at - Scale().begin()));
+@@ -1013,6 +1049,10 @@ void InstrumentFrame(bool town, bool dungeon) {
+     DrawSongbook();
+ }
+ 
++bool InstrumentHeld() {
++    return S.out;
++}
++
+ void InstrumentPad(PAD_STATUS *status) {
+     const int buttons = status->button;
+     const int pressed = buttons & ~S.pad_prev;
+@@ -1061,7 +1101,7 @@ void InstrumentPad(PAD_STATUS *status) {
+             S.stick_armed = true;
+         }
+         float tx = 0, ty = 0;
+-        if (InputTouchFinger(tx, ty)) { // a swipe on the touchpad, down or up
++        if (!NetplayConfigured() && InputTouchFinger(tx, ty)) { // a swipe on the touchpad, down or up (co-op: one PC's, off)
+             if (!S.touching) {
+                 S.touch_anchor = ty;
+             } else if (std::abs(ty - S.touch_anchor) > 0.12f) {
+diff --git a/port/src/game/sound.cpp b/port/src/game/sound.cpp
+index 9bbba86..8c3791e 100644
+--- a/port/src/game/sound.cpp
++++ b/port/src/game/sound.cpp
+@@ -49,6 +49,9 @@ struct PendingBank {
+ } g_bank;
+ 
+ std::array<std::shared_ptr<audio::Bank>, kSlots>                                  g_slot_banks;
++// Instruments mod: each bank's FNV-1a 64 over its HD then its BD, as it loads (names.json knows a bank by it).
++std::uint64_t                                                                     g_bank_hash = 0;
++std::array<std::uint64_t, kSlots>                                                 g_slot_hash{};
+ std::array<std::array<std::shared_ptr<audio::SqFile>, kSequencesPerSlot>, kSlots> g_slot_sequences;
+ 
+ // Effect messages are held until Step() sends them.
+@@ -187,6 +190,12 @@ int TransHdBdData(const std::uint8_t *hd, int hd_size, const std::uint8_t *bd, i
+         return -1;
+     }
+     g_bank.bank = audio::Bank::Create({hd, static_cast<std::size_t>(hd_size)}, {bd, static_cast<std::size_t>(bd_size)});
++    g_bank_hash = 0xcbf29ce484222325ULL; // Instruments mod
++    for (const auto &[bytes, size] : {std::pair{hd, hd_size}, std::pair{bd, bd_size}}) {
++        for (int i = 0; i < size; i++) {
++            g_bank_hash = (g_bank_hash ^ bytes[i]) * 0x100000001b3ULL;
++        }
++    }
+     g_bank.bd_size = bd_size;
+     if (g_bank.bank == nullptr) {
+         std::printf("sound: unreadable HD bank (%d bytes)\n", hd_size);
+@@ -202,6 +211,7 @@ int TransHdBdData(const std::uint8_t *hd, int hd_size, const std::uint8_t *bd, i
+ void FreeSlot(int slot) {
+     MIDI_PORT &state = midi_state.port[slot];
+     g_slot_banks[slot].reset();
++    g_slot_hash[slot] = 0; // Instruments mod
+     state.bank = nullptr;
+     for (auto &sequence : g_slot_sequences[slot]) {
+         sequence.reset();
+@@ -211,6 +221,7 @@ void FreeSlot(int slot) {
+ 
+ void TakeBank(int slot) {
+     g_slot_banks[slot] = g_bank.bank;
++    g_slot_hash[slot] = g_bank_hash; // Instruments mod
+     midi_state.port[slot].bank = g_bank.bank.get();
+ }
+ 
+@@ -1040,4 +1051,24 @@ void SoundCoopVoice(int set_no, int bank, int program, int pan, int volume) {
+     g_effect_queue.push_back({port, true, 0, {0xFD, 0x10, 0, static_cast<std::uint8_t>(program), 0, 0x7F, 0}});
+ }
+ 
++// Instruments mod: the bank and songs of a slot (0 the BGM's, 2 the ambient loop's: a dungeon floor's music, a town's
++// night sounds), so the player's instrument plays with them.
++std::shared_ptr<const audio::Bank> SoundMusicBank(int slot) {
++    return slot >= 0 && slot < kSlots ? g_slot_banks[slot] : nullptr;
++}
++
++std::uint64_t SoundMusicBankHash(int slot) { // FNV-1a 64 over the HD then the BD (co-op: taken as the bank loaded)
++    return slot >= 0 && slot < kSlots ? g_slot_hash[slot] : 0;
++}
++
++std::vector<std::shared_ptr<const audio::SqFile>> SoundMusicSongs(int slot) {
++    std::vector<std::shared_ptr<const audio::SqFile>> songs;
++    for (const auto &song : g_slot_sequences[slot]) {
++        if (song != nullptr) {
++            songs.push_back(song);
++        }
++    }
++    return songs;
++}
++
+ } // namespace dc::game
+diff --git a/tools/kazarov/include/audio/mixer.hpp b/tools/kazarov/include/audio/mixer.hpp
+index 1c1e3ba..64fe60d 100644
+--- a/tools/kazarov/include/audio/mixer.hpp
++++ b/tools/kazarov/include/audio/mixer.hpp
+@@ -60,6 +60,14 @@ public:
+ 
+     bool IsPlaying(int port) const;
+ 
++    // Instruments mod: where the sequence on port is, ticks played (loops included), ticks per beat and microseconds
++    // per beat; false when it plays none.
++    bool SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const;
++
++    // Instruments mod: a gain over the port's volume, 0 to 1, that the game's own volume and fades never touch (the
++    // music fades away while the player plays).
++    void SetDuck(int port, float gain);
++
+     // 0 to 256, 256 at full scale.
+     void SetVolume(int port, int volume);
+ 
+@@ -123,6 +131,7 @@ private:
+         Sequencer                                       sequencer;
+         std::array<Channel, kChannels>                  channels;
+         int                                             volume = 0;
++        float                                           duck = 1.0f; // Instruments mod: SetDuck
+         int                                             attribute = 0;
+         int                                             effect_volume = 127;
+         int                                             effect_pan = 64;
+diff --git a/tools/kazarov/include/audio/sequencer.hpp b/tools/kazarov/include/audio/sequencer.hpp
+index b696a5c..401224d 100644
+--- a/tools/kazarov/include/audio/sequencer.hpp
++++ b/tools/kazarov/include/audio/sequencer.hpp
+@@ -55,6 +55,9 @@ public:
+     // Sequence ticks dispatched since the rewind, loops included.
+     std::uint64_t Tick() const { return tick_; }
+ 
++    // Instruments mod: the song's ticks per beat.
++    int Division() const { return division_; }
++
+     void SetTraceName(int port) { trace_port_ = port; }
+ 
+ private:
+diff --git a/tools/kazarov/include/platform/input.hpp b/tools/kazarov/include/platform/input.hpp
+index cd9599f..8193d98 100644
+--- a/tools/kazarov/include/platform/input.hpp
++++ b/tools/kazarov/include/platform/input.hpp
+@@ -404,3 +404,6 @@ std::string InputPadGlyphAction(std::string_view action);
+ // has just bound it keeps swallowing input until it is let go, so the press that made the binding
+ // does not also act on the action it was given to.
+ bool InputBindSourceHeld(std::string_view name);
++
++// Instruments mod: pad 0's first touchpad finger, x and y from 0 to 1 (y downward); false while untouched.
++bool InputTouchFinger(float &x, float &y);
+diff --git a/tools/kazarov/src/cpp/audio/mixer.cpp b/tools/kazarov/src/cpp/audio/mixer.cpp
+index 26b1f74..afd3764 100644
+--- a/tools/kazarov/src/cpp/audio/mixer.cpp
++++ b/tools/kazarov/src/cpp/audio/mixer.cpp
+@@ -573,7 +573,7 @@ void Mixer::UpdateVoices() {
+             continue;
+         }
+         const Port &port = ports_[voice.port];
+-        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_;
++        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck;
+         double      pitch = voice.base_pitch;
+         int         pan = voice.base_pan;
+         if (voice.effect) {
+@@ -628,7 +628,7 @@ void Mixer::RenderStreams(float *out, int frames) {
+         const std::int64_t loop_end = track.loop_end > 0 ? std::min(track.loop_end, length) : length;
+         const std::int64_t loop_start = std::clamp<std::int64_t>(track.loop_start, 0, std::max<std::int64_t>(0, loop_end - 1));
+         const double       step = static_cast<double>(track.rate) / rate_;
+-        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * track.gain / 32768.0f;
++        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * track.gain / 32768.0f;
+         for (int i = 0; i < frames; ++i) {
+             if (port.stream_position >= loop_end) {
+                 if (!track.loop) {
+@@ -717,4 +717,27 @@ Mixer &DefaultMixer() {
+     return *mixer;
+ }
+ 
++bool Mixer::SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const {
++    if (!ValidPort(port)) {
++        return false;
++    }
++    std::lock_guard lock(mutex_);
++    const Sequencer &sequencer = ports_[port].sequencer;
++    if (ports_[port].stream != nullptr || !sequencer.Playing()) {
++        return false;
++    }
++    ticks = sequencer.Tick();
++    division = sequencer.Division();
++    tempo = sequencer.Tempo();
++    return division > 0 && tempo > 0;
++}
++
++void Mixer::SetDuck(int port, float gain) {
++    if (!ValidPort(port)) {
++        return;
++    }
++    std::lock_guard lock(mutex_);
++    ports_[port].duck = std::clamp(gain, 0.0f, 1.0f);
++}
++
+ } // namespace audio
+diff --git a/tools/kazarov/src/cpp/platform/input.cpp b/tools/kazarov/src/cpp/platform/input.cpp
+index 15ba361..f9d54c4 100644
+--- a/tools/kazarov/src/cpp/platform/input.cpp
++++ b/tools/kazarov/src/cpp/platform/input.cpp
+@@ -1925,3 +1925,10 @@ InputKeyboardMovement InputGetKeyboardMovement() {
+     }
+     return move;
+ }
++
++bool InputTouchFinger(float &x, float &y) {
++    SDL_Gamepad *gamepad = g_slots[0].gamepad;
++    bool         down = false;
++    return gamepad != nullptr && SDL_GetNumGamepadTouchpads(gamepad) > 0 &&
++           SDL_GetGamepadTouchpadFinger(gamepad, 0, 0, &down, &x, &y, nullptr) && down;
++}

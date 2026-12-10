@@ -1,0 +1,20 @@
+# Instruments in co-op: out of the state the players' games compare. What changes the game (Toan's pad, a song's effect,
+# a tip) happens alike on every copy; these are each PC's own: the sound and the music's beat as this PC hears it, the
+# MIDI keyboard, the instrument's look, and test switches.
+!ps2:dc::game::(anonymous_namespace)::S
+!ps2:dc::game::(anonymous_namespace)::L
+!ps2:dc::game::(anonymous_namespace)::g_midi_mutex
+!ps2:dc::game::(anonymous_namespace)::g_midi_notes
+!ps2:dc::game::(anonymous_namespace)::g_midi_played
+!ps2:dc::game::(anonymous_namespace)::g_midi_note_ms*
+!ps2:dc::game::(anonymous_namespace)::g_open
+!ps2:dc::game::(anonymous_namespace)::g_devices
+!ps2:dc::game::(anonymous_namespace)::g_frames
+!ps2:dc::game::(anonymous_namespace)::g_sink*
+!ps2:dc::game::(anonymous_namespace)::BankHash(int)::known
+!ps2:*InstrumentLookDraw(*)::force
+!ps2:*InstrumentLookDraw(*)::keep_playing
+!ps2:*LogJoints(*)::on
+# the sound banks' hashes, taken as each loads (sound.cpp)
+!ps2:dc::game::(anonymous_namespace)::g_bank_hash
+!ps2:dc::game::(anonymous_namespace)::g_slot_hash
