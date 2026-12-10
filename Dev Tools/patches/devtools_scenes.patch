@@ -1,0 +1,54 @@
+diff -ruN a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+--- a/port/src/game/editloop.cpp	2026-12-09 18:08:04.342506600 -0600
++++ b/port/src/game/editloop.cpp	2026-12-09 18:08:10.865881100 -0600
+@@ -1588,6 +1588,10 @@
+ 
+             break;
+         case ED_MODE_EVENT:
++            if (DevConsoleFrozen()) {
++                break; // Dev Tools mod: the console's freeze holds the event scene still
++            }
++
+             NowCamera = static_cast<CCamera *>(&EventCamera);
+             MainEditMode();
+             EventMode();
+diff -ruN a/port/src/game/title/opening.cpp b/port/src/game/title/opening.cpp
+--- a/port/src/game/title/opening.cpp	2026-12-09 18:08:04.294733300 -0600
++++ b/port/src/game/title/opening.cpp	2026-12-09 18:08:10.864880800 -0600
+@@ -26,6 +26,7 @@
+ #include "dataalloc.hpp"
+ #include "dataread.hpp"
+ #include "dataset.hpp"
++#include "dev_console.hpp"
+ #include "frame.hpp"
+ #include "framevu1.hpp"
+ #include "gamepad.hpp"
+@@ -431,6 +432,13 @@
+ int OpeningLoop() {
+     ReadBG();
+     PauseProcess();
++    // Dev Tools mod: the console's freeze holds the opening as its own pause does, without the pause screen (Pause 2)
++    if (DevConsoleFrozen() && Pause == 0) {
++        Pause = 2;
++        PauseFrame = Cam__2[SceneNp__2].motion_type.state.time;
++    } else if (!DevConsoleFrozen() && Pause == 2) {
++        Pause = 0;
++    }
+ 
+     if (Pause == 0) {
+         CScript__2.Step();
+@@ -801,9 +809,11 @@
+     sceVu0FMATRIX unit;
+     sceGsTex0     tex0;
+ 
+-    OP_MainCamera.GetPos(position);
+-    SndSetCamera(&OP_MainCamera);
+-    OP_MainCamera.GetCameraMatrix(camera);
++    // Dev Tools mod: the console's free / orbit camera shows the scene; the scene's own camera goes on unchanged
++    CCamera *const shown = DevConsoleCamera(&OP_MainCamera, false);
++    shown->GetPos(position);
++    SndSetCamera(shown);
++    shown->GetCameraMatrix(camera);
+ 
+     if (CScript__2.scene == OP_SCENE_MAJIN || CScript__2.scene == OP_SCENE_SEIREI_KING) {
+         OP_MainCamera.Step(1);

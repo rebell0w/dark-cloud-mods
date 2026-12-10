@@ -13,8 +13,8 @@ class CFrame;
  * Dev Tools mod: the in-game console, opened and closed with the ` (backquote / tilde) key.
  *
  * Called once a frame before the mode runs. in_play is true in a town or dungeon, the only places a
- * warp may leave. Reads the keyboard while open and runs what is typed; the first frame in_play
- * holds, it runs the commands in DC_CONSOLE_EXEC ("cmd; cmd").
+ * warp may leave. Reads the keyboard while open and runs what is typed; the first frame in a town,
+ * dungeon or the opening, it runs the commands in DC_CONSOLE_EXEC ("cmd; cmd").
  */
 void DevConsoleStep(bool in_play);
 
@@ -34,6 +34,12 @@ bool DevConsoleHoldsPad();
  * cross and select they are bound to are taken off.
  */
 int DevConsolePadMask();
+
+/**
+ * The pad 1 buttons left of buttons while DevConsoleHoldsPad holds it: none, but with the console camera on in a
+ * cutscene (the opening, a town or dungeon event) the pad's cross and circle, and Enter as cross, so its text pages on.
+ */
+int DevConsolePadPass(int buttons);
 
 /**
  * Called just before the player's motion steps (town / house EdMoveChara, dungeon motionDrive): with fly on, he
@@ -64,14 +70,15 @@ int DevConsoleTakeWarp();
 std::string DevConsoleRun(std::string_view line);
 
 /**
- * The camera a town, house or dungeon draws its frame with: the console's free or orbit camera while one is
+ * The camera a town, house, dungeon or the opening draws its frame with: the console's free or orbit camera while one is
  * on, else game. Called once a frame where the mode sets its view, after its step. play: the player is being
  * walked (no event); noclip puts the player there.
  */
 CCamera *DevConsoleCamera(CCamera *game, bool play);
 
 /**
- * Whether the console's freeze holds the world still: the walking step of a town, house or dungeon is skipped.
+ * Whether the console's freeze holds the world still: the walking or event step of a town, house or dungeon is
+ * skipped, and the opening pauses.
  */
 bool DevConsoleFrozen();
 

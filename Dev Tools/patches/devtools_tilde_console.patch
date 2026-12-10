@@ -96,7 +96,7 @@ diff -ruN a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
          mode = data[1] >> 4;
      }
 +    if (port == 0 && DevConsoleHoldsPad()) { // Dev Tools mod: typing in the console moves nothing
-+        status->button = 0;
++        status->button = DevConsolePadPass(status->button);
 +        status->right_x = status->right_y = status->left_x = status->left_y = 0x80;
 +    } else if (port == 0) {
 +        status->button &= ~DevConsolePadMask(); // Dev Tools mod: noclip / fly's up and down keys

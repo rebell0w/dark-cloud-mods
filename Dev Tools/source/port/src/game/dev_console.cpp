@@ -67,7 +67,8 @@ struct Console {
     bool                     up_was = false;
     bool                     down_was = false;
     bool                     tab_was = false;
-    bool                     exec_done = false;
+    bool                     exec_done = false;    // dev_autoexec.txt run (first town or dungeon)
+    bool                     exec_started = false; // DC_CONSOLE_EXEC taken (first town, dungeon or opening)
     std::string              exec_rest;     // DC_CONSOLE_EXEC commands not run yet
     int                      exec_wait = 0; // frames left of its last "wait N"
     bool                     regen = false;
@@ -298,6 +299,9 @@ const Place *FindPlace(std::string_view text) {
 
 // ---------------------------------------------------------------- commands
 
+// The opening plays with its own camera and loop (title/opening.cpp); the console's cameras and freeze reach it too.
+bool InScene() { return mode == GAME_MODE_OPENING; }
+
 bool HaveSave(bool in_play) {
     if (SaveData == nullptr || !in_play) {
         Print("start or load a game first: this works in a town or a dungeon");
@@ -340,7 +344,7 @@ constexpr std::array<Usage, 47> kUsage = {{
     {"intflag", "intflag <0-31> [value]: reads or sets an int flag (0 is the story counter)"},
     {"pos tp", "pos <x> <z> [height] [facing]: stand there in this town (where shows numbers to use)"},
     {"camera cam", "camera <angle> [distance] [height]: aims the town camera"},
-    {"freecam flycam", "freecam [freeze|live|off]: fly the camera; mouse looks, WASD, Space/C, Shift fast, Ctrl slow"},
+    {"freecam flycam", "freecam [freeze|live|off]: fly the camera, cutscenes too; mouse looks, WASD, Space/C, Shift, Ctrl"},
     {"orbit", "orbit [freeze|live|off]: circle the player; A/D turn, Space/C tilt, W/S distance"},
     {"freeze pause", "freeze: the world stands still / goes on ('.' steps one frame while frozen)"},
     {"slowmo slow", "slowmo [2-10]: the world runs one frame in that many; slowmo again: off"},
@@ -737,6 +741,7 @@ struct View {
     int   camera = 0;               // 0 the game's, 1 free (flying), 2 orbit about the player
     bool  frozen = false;           // the town, house or dungeon being walked stands still
     bool  frozen_by_camera = false; // from "freecam freeze" / "orbit freeze": the camera going off ends it
+    bool  play = true;              // the last frame drawn walked the player (no cutscene)
     bool  noclip = false;           // the player flies through walls
     bool  fly = false;              // the player walks as the game moves him but does not fall; Space / C rise and sink
     bool  fly_posed = false;        // fly's hover stand took the place of the walk / run
@@ -1065,6 +1070,7 @@ void ShowHud(bool shown) {
 
 // Once a frame, at the mode's draw: noclip puts the player, and the camera on moves from the keys and mouse.
 CCamera *ShownCamera(CCamera *game, bool play) {
+    V.play = play;
     if (V.hud_hidden) {
         draw_clock = 0; // the town's EdSetFlag sets it again from the config every frame, after DevConsoleStep
     }
@@ -1787,15 +1793,9 @@ void Execute(std::string_view line, bool in_play) {
         WeatherCommand(args);
     } else if (command == "season") {
         SeasonCommand(args);
-    } else if (!HaveSave(in_play)) {
-        // the rest change the game being played
-    } else if (command == "give") {
-        Give(args);
-    } else if (command == "gold" || command == "gilda" || command == "money") {
-        Gold(args);
-    } else if (command == "heal") {
-        Heal();
-        Print("party healed");
+    } else if ((command == "freecam" || command == "flycam" || command == "orbit" || command == "freeze" || command == "pause" ||
+                command == "slowmo" || command == "slow" || command == "photo") && !in_play && !InScene()) {
+        Print("start or load a game first: the cameras work in a town, a dungeon or the opening");
     } else if (command == "freecam" || command == "flycam") {
         CameraCommand(1, args);
     } else if (command == "orbit") {
@@ -1803,7 +1803,7 @@ void Execute(std::string_view line, bool in_play) {
     } else if (command == "freeze" || command == "pause") {
         V.frozen = !V.frozen;
         V.frozen_by_camera = false;
-        Print(V.frozen ? "frozen: the town or dungeon stands still (freeze again, or Esc with the console shut, to go on)"
+        Print(V.frozen ? "frozen: the town, dungeon or scene stands still (freeze again, or Esc with the console shut, to go on)"
                        : "unfrozen: the world goes on");
     } else if (command == "slowmo" || command == "slow") {
         int n = 1;
@@ -1816,6 +1816,24 @@ void Execute(std::string_view line, bool in_play) {
             V.slowmo = args.size() == 1 && V.slowmo > 1 ? 1 : args.size() == 1 ? 4 : n;
             Print(V.slowmo > 1 ? std::format("slow motion: one frame in {}", V.slowmo) : std::string("slow motion off"));
         }
+    } else if (command == "photo") {
+        if (V.camera == 1 && V.frozen && V.hud_hidden) {
+            AllOff();
+            Print("photo off: back to the game");
+        } else {
+            CameraCommand(1, {"freecam", "freeze"});
+            ShowHud(false);
+            Print("photo: the world frozen, the HUD hidden, the camera free.  photo again or Esc: back");
+        }
+    } else if (!HaveSave(in_play)) {
+        // the rest change the game being played
+    } else if (command == "give") {
+        Give(args);
+    } else if (command == "gold" || command == "gilda" || command == "money") {
+        Gold(args);
+    } else if (command == "heal") {
+        Heal();
+        Print("party healed");
     } else if (command == "noclip") {
         V.noclip = !V.noclip;
         V.fly = false;
@@ -1864,15 +1882,6 @@ void Execute(std::string_view line, bool in_play) {
         DayCommand(args);
     } else if (command == "spawn") {
         Spawn(args);
-    } else if (command == "photo") {
-        if (V.camera == 1 && V.frozen && V.hud_hidden) {
-            AllOff();
-            Print("photo off: back to the game");
-        } else {
-            CameraCommand(1, {"freecam", "freeze"});
-            ShowHud(false);
-            Print("photo: the world frozen, the HUD hidden, the camera free.  photo again or Esc: back");
-        }
     } else if (command == "kill" || command == "killall") {
         Kill();
     } else if (command == "key") {
@@ -2131,8 +2140,9 @@ void Close() {
 void DevConsoleStep(bool in_play) {
     ++C.frames;
     UnHover();
-    if (in_play && !C.exec_done) {
-        C.exec_done = true;
+    const bool live = in_play || InScene(); // commands may run
+    if (live && !C.exec_started) {
+        C.exec_started = true;
         if (const char *exec = std::getenv("DC_CONSOLE_EXEC"); exec != nullptr) {
             C.exec_rest = exec;
         }
@@ -2140,13 +2150,16 @@ void DevConsoleStep(bool in_play) {
             C.files_read = true;
             ReadFiles(); // the last run's binds and typed commands
         }
+    }
+    if (in_play && !C.exec_done) {
+        C.exec_done = true;
         ExecFile("dev_autoexec.txt", true); // the player's own binds and setup, every start
     }
     if (C.exec_wait > 0) {
         --C.exec_wait;
     }
     // "a; b; wait 60; c": c runs 60 frames later; after a warp the rest wait for the new map
-    while (in_play && C.exec_wait == 0 && C.warp < 0 && !C.exec_rest.empty()) {
+    while (live && C.exec_wait == 0 && C.warp < 0 && !C.exec_rest.empty()) {
         const std::size_t end = C.exec_rest.find(';');
         const std::string one = C.exec_rest.substr(0, end);
         C.exec_rest.erase(0, end == std::string::npos ? end : end + 1);
@@ -2174,7 +2187,7 @@ void DevConsoleStep(bool in_play) {
         CMonUnitHold = 1;
     }
     for (auto &bind : C.binds) { // read every frame so a key held while the console was open does not fire on closing
-        if (Edge(bind.key.c_str(), bind.was) && !C.open && in_play && C.exec_wait == 0) {
+        if (Edge(bind.key.c_str(), bind.was) && !C.open && live && C.exec_wait == 0) {
             Run(bind.command, in_play);
         }
     }
@@ -2290,6 +2303,9 @@ void DevConsoleDraw() {
             if (V.camera != 0) {
                 state += std::format("{}   {}   speed {:.1f}   roll {:.0f}   {}{}", V.camera == 1 ? "Free camera" : "Orbit",
                                      FovText(), V.speed, V.roll * kDegrees, DofText(), V.smooth ? "   smooth" : "");
+                if (!V.play && !V.frozen) {
+                    state += "   Enter: next text";
+                }
                 keys = V.camera == 1 ? "Mouse look  WASD  Space/C  Shift/Ctrl  wheel speed  "
                                      : "Mouse or A/D turn  Space/C tilt  W/S or wheel distance  ";
                 keys += "Z/X fov  Q/E roll  R reset  H hide";
@@ -2397,6 +2413,15 @@ int DevConsolePadMask() {
     }
     // Space / C lift and lower the player, so they press no cross (talk, attack) or select
     return (InputBindSourceHeld("Space") ? PAD_CROSS : 0) | (InputBindSourceHeld("C") ? PAD_SELECT : 0);
+}
+
+int DevConsolePadPass(int buttons) {
+    if (C.open || C.hold_pad || V.frozen || V.camera == 0 || V.play) {
+        return 0;
+    }
+    // Space flies the camera up and presses cross, so the keyboard's cross is Enter (start's key; start would pause)
+    const int pass = InputBindSourceHeld("Space") ? PAD_CIRCLE : PAD_CIRCLE | PAD_CROSS;
+    return (buttons & pass) | (InputBindSourceHeld("Return") ? PAD_CROSS : 0);
 }
 
 CCamera *DevConsoleCamera(CCamera *game, bool play) { return ShownCamera(game, play); }
