@@ -122,7 +122,7 @@
      }
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1151 @@
+@@ -0,0 +1,1179 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -175,6 +175,7 @@
 +constexpr float kBedDepth = 30.0f;  // a dry trench's bed is no deeper than this under its water line
 +constexpr float kStepUp = 6.0f;     // a dry bank rising more than this in a step is a wall to him
 +constexpr float kBodyTop = 17.0f;   // his head, over his feet
++constexpr float kDeckDepth = 40.0f; // a river bed this close under a surface makes it a bridge's deck (a bank's next is the town's underside)
 +constexpr float kDuck = 11.0f;      // his head, ducking under a bridge's beams down in the water or a trench
 +constexpr s16   kSilentFeet = -200; // a floor's foot sound kind that plays nothing (SndPlayFootSound: kind * 4 + 500 < 0)
 +
@@ -649,6 +650,27 @@
 +    return best;
 +}
 +
++/**
++ * Whether a deck runs beside wall p: a surface clear of the water with the river bed drawn just below it (a bridge's
++ * planks), so p is the bridge's rail and stays.
++ */
++bool DeckBeside(const CCPoly &p, const float *lo, const float *hi, float level) {
++    const float n = std::hypot(p.normal[0], p.normal[2]);
++    if (n <= 0.0f) {
++        return false;
++    }
++    const float mx = 0.5f * (lo[0] + hi[0]), mz = 0.5f * (lo[2] + hi[2]);
++    for (float side : {3.0f, -3.0f}) {
++        const float x = mx + side * p.normal[0] / n, z = mz + side * p.normal[2] / n;
++        const float top = ModelBelow(x, z, lo[1] + kRim);
++        const float bed = ModelBelow(x, z, top - 4.0f); // under the water (not its own drawn surface) and close
++        if (top > level + 4.0f && bed < level - 2.0f && bed > top - kDeckDepth) {
++            return true;
++        }
++    }
++    return false;
++}
++
 +// His own swimming, turned onto his joints over the idle motion (as Dev Tools' fly pose turns them), with his whole
 +// body leaning from the pelvis: upright treading water when still, flat on the water in a breaststroke when he moves.
 +// Joint axes, as that pose found them: spine, neck and head bend forward about z (back: negative); an upper arm goes out
@@ -973,16 +995,22 @@
 +        return count;
 +    }
 +    FindRegions(ground, pos[0], pos[2]);
-+    // The town's own river channels and dry river paths are no piece's: with no floor of the game's under him and its
-+    // drawn bed below, he is in one (in its water only where that bed lies under the river sheet's level).
-+    if (follow_sheet && RegionAt(pos[0], pos[2], kEdge) == nullptr && !FloorUnder(polys, count, pos)) {
++    // The town's own river channels and dry river paths are no piece's (nor are the Treant forest's): with no floor of the
++    // game's under him and its drawn bed below, he is in one (in its water only where that bed lies under a river sheet's
++    // level).
++    if (RegionAt(pos[0], pos[2], kEdge) == nullptr && !FloorUnder(polys, count, pos)) {
 +        if (!model_ready) {
 +            GatherModel(ground, pos);
 +        }
-+        const float bed = ModelBelow(pos[0], pos[2], pos[1] + 3.0f);
++        const float bed = ModelBelow(pos[0], pos[2], pos[1] + kStepUp + 3.0f); // up a sloping bed as well as down
 +        if (bed > pos[1] - 60.0f) {
-+            regions.push_back({{pos[0] - 30.0f, pos[2] - 30.0f}, {pos[0] + 30.0f, pos[2] + 30.0f}, std::max(follow_level, bed + 1.0f),
-+                               follow_wet && bed < follow_level - 1.0f});
++            regions.push_back({{pos[0] - 30.0f, pos[2] - 30.0f}, {pos[0] + 30.0f, pos[2] + 30.0f}, follow_sheet ? std::max(follow_level, bed + 1.0f) : bed + 1.0f,
++                               follow_sheet && follow_wet && bed < follow_level - 1.0f});
++            // and no stepping off the drawn ground there into nothing (past the walls it runs out at the map's edge)
++            const float ahead[3] = {pos[0] + velocity[0] * 4.0f, pos[1], pos[2] + velocity[2] * 4.0f};
++            if (ModelBelow(ahead[0], ahead[2], pos[1] + kStepUp + 3.0f) < pos[1] - 60.0f && !FloorUnder(polys, count, ahead)) {
++                velocity[0] = velocity[2] = 0.0f;
++            }
 +        }
 +    }
 +    if (const Region *in = RegionAt(pos[0], pos[2], kEdge)) {
@@ -1007,7 +1035,7 @@
 +        const float   up = n > 0.0f ? p.normal[1] / n : 0.0f;
 +        const Region *r = RegionAt(mid[0], mid[2], 6.0f);
 +        if (r != nullptr && std::fabs(up) < 0.5f && lo[1] < r->level + kRim && hi[1] > r->level + kRim &&
-+            Invisible(ground, p, lo[1] + 3.0f, lo[1] + 25.0f, 1.0f, 1.0f, 5, pos)) {
++            Invisible(ground, p, lo[1] + 3.0f, lo[1] + 25.0f, 1.0f, 1.0f, 5, pos) && !DeckBeside(p, lo, hi, r->level)) {
 +            continue; // an invisible fence on the bank
 +        }
 +        if (r == nullptr && follow_sheet && std::fabs(up) < 0.5f && lo[1] < follow_level + kRim && hi[1] > follow_level + kRim &&

@@ -1,6 +1,6 @@
 --- a/port/src/game/ebattle.cpp
 +++ b/port/src/game/ebattle.cpp
-@@ -1863,6 +1863,10 @@
+@@ -1870,6 +1870,10 @@
  int   ModernWaterPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos, float *velocity, bool on);
  void  ModernWaterStep(const float *pos, float *next, float *fall_y);
  float ModernWaterJump(const float *pos);
@@ -11,7 +11,7 @@
  
  void EdMoveChara() {
      static sceVu0FVECTOR reference = {0.0f, 0.0f, 0.0f, 0.0f};
-@@ -2018,6 +2022,7 @@
+@@ -2025,6 +2029,7 @@
          polys = town_polys.data();
          poly_count = TownPickUpPoly(ground, polys, pos);
          poly_count = ModernWaterPolys(ground, polys, poly_count, kTownPolys, pos, velocity, EdMoveCharaInfo.fishing == 0);
@@ -19,7 +19,7 @@
      } else {
          CBoxVu0 box;
          box.max[0] = 20.0f + pos[0];
-@@ -2104,6 +2109,9 @@
+@@ -2111,6 +2116,9 @@
  
      if (interior == 0) {
          ModernWaterStep(pos, next, &fall.y); // Modern Movement: the water
@@ -29,39 +29,14 @@
      }
      chara->SetPosition(next);
      fall.y += -0.1f;
---- a/port/src/game/gameutil.cpp
-+++ b/port/src/game/gameutil.cpp
-@@ -535,6 +535,7 @@
- }
- 
- void ModernWaterPose(CFrame *frame); // Modern Movement, modern_water.cpp: swimming
-+void ModernLadderPose(CFrame *frame); // and modern_ladder.cpp: climbing
- 
- void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTION_STATE *state, tagFRAME_INF *frame_info) {
-     Mot_List *list = nullptr;
-@@ -571,6 +572,7 @@
-         }
- 
-         ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
-+        ModernLadderPose(frame);
- 
-         for (list = motion->proc_list2; list != nullptr;) {
-             list = MotionProc2(frame, motion, frame_info, list);
-@@ -598,6 +600,7 @@
-     }
- 
-     ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
-+    ModernLadderPose(frame);
- 
-     for (list2 = motion->proc_list2; list2 != nullptr;) {
-         list2 = MotionProc2(frame, motion, frame_info, list2);
 --- /dev/null
 +++ b/port/src/game/modern_ladder.cpp
-@@ -0,0 +1,584 @@
+@@ -0,0 +1,626 @@
 +// Modern Movement: a town model's drawn ladder (a frame named "hashigo", such as the one up Norune's windmill tower)
-+// can be climbed. Walk into its foot to take hold, push up or down to climb, and at the top he steps off onto the
-+// deck and can walk about on it; walk into the ladder from up there to climb back down. ○ lets go.
-+// ebattle.cpp calls ModernLadderPolys and ModernLadderStep; gameutil.cpp calls ModernLadderPose.
++// can be climbed the way the game's own ladders are (Brownboo's: gedit/system/event.stb program 1), with Toan's
++// climbing motions from chara/c01dhashigo.chr. Walk into its foot to take hold, push up or down to climb, and at the
++// top he climbs over onto the deck beside it and can walk about up there; walk into the ladder from the deck to climb
++// back down. O lets go. ebattle.cpp calls ModernLadderPolys and ModernLadderStep.
 +
 +#include <algorithm>
 +#include <cmath>
@@ -74,6 +49,8 @@
 +
 +#include "character.hpp"
 +#include "collision.hpp"
++#include "dataalloc.hpp"
++#include "dataread.hpp"
 +#include "editground.hpp"
 +#include "editloop3.hpp"
 +#include "frame.hpp"
@@ -86,14 +63,21 @@
 +
 +namespace {
 +
-+constexpr float kHold = 3.0f;      // his feet stand this far out from the ladder's line while he climbs
++constexpr float kHold = 5.0f;      // his feet stand this far out from the ladder's line while he climbs (hands on its rungs)
 +constexpr float kReach = 4.0f;     // how near its foot he takes hold
-+constexpr float kClimb = 0.7f;     // climbing speed a step at full stick
 +constexpr float kAbove = 20.0f;    // a deck is this far over the ladder's foot at least
 +constexpr float kTile = 4.0f;      // half the floor laid under him on the deck
 +constexpr float kAside = 16.0f;    // the ladder comes up through an opening: he steps off this far to one side of it
 +constexpr float kNearPart = 80.0f; // ladders of parts this near are looked at
-+constexpr int   kSwing = 14;       // steps to swing between the ladder and the deck
++// The game's ladder: one climbing motion is 50 steps of 0.2 (its 20 frames at 0.4), a turn about blends for 10.
++constexpr float kRate = 0.2f;
++constexpr int   kCycle = 50;
++constexpr int   kTurnBlend = 10;
++constexpr int   kSwing = 14;       // steps to step across between the ladder and the deck beside it
++constexpr float kFootLift = 6.4f;   // his feet on the lowest rung he holds, over the ground
++// Its motions (KEY_START 100 in c01dhashigo.cfg). The climbs over the top (102, 103) carry him onto a floor in front
++// of the ladder; the windmill's tank stands there, so he steps across to the deck beside it instead.
++enum : int { kUpStart = 100, kUpLoop, kDownLoop = 104, kDownEnd };
 +
 +struct Ladder {
 +    CMapParts *part = nullptr;
@@ -110,15 +94,23 @@
 +};
 +
 +Ladder           ladder;           // the one he is on, or near
-+bool             climbing = false; // on it, or swinging on or off it
++bool             climbing = false; // on it, or climbing on or off it
 +float            climb_y = 0.0f;   // his feet's height on it
 +int              latched = 0;      // +1 / -1: the way he went on, kept while the stick is held from taking hold
 +bool             need_release = false;
-+float            climb_phase = 0.0f;
-+int              climb_quiet = 0;  // pose calls since the town step last ran
-+int              swing = 0;        // steps left of a swing on or off
-+bool             swing_off = false;
-+float            swing_from[3] = {}, swing_to[3] = {};
++enum Act { aGrabUp, aHold, aTurn, aClimb, aOff, aStepDown };
++Act              act = aHold;
++int              act_t = 0;         // steps into it
++int              cycle_dir = 0;     // the way the last climbing motion went
++float            from[3] = {};      // where he took hold from
++float            to[3] = {};        // where he steps off to
++float            yaw_from = 0.0f;
++int              swing = 0;         // steps left of stepping across from the deck onto the ladder
++float            ground_y = 0.0f;   // the ground under the ladder
++CMapParts       *ground_of = nullptr; // the part whose ladder he last took hold of from the ground there
++float            last[3] = {};      // where the step put him
++int              anim = 0;          // the motion he plays, and whether it starts over
++bool             restart = false;
 +std::vector<Tri> tris;
 +bool             near_ladder = false; // ModernLadderPolys found a ladder near him this step (tris holds its part)
 +
@@ -360,41 +352,41 @@
 +    return false;
 +}
 +
-+void Swing(const float *from, const float *to, bool off) {
-+    std::memcpy(swing_from, from, sizeof(swing_from));
-+    std::memcpy(swing_to, to, sizeof(swing_to));
-+    swing = kSwing;
-+    swing_off = off;
++/** Toan's climbing motions, put on him as the game's ladder event does (an event's end takes them off again). */
++bool ClimbMotions(CCharacter *chara) {
++    if (chara->motion[1] != nullptr && chara->motion_start[1] == kUpStart) {
++        return true;
++    }
++    static bool           failed = false;
++    static CDataAlloc2<1> arena{-1};
++    if (failed) {
++        return false;
++    }
++    char path[] = "chara/c01dhashigo.chr", cfg[] = "c01dhashigo.cfg";
++    SetDataBuffer(&arena, 0x10000);
++    if (LoadFile2(path, read_buffer, nullptr, 0) != 0) {
++        chara->LoadPackData2(read_buffer, cfg, &arena, 8, &arena, 0);
++    }
++    failed = chara->motion[1] == nullptr || chara->motion_start[1] != kUpStart;
++    if (failed) {
++        std::fprintf(stderr, "ladder: no climbing motions (%s)\n", path);
++    }
++    return !failed;
 +}
 +
-+// The climbing pose over his idle motion (joint axes as modern_water.cpp's swimming found them).
-+enum Joint : int { kSpine, kHead, kArmL, kArmR, kElbowL, kElbowR, kThighL, kThighR, kKneeL, kKneeR, kAnkleL, kAnkleR, kJoints };
-+const char *const kJointNames[kJoints] = {"jnt2_1", "jnt12_1", "jnt9_1", "jnt17_1", "jnt9_2", "jnt17_2",
-+                                          "jnt5_1", "jnt22_1", "jnt5_2", "jnt22_2", "jnt6_1", "jnt23_1"};
-+struct Posed {
-+    CFrame *frame = nullptr;
-+    float   game[4][4] = {};
-+    float   ours[4][4] = {};
-+};
-+Posed   posed[kJoints];
-+CFrame *posed_body = nullptr;
-+float   climb_weight = 0.0f;
++void Play(int motion, bool from_start) {
++    anim = motion;
++    restart = from_start;
++}
 +
-+/** Hands up on the rungs and feet on lower ones, the opposite hand and foot reaching up together as he goes. */
-+void ClimbPose(float (&a)[kJoints][3], float s) {
-+    a[kSpine][2] = 6.0f;
-+    a[kHead][2] = -12.0f;
-+    a[kArmL][1] = -12.0f;
-+    a[kArmR][1] = 12.0f;
-+    a[kArmL][2] = 125.0f + 25.0f * s;
-+    a[kArmR][2] = 125.0f - 25.0f * s;
-+    a[kElbowL][2] = -(45.0f - 25.0f * s);
-+    a[kElbowR][2] = 45.0f + 25.0f * s;
-+    a[kThighL][2] = 35.0f - 30.0f * s;
-+    a[kThighR][2] = 35.0f + 30.0f * s;
-+    a[kKneeL][2] = -(50.0f - 35.0f * s);
-+    a[kKneeR][2] = -(50.0f + 35.0f * s);
-+    a[kAnkleL][2] = a[kAnkleR][2] = 10.0f;
++float Yaw(float dx, float dz) {
++    return std::atan2(dx, dz);
++}
++
++/** a turned toward b by t (0..1), the short way round. */
++float TurnToward(float a, float b, float t) {
++    float d = std::remainder(b - a, 6.2831853f);
++    return a + d * std::clamp(t, 0.0f, 1.0f);
 +}
 +
 +} // namespace
@@ -432,17 +424,19 @@
 +
 +/**
 + * After the step (pos -> next), before he is put at next: takes hold of a ladder he walks into (at its foot, or from
-+ * the deck beside where it comes up), climbs it by the stick (ly: up is negative), swings off onto the deck at the top
-+ * or steps down at the foot, and lets go on ○ (let_go). velocity is his walk this step.
++ * the deck beside where it comes up), climbs it by the stick (ly: up is negative) a motion at a time, climbs over onto
++ * the deck at the top or steps down at the foot, and lets go on O (let_go). velocity is his walk this step.
 + */
 +void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos, const float *velocity, float ly, bool let_go, float *next,
 +                      float *fall_y) {
 +    static const bool log = std::getenv("KZ_LADDER_LOG") != nullptr;
-+    climb_quiet = 0;
 +    const float walk = std::hypot(velocity[0], velocity[2]);
 +    const bool  still = walk < 0.1f && std::fabs(ly) < 0.2f;
 +    if (still) {
 +        need_release = false;
++    }
++    if (climbing && std::hypot(pos[0] - last[0], pos[2] - last[2]) + std::fabs(pos[1] - last[1]) > 4.0f) {
++        climbing = false; // put somewhere else (a scene, another map): off the ladder
 +    }
 +    if (!climbing && near_ladder && Railed(next) && !Railed(pos)) {
 +        // Up on the deck its rails hold him: he slides along them, or stops.
@@ -456,21 +450,24 @@
 +            }
 +        }
 +    }
++    float grip[3];
 +    if (!climbing) {
 +        if (need_release || walk < 0.3f || chara->move_info.landed == 0 || ground == nullptr || !FindLadder(ground, pos)) {
 +            return;
 +        }
-+        float grip[3];
 +        OnLadder(pos[1], grip);
 +        const float into = -(velocity[0] * ladder.out[0] + velocity[2] * ladder.out[1]) / walk; // toward the ladder
 +        if (pos[1] < ladder.foot[1] + 4.0f && pos[1] > ladder.foot[1] - 20.0f && into > 0.6f &&
 +            std::hypot(pos[0] - grip[0], pos[2] - grip[2]) < kReach) {
-+            climbing = true; // at its foot
-+            climb_y = pos[1];
++            act = aGrabUp; // at its foot
 +            latched = 1;
++            cycle_dir = 1;
++            ground_y = pos[1];
++            ground_of = ladder.part;
++            Play(kUpStart, true);
 +        } else if (ladder.deck > -1e8f && std::fabs(pos[1] - ladder.deck) < 2.0f) {
-+            // On the deck beside the opening, walking at the ladder: he swings onto it, a little way down.
-+            OnLadder(ladder.deck, grip);
++            // On the deck beside where it comes up, walking at the ladder: he steps across onto it and climbs down.
++            OnLadder(ladder.deck + 0.5f, grip);
 +            const float dx = grip[0] - pos[0], dz = grip[2] - pos[2], d = std::hypot(dx, dz);
 +            bool        beside = false;
 +            for (int s = 0; s < 2; s++) {
@@ -479,14 +476,21 @@
 +            if (!beside || d < 1.0f || (velocity[0] * dx + velocity[2] * dz) / (walk * d) < 0.7f) {
 +                return;
 +            }
-+            climbing = true;
-+            climb_y = ladder.deck - 3.0f;
++            act = aClimb;
 +            latched = -1;
-+            float to[3];
-+            OnLadder(climb_y, to);
-+            Swing(pos, to, false);
++            cycle_dir = -1;
++            swing = kSwing;
++            Play(kDownLoop, false);
 +        } else {
 +            return;
++        }
++        climbing = true;
++        act_t = 0;
++        std::memcpy(from, pos, sizeof(from));
++        yaw_from = Yaw(velocity[0], velocity[2]);
++        climb_y = act == aClimb ? ladder.deck + 0.5f : pos[1];
++        if (ground_of != ladder.part) {
++            ground_y = ladder.foot[1] - 9.8f; // shortcut: Norune's windmill's lowest rung is 9.8 over the ground; learnt once he stands there
 +        }
 +        if (log) {
 +            std::fprintf(stderr, "ladder: took hold at %.1f %.1f %.1f (foot %.1f deck %.1f top %.1f)\n", pos[0], pos[1], pos[2], ladder.foot[1],
@@ -496,149 +500,161 @@
 +
 +    chara->move_info.landed = 0; // no jump, no walk motion
 +    *fall_y = 0.1f;              // the town step takes 0.1 off: none
-+    if (chara->motion_no != 0) {
-+        chara->SetMotion(0, 0);
-+    }
-+    if (swing > 0) {
-+        const float t = 1.0f - static_cast<float>(swing - 1) / kSwing;
-+        swing--;
-+        for (int k = 0; k < 3; k++) {
-+            next[k] = swing_from[k] + (swing_to[k] - swing_from[k]) * t;
++    const bool  moves = ClimbMotions(chara);
++    const float facing = Yaw(-ladder.out[0], -ladder.out[1]);
++    float       yaw = facing;
++    // The ladder leans back from him as it goes up (the windmill's by 5 degrees): he leans with it.
++    const float run = (ladder.foot[0] - ladder.top[0]) * ladder.out[0] + (ladder.foot[2] - ladder.top[2]) * ladder.out[1];
++    const float lean = std::atan2(run, std::max(ladder.top[1] - ladder.foot[1], 1.0f));
++    float       pitch = lean;
++    bool        done = false;
++    const int   t = act_t++;
++    switch (act) {
++    case aGrabUp: // to the foot in 15 steps, then up onto the lowest rung
++        OnLadder(from[1], grip);
++        if (t < 15) {
++            const float f = (t + 1) / 15.0f;
++            next[0] = from[0] + (grip[0] - from[0]) * f;
++            next[1] = from[1];
++            next[2] = from[2] + (grip[2] - from[2]) * f;
++            yaw = TurnToward(yaw_from, facing, f);
++            pitch = lean * f;
++        } else {
++            climb_y = from[1] + std::min(kFootLift, 0.25f * static_cast<float>(t - 14));
++            OnLadder(climb_y, next);
++            if (t >= 40) {
++                act = aHold;
++            }
 +        }
-+        next[1] += 3.0f * std::sin(3.14159f * t); // a little hop over the gap
-+        const float dx = swing_to[0] - swing_from[0], dz = swing_to[2] - swing_from[2];
-+        chara->SetRotation(0.0f, swing_off ? std::atan2(dx, dz) : std::atan2(-ladder.out[0], -ladder.out[1]), 0.0f);
-+        climb_phase += 0.25f;
-+        if (swing == 0 && swing_off) {
-+            climbing = false;
-+            need_release = true;
-+            *fall_y = 0.0f;
++        break;
++    case aOff: { // across onto the deck, a little hop over the gap, turning the way he goes
++        const float f = (t + 1) / static_cast<float>(kSwing);
++        for (int k = 0; k < 3; k++) {
++            next[k] = from[k] + (to[k] - from[k]) * f;
++        }
++        next[1] += 3.0f * std::sin(3.14159f * f);
++        yaw = TurnToward(facing, Yaw(to[0] - from[0], to[2] - from[2]), 2.0f * f);
++        pitch = lean * (1.0f - f);
++        if (t >= kSwing - 1) {
++            done = true;
 +            if (log) {
 +                std::fprintf(stderr, "ladder: stepped off onto the deck at %.1f %.1f %.1f\n", next[0], next[1], next[2]);
 +            }
 +        }
-+        return;
++        break;
 +    }
-+    chara->SetRotation(0.0f, std::atan2(-ladder.out[0], -ladder.out[1]), 0.0f);
-+
-+    if (still) {
-+        latched = 0;
-+    }
-+    float dy = 0.0f;
-+    if (latched != 0) {
-+        dy = static_cast<float>(latched) * kClimb;
-+    } else if (std::fabs(ly) >= 0.2f) {
-+        dy = -ly * kClimb;
-+    }
-+    climb_y += dy;
-+    climb_phase += std::fabs(dy) / 14.0f * 3.14159f; // a hand over hand each 14 up
-+
-+    float at[3];
-+    if (let_go) {
-+        climbing = false;
-+        need_release = true;
-+        OnLadder(climb_y, at);
-+        next[0] = at[0] + ladder.out[0];
-+        next[1] = climb_y;
-+        next[2] = at[2] + ladder.out[1];
-+        *fall_y = 0.0f;
-+        if (log) {
-+            std::fprintf(stderr, "ladder: let go at %.1f\n", climb_y);
++    case aStepDown: // off the lowest rung onto the ground
++        if (t >= 20) {
++            climb_y = std::max(ground_y, climb_y - 0.25f);
 +        }
-+        return;
-+    }
-+    if (dy > 0.0f && ladder.deck > -1e8f && climb_y >= ladder.deck + 0.5f) {
-+        // The top: he swings off to one side onto the deck, the side the stick leans, else whichever has deck.
-+        const float lean = velocity[0] * -ladder.out[1] + velocity[2] * ladder.out[0];
-+        int         s = lean < -0.3f * walk ? 1 : 0;
-+        if (!ladder.side[s]) {
-+            s = 1 - s;
-+        }
-+        if (ladder.side[s]) {
-+            OnLadder(climb_y, at);
-+            Swing(at, ladder.off[s], true);
-+            std::memcpy(next, at, sizeof(at));
-+            return;
-+        }
-+    }
-+    if (ladder.deck > -1e8f) {
-+        climb_y = std::min(climb_y, ladder.deck + 0.5f);
-+    } else {
-+        climb_y = std::min(climb_y, ladder.top[1] - 15.0f); // nowhere to step off: he climbs as far as his hands reach
-+    }
-+    if (dy < 0.0f && climb_y <= ladder.foot[1] - 6.0f) {
-+        // The foot: he steps down onto the ground the last bit under it.
-+        climbing = false;
-+        need_release = true;
-+        OnLadder(climb_y, at);
-+        std::memcpy(next, at, sizeof(at));
-+        *fall_y = 0.0f;
-+        if (log) {
-+            std::fprintf(stderr, "ladder: stepped off at the foot\n");
-+        }
-+        return;
-+    }
-+    OnLadder(climb_y, at);
-+    std::memcpy(next, at, sizeof(at));
-+    if (log) {
-+        static int tick = 0;
-+        if (++tick % 20 == 0) {
-+            std::fprintf(stderr, "ladder: y %.1f at %.1f %.1f\n", climb_y, at[0], at[2]);
-+        }
-+    }
-+}
-+
-+/** Inside his motion step (gameutil.cpp SetMotionEX), before the skin bends: the climbing pose, eased in and out. */
-+void ModernLadderPose(CFrame *frame) {
-+    CCharacter *player = EdExchangeInfo.player;
-+    if (frame == nullptr || player == nullptr || frame != player->frame) {
-+        return;
-+    }
-+    if (++climb_quiet > 4) {
-+        climbing = false; // the town step stopped (an event, a menu, the dungeon)
-+    }
-+    climb_weight = std::clamp(climb_weight + (climbing ? 0.15f : -0.15f), 0.0f, 1.0f);
-+    if (climb_weight <= 0.0f) {
-+        return;
-+    }
-+    if (posed_body != frame) {
-+        posed_body = frame;
-+        for (int j = 0; j < kJoints; j++) {
-+            char name[32] = {};
-+            std::snprintf(name, sizeof(name), "%s", kJointNames[j]);
-+            posed[j] = Posed{};
-+            posed[j].frame = frame->SearchFrame(name);
-+        }
-+    }
-+    float pose[kJoints][3] = {};
-+    ClimbPose(pose, std::sin(climb_phase));
-+    for (int j = 0; j < kJoints; j++) {
-+        Posed &joint = posed[j];
-+        if (joint.frame == nullptr) {
-+            continue;
-+        }
-+        if (std::memcmp(joint.frame->local, joint.ours, sizeof(joint.ours)) == 0) {
-+            std::memcpy(joint.frame->local, joint.game, sizeof(joint.game)); // not stepped since: the game's again
-+        }
-+        std::memcpy(joint.game, joint.frame->local, sizeof(joint.game));
-+        float angle[3];
-+        for (int a = 0; a < 3; a++) {
-+            angle[a] = pose[j][a] * climb_weight * 0.0174533f;
-+        }
-+        const float cx = std::cos(angle[0]), sx = std::sin(angle[0]);
-+        const float cy = std::cos(angle[1]), sy = std::sin(angle[1]);
-+        const float cz = std::cos(angle[2]), sz = std::sin(angle[2]);
-+        const float r[3][3] = {{cy * cz, cy * sz, -sy},
-+                               {sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy},
-+                               {cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy}};
-+        for (int k = 0; k < 3; k++) {
-+            for (int c = 0; c < 3; c++) {
-+                joint.frame->local[k][c] = r[k][0] * joint.game[0][c] + r[k][1] * joint.game[1][c] + r[k][2] * joint.game[2][c];
++        pitch = lean * std::clamp(1.0f - static_cast<float>(t - 20) / 25.0f, 0.0f, 1.0f);
++        OnLadder(climb_y, next);
++        if (t >= 45) {
++            done = true;
++            if (log) {
++                std::fprintf(stderr, "ladder: stepped off at the foot\n");
 +            }
 +        }
-+        joint.frame->world_valid = false;
-+        std::memcpy(joint.ours, joint.frame->local, sizeof(joint.ours));
++        break;
++    case aHold:
++    case aTurn:
++    case aClimb: {
++        if (let_go) {
++            OnLadder(climb_y, next);
++            next[0] += ladder.out[0];
++            next[2] += ladder.out[1];
++            climbing = false;
++            need_release = true;
++            *fall_y = 0.0f;
++            chara->SetMotion(0, 4);
++            chara->SetRotation(0.0f, facing, 0.0f);
++            if (log) {
++                std::fprintf(stderr, "ladder: let go at %.1f\n", climb_y);
++            }
++            return;
++        }
++        if (act == aHold) {
++            if (still) {
++                latched = 0;
++            }
++            int want = latched;
++            if (want == 0 && std::fabs(ly) > 0.5f) {
++                want = ly < 0.0f ? 1 : -1;
++            }
++            if (want != 0) {
++                act = want == cycle_dir ? aClimb : aTurn;
++                act_t = 0;
++                cycle_dir = want;
++                Play(want > 0 ? kUpLoop : kDownLoop, act == aClimb);
++            }
++        } else if (act == aTurn) {
++            if (t >= kTurnBlend - 1) {
++                act = aClimb;
++                act_t = 0;
++                Play(anim, true);
++            }
++        } else {
++            climb_y += kRate * static_cast<float>(cycle_dir);
++            const float top = ladder.deck > -1e8f ? ladder.deck + 0.5f : ladder.top[1] - 15.0f;
++            if (cycle_dir > 0 && climb_y >= top) {
++                climb_y = top;
++                act = aHold;
++                if (ladder.deck > -1e8f) {
++                    // The top: he steps across onto the deck, the side the stick leans, else whichever has deck.
++                    const float lean = velocity[0] * -ladder.out[1] + velocity[2] * ladder.out[0];
++                    int         s = lean < -0.3f * walk ? 1 : 0;
++                    if (!ladder.side[s]) {
++                        s = 1 - s;
++                    }
++                    if (ladder.side[s]) {
++                        OnLadder(climb_y, from);
++                        std::memcpy(to, ladder.off[s], sizeof(to));
++                        act = aOff;
++                        act_t = 0;
++                        Play(0, false);
++                    }
++                }
++            } else if (cycle_dir < 0 && climb_y <= ground_y + kFootLift) {
++                climb_y = ground_y + kFootLift;
++                act = aStepDown;
++                act_t = 0;
++                Play(kDownEnd, true);
++            } else if (t >= kCycle - 1) {
++                act = aHold;
++            }
++        }
++        OnLadder(climb_y, next);
++        if (swing > 0) { // stepping across from the deck onto it
++            const float f = 1.0f - static_cast<float>(--swing) / kSwing;
++            next[0] = from[0] + (next[0] - from[0]) * f;
++            next[2] = from[2] + (next[2] - from[2]) * f;
++            next[1] += 3.0f * std::sin(3.14159f * f);
++            yaw = TurnToward(yaw_from, facing, 2.0f * f);
++            pitch = lean * f;
++        }
++        if (log && act == aClimb && t % 25 == 0) {
++            std::fprintf(stderr, "ladder: y %.1f at %.1f %.1f\n", climb_y, next[0], next[2]);
++        }
++        break;
 +    }
++    }
++    chara->SetRotation(done ? 0.0f : pitch, yaw, 0.0f);
++    std::memcpy(last, next, sizeof(last));
++    if (done) {
++        climbing = false;
++        need_release = true;
++        *fall_y = 0.0f;
++        chara->SetMotion(0, 4);
++        return;
++    }
++    if (anim == 0) {
++        chara->SetMotion(0, 0);
++    } else if (moves) {
++        chara->SetMotion(anim, restart ? 6 : 2);
++    } else {
++        chara->SetMotion(0, 0);
++    }
++    restart = false;
 +}
 +
 +} // namespace dc::game
