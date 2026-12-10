@@ -1,0 +1,19 @@
+--- /dev/null
++++ b/port/src/game/btw_console.cpp
+@@ -0,0 +1,16 @@
++// Beyond the Walls: "warp backrooms [level]" in the Dev Tools console (this file comes from a patch in
++// patches/with/Dev Tools/, so it is only built while Dev Tools is on).
++
++#include "dev_console.hpp"
++#include "extra_dungeons.hpp"
++
++namespace dc::game {
++namespace {
++
++// Level 18 is the Stilt's hall, the last; the floor word picks the level, none lands on Level 1 as a noclip does.
++[[maybe_unused]] const bool g_added = DevConsoleAddPlace("backrooms", 18, [](int level) {
++    return ExtraDungeonEnter("backrooms", level > 0 ? level - 1 : 0);
++});
++
++} // namespace
++} // namespace dc::game
