@@ -1,0 +1,489 @@
+diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+index 66801fb..1cf88d9 100644
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -47,7 +47,11 @@
+ #include "platform/input.hpp"
+ #include "platform/paths.hpp"
+ #include "quest/host.hpp"
++#include "character.hpp"
++#include "editloop.hpp"
++#include "editmapscript.hpp"
+ #include "render/draw2d.hpp"
++#include "render/grass.hpp"
+ #include "render/gs_state.hpp"
+ #include "save/save_slots.hpp"
+ #include "savedata.hpp"
+@@ -148,6 +152,11 @@ bool g_debug_r3_held = false;
+ 
+ std::vector<int> g_give;
+ 
++bool TownWalking() {
++    return mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK && loop_counter > 2 &&
++           Chara != nullptr && !MenuOptionOpen();
++}
++
+ bool Holds(CDngStatusData &status, int item) {
+     if (item >= ITEM_WEAPON_START) {
+         for (const auto &weapons : status.chara_weapons) {
+@@ -1203,6 +1212,12 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+                 result = 1;
+             }
+ 
++            if (TownWalking()) { // grass parts around the player (render/grass.hpp)
++                sceVu0FVECTOR at{};
++                Chara->GetPosition(at);
++                dc::render::GrassSetPlayer(at);
++            }
++
+             if (result == 0 && battlemenu::TakeBattleMenuLoadRequest()) {
+                 const int loaded_map = SaveData->GetMapNo();
+                 MapNo = (loaded_map >= 0 && loaded_map < DUNGEON_MAP_BASE) ? loaded_map : 0;
+diff --git a/port/src/game/visualvu1.cpp b/port/src/game/visualvu1.cpp
+index f359107..04847df 100644
+--- a/port/src/game/visualvu1.cpp
++++ b/port/src/game/visualvu1.cpp
+@@ -20,6 +20,7 @@
+ #include "platform/arena.hpp"
+ #include "platform/load_work_profile.hpp"
+ #include "render/draw3d.hpp"
++#include "render/grass.hpp"
+ #include "renderinfo.hpp"
+ #include "texture.hpp"
+ #include "tim2.hpp"
+@@ -1078,6 +1079,8 @@ int CVisualVu1::CreateVUdataFromMDTRemake(u_int *block, u_int *data, int /*unkno
+     u_int  *index = view.strip;
+     size_t  vertex = 0;
+     size_t  strip_number = 0;
++    const bool grass = visual->grass != nullptr; // Modern Grass & Relief: plants grow again when the ground moves or roads change
++    bool       moved = false;
+     for (int s = 0; s < view.strips; s++) {
+         uint32_t count = index[1];
+         int      material = static_cast<int>(index[2]);
+@@ -1096,6 +1099,7 @@ int CVisualVu1::CreateVUdataFromMDTRemake(u_int *block, u_int *data, int /*unkno
+         strip_number++;
+         for (uint32_t i = 0; i < count && vertex < visual->vertices.size(); i++, index += view.stride, vertex++) {
+             gfx::Vertex3D &out = visual->vertices[vertex];
++            moved = moved || (grass && std::memcmp(out.position, view.vertex[index[0]], sizeof(out.position)) != 0);
+             std::memcpy(out.position, view.vertex[index[0]], sizeof(out.position));
+             if (view.colour) {
+                 for (int c = 0; c < 4; c++) {
+@@ -1109,6 +1113,9 @@ int CVisualVu1::CreateVUdataFromMDTRemake(u_int *block, u_int *data, int /*unkno
+     if (visual->mesh != gfx::kNullMesh) {
+         gfx::UpdateMeshVertices(visual->mesh, 0, visual->vertices);
+     }
++    if (grass) {
++        render::GrassRecapture(*visual, data, moved);
++    }
+     return vu_size;
+ }
+ 
+diff --git a/port/src/render/draw3d.hpp b/port/src/render/draw3d.hpp
+index 2a68114..a449376 100644
+--- a/port/src/render/draw3d.hpp
++++ b/port/src/render/draw3d.hpp
+@@ -3,6 +3,7 @@
+ #include <array>
+ #include <cstddef>
+ #include <cstdint>
++#include <memory>
+ #include <string>
+ #include <vector>
+ 
+@@ -239,6 +240,18 @@ struct Draw3DStripRun {
+ /**
+  * A built visual: the mesh, strips and geometry a tagged vu_data block stands for.
+  */
++/**
++ * Relief: per-pixel depth from a texture's brightness on world geometry (gfx shaders mesh.vert and draw_body.glsl
++ * read these MeshConstants flag bits; gfx's own flags end at bit 8). Bits 17-19: its strength in quarters (1-7).
++ */
++constexpr uint32_t kMeshRelief = 1u << 16;
++constexpr int      kMeshReliefShift = 17;
++
++/**
++ * The relief strength in quarters: KZ_RELIEF (0 off, 1 the default, up to 1.75), read once.
++ */
++uint32_t Draw3DReliefLevel();
++
+ struct Draw3DVisual {
+     gfx::MeshHandle             mesh = gfx::kNullMesh; /**< Uploaded mesh. */
+     std::vector<Draw3DStrip>    strips;                /**< Strips in draw order. */
+@@ -257,6 +270,7 @@ struct Draw3DVisual {
+     const void *source = nullptr; // Jep (co-op), coop-toanvis: the model it was built from and its header's print
+     uint32_t    source_print = 0; // (Draw3DEnsureVisual)
+     uint32_t    state_epoch = 0;  // coop-pond: the state set it was last remade after (RemakeAfterStateSet)
++    std::shared_ptr<const struct GrassField> grass;                         /**< Blades grown on it (grass.hpp), or null. */
+ };
+ 
+ /**
+diff --git a/port/src/render/draw3d_visual.cpp b/port/src/render/draw3d_visual.cpp
+index e0ed086..cc8ecc0 100644
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -1,3 +1,7 @@
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <memory>
+ #include <span>
+@@ -9,6 +13,7 @@
+ #include "mglib.hpp"
+ #include "platform/load_work_profile.hpp"
+ #include "render/draw3d.hpp"
++#include "render/grass.hpp"
+ #include "renderinfo.hpp"
+ #include "texture.hpp"
+ 
+@@ -146,6 +151,7 @@ void Draw3DFinishVisual(Draw3DVisual &visual) {
+         return;
+     }
+     visual.mesh = gfx::CreateMesh(visual.vertices, visual.indices);
++    GrassCapture(visual);
+     visual.indices.clear();
+     visual.indices.shrink_to_fit();
+ }
+@@ -166,6 +172,15 @@ void Draw3DStripToList(std::vector<uint32_t> &indices, uint32_t first_vertex, ui
+     }
+ }
+ 
++uint32_t Draw3DReliefLevel() {
++    static const uint32_t level = [] {
++        const char *text = std::getenv("KZ_RELIEF");
++        const float strength = text != nullptr && *text != '\0' ? static_cast<float>(std::atof(text)) : 1.0f;
++        return static_cast<uint32_t>(std::clamp(static_cast<int>(std::lround(strength * 4.0f)), 0, 7));
++    }();
++    return level;
++}
++
+ // The VU1 header's PRMODE: TME only when lit (not on shadow passes, not with unlit), IIP off on
+ // shadow passes, FGE when the frame takes fog and it is not a shadow pass, ABE always.
+ void Draw3DDrawVisual(const Draw3DVisual &visual, const float model[4][4], const RenderInfo &info,
+@@ -215,6 +230,7 @@ void Draw3DDrawVisual(const Draw3DVisual &visual, const float model[4][4], const
+     for (size_t strip_index = 0; strip_index < visual.strips.size();) {
+         const Draw3DStrip *strip_ptr = nullptr;
+         uint32_t           index_count = 0;
++        const size_t       run_first = visual.strip_runs_cached ? visual.strip_runs[strip_run_index].first_strip : strip_index;
+         if (visual.strip_runs_cached) {
+             const Draw3DStripRun &run = visual.strip_runs[strip_run_index++];
+             strip_ptr = &visual.strips[run.first_strip];
+@@ -240,6 +256,23 @@ void Draw3DDrawVisual(const Draw3DVisual &visual, const float model[4][4], const
+             continue;
+         }
+         constants.flags = base_flags | (strip.ground_world_uv ? gfx::kMeshWorldUv : 0u);
++        // Relief on places: lit and textured, not a shadow, and not a texture from a figure's folder (characters,
++        // monsters, items, effects).
++        if (!projected && lit && strip.texture >= 0 && Draw3DReliefLevel() != 0) {
++            std::string_view texture = strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name)
++                                                                  : std::string_view(strip.texture_name);
++            if (!PortTextureIsFigure(texture)) {
++                constants.flags |= kMeshRelief | (Draw3DReliefLevel() << kMeshReliefShift);
++            }
++            static const bool log = std::getenv("KZ_RELIEF_LOG") != nullptr;
++            if (log) {
++                static std::unordered_map<std::string, int> logged;
++                if (logged[std::string(texture)]++ == 0) {
++                    std::fprintf(stderr, "relief: texture %.*s -> %s\n", static_cast<int>(texture.size()), texture.data(),
++                                 (constants.flags & kMeshRelief) ? "relief" : "figure, none");
++                }
++            }
++        }
+         if (strip.ground_world_uv) {
+             for (int axis = 0; axis < 4; axis++) {
+                 constants.world_uv[0][axis] = model[axis][0] / strip.ground_uv_period;
+@@ -296,6 +329,9 @@ void Draw3DDrawVisual(const Draw3DVisual &visual, const float model[4][4], const
+             gfx::DrawMesh(visual.mesh, strip.first_index, index_count, constants, binding, strip_state,
+                           &transform);
+         }
++        if (visual.grass && lit && info.shadow_pass == 0) {
++            GrassDraw(visual, run_first, strip_index - run_first, constants, binding, strip_state, transform);
++        }
+     }
+     if (unkeyed) {
+         gfx::SetInterpKey(0);
+diff --git a/port/src/render/texture_registry.cpp b/port/src/render/texture_registry.cpp
+index d343727..330861f 100644
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -25,6 +25,7 @@
+ #include <cstring>
+ #include <limits>
+ #include <memory>
++#include <mutex>
+ #include <optional>
+ #include <print>
+ #include <span>
+@@ -568,11 +569,36 @@ void PortRememberTextureClut(std::string_view name, const u_char *clut, std::siz
+     texture_cluts[std::string(name)] = std::vector<std::uint8_t>(clut, clut + clut_bytes);
+ }
+ 
++namespace {
++
++std::mutex                                    g_figure_mutex;
++std::unordered_map<std::string, bool>         g_figure_names;
++
++void RememberFigure(std::string_view document, std::string_view name) {
++    static constexpr std::string_view kFigureFolders[] = {"chara", "monstor", "/item", "weapon", "wep", "effect", "/anime"};
++    bool figure = false;
++    for (std::string_view folder : kFigureFolders) {
++        figure = figure || document.find(folder) != std::string_view::npos;
++    }
++    std::lock_guard lock(g_figure_mutex);
++    g_figure_names[std::string(name)] = figure;
++}
++
++} // namespace
++
++bool PortTextureIsFigure(std::string_view name) {
++    std::lock_guard lock(g_figure_mutex);
++    auto            found = g_figure_names.find(std::string(name));
++    // shortcut: a texture with no baked document (a fresh extraction) counts as a place, so relief may reach a figure there.
++    return found != g_figure_names.end() && found->second;
++}
++
+ bool PortLoadBakedTexture(std::string_view document, std::string_view name, unsigned picture_index,
+                           unsigned width, unsigned height,
+                           [[maybe_unused]] unsigned level_count, const u_char *clut, std::size_t clut_bytes,
+                           PortDecodedTexture &out, std::string &error,
+                           std::optional<unsigned> entry_index, int source_bpp) {
++    RememberFigure(document, name);
+     // Declared before the parsed document and local buffers so a successful load's timing includes their teardown.
+     std::optional<BakedLoadTrace> trace;
+     if (BakedLoadPerfEnabled()) {
+diff --git a/port/src/render/texture_registry.hpp b/port/src/render/texture_registry.hpp
+index 2b98e59..d2b4540 100644
+--- a/port/src/render/texture_registry.hpp
++++ b/port/src/render/texture_registry.hpp
+@@ -128,6 +128,12 @@ void PortBakedLevelCounts(std::uint64_t *ahead, std::uint64_t *in_place, std::ui
+  */
+ void PortRememberTextureClut(std::string_view name, const u_char *clut, std::size_t clut_bytes);
+ 
++/**
++ * Whether the named texture was loaded from a figure's document (characters, monsters, items, weapons, effects): its
++ * folder says so. Relief (draw3d_visual.cpp) leaves those alone and gives places depth.
++ */
++bool PortTextureIsFigure(std::string_view name);
++
+ /**
+  * bpp as CTexture keeps it: 0 IDTEX4, 1 IDTEX8, 2 RGB16, 3 RGB24, 4 RGB32. levels[0] is the base,
+  * each further one half the size of the one before. swizzled: 8-bit pixels in the "IM2" layout
+diff --git a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
+index 1092781..996e079 100644
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
+@@ -27,6 +27,10 @@ layout(location = 0) out vec4 v_color;
+ layout(location = 1) out vec2 v_uv;
+ layout(location = 2) out vec4 v_fog;
+ layout(location = 3) flat out vec4 v_fog_mode;
++// Relief (mesh.vert): none here.
++layout(location = 4) out vec4 v_relief_position;
++layout(location = 5) out vec4 v_relief_normal;
++layout(location = 6) flat out vec4 v_relief_light;
+ 
+ void main() {
+     gl_Position = vec4(a_position.xy * pc.xform.xy + pc.xform.zw, a_position.z, 1.0);
+@@ -34,4 +38,7 @@ void main() {
+     v_uv        = a_uv * pc.uv_xform.xy + pc.uv_xform.zw;
+     v_fog       = vec4(a_fog, 0.0, 0.0, 0.0);
+     v_fog_mode  = vec4(0.0, 0.0, -1.0, 0.0);
++    v_relief_position = vec4(0.0);
++    v_relief_normal   = vec4(0.0);
++    v_relief_light    = vec4(0.0);
+ }
+diff --git a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
+index 65ecc88..1ae633c 100644
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
+@@ -49,6 +49,10 @@ layout(location = 1) in vec2 v_uv;
+ layout(location = 2) in vec4 v_fog;
+ // xy: near/far limits; z: -2 constant, -1 direct 2D, 0 DC1 mesh, 1 DC2 prog0; w: constant F.
+ layout(location = 3) flat in vec4 v_fog_mode;
++// Relief (mesh.vert): object-space position (w: strength, 0 off), normal (w: light's share), light direction.
++layout(location = 4) in vec4 v_relief_position;
++layout(location = 5) in vec4 v_relief_normal;
++layout(location = 6) flat in vec4 v_relief_light;
+ 
+ layout(location = 0, index = 0) out vec4 o_color;
+ #ifndef KZ_SINGLE_SOURCE
+@@ -127,6 +131,44 @@ vec4 SampleRgba() {
+     return t;
+ }
+ 
++float Height(vec2 uv, vec2 dx, vec2 dy) {
++    return dot(textureGrad(TEXTURE, uv, dx, dy).rgb, vec3(0.299, 0.587, 0.114));
++}
++
++// How much brighter (or darker) this pixel would be if the texture had depth: its brightness read as height bends
++// the normal (a cotangent frame from the position's and uv's derivatives), lit by the scene's strongest light, and
++// texels below their neighbours are a little in shadow. Fades out where a pixel covers several texels (far away),
++// which would only shimmer.
++float Relief() {
++    vec2  size   = vec2(textureSize(TEXTURE, 0));
++    vec2  duvx   = dFdx(v_uv), duvy = dFdy(v_uv);
++    vec3  dp1    = dFdx(v_relief_position.xyz), dp2 = dFdy(v_relief_position.xyz);
++    float texels = max(length(duvx * size), length(duvy * size));
++    float fade   = clamp(3.0 - texels, 0.0, 1.0) * v_relief_position.w;
++    if (fade <= 0.0 || v_relief_position.w <= 0.0) {
++        return 1.0;
++    }
++    float step = max(1.0, texels);
++    vec2  du = vec2(step / size.x, 0.0), dv = vec2(0.0, step / size.y);
++    float h  = Height(v_uv, duvx, duvy);
++    float hl = Height(v_uv - du, duvx, duvy), hr = Height(v_uv + du, duvx, duvy);
++    float hd = Height(v_uv - dv, duvx, duvy), hu = Height(v_uv + dv, duvx, duvy);
++    // Slopes per texel; a full black-to-white step is 4 texels high.
++    vec3  tangent_normal = normalize(vec3(-(hr - hl) / (2.0 * step) * 4.0, -(hu - hd) / (2.0 * step) * 4.0, 1.0));
++
++    vec3  n = normalize(v_relief_normal.xyz);
++    vec3  dp2perp = cross(dp2, n), dp1perp = cross(n, dp1);
++    vec3  t = dp2perp * duvx.x + dp1perp * duvy.x;
++    vec3  b = dp2perp * duvx.y + dp1perp * duvy.y;
++    float scale = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
++    vec3  bent = normalize(t * scale * tangent_normal.x + b * scale * tangent_normal.y + n * tangent_normal.z);
++
++    vec3  light   = v_relief_light.xyz;
++    float shading = 1.0 + v_relief_normal.w * (max(dot(bent, light), 0.0) - max(dot(n, light), 0.0));
++    float cavity  = clamp(1.0 + (h - (hl + hr + hd + hu) * 0.25) * 2.5, 0.75, 1.15);
++    return mix(1.0, clamp(shading * cavity, 0.45, 1.8), fade);
++}
++
+ bool AlphaPasses(float alpha) {
+     int  ref   = kAlphaReference >= 0 ? kAlphaReference : int(pc.alpha & 0xFFu);
+     int  value = int(alpha * 128.0 + 0.5);
+@@ -154,12 +196,18 @@ bool AlphaPasses(float alpha) {
+ void main() {
+     // Alpha is carried in GS units over 128 (1.0 = 0x80) so the alpha test and blend factor see
+     // values above 0x80 before the attachment saturates them.
++    if (v_relief_light.w > 0.5 && (v_relief_normal.x <= 0.0 || v_relief_normal.y < 0.0)) {
++        discard; // a grass clump faded out here (mesh.vert kGrassFade)
++    }
+     vec4 color;
+     if (kTextureMode == 0) {
+         color = vec4(v_color.rgb, v_color.a * kModulate);
+     } else {
+         vec4 t = kTextureMode == 1 ? SampleRgba() : SamplePalette();
+         color  = vec4(t.rgb * v_color.rgb * kModulate, t.a * v_color.a * kModulate);
++        if (kTextureMode == 1) {
++            color.rgb *= Relief();
++        }
+     }
+ 
+     if (kAlphaTest && !AlphaPasses(color.a)) {
+diff --git a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
+index d87b79f..cf4a43c 100644
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
+@@ -37,6 +37,8 @@ struct MeshConstantsData {
+     vec4 world_uv[2];
+     uint flags;
+     uint light_count;
++    uint fade_appear; // grass fade (kGrassFade): floats, clip w; gfx::MeshConstants pad
++    uint fade_vanish;
+ };
+ 
+ layout(set = 1, binding = 0, std430) readonly buffer MeshConstantsArray {
+@@ -53,6 +55,12 @@ const uint kClip0       = 16u;
+ const uint kClip1       = 32u;
+ const uint kScreenUv    = 64u;
+ const uint kWorldUv     = 128u;
++// Relief (render/draw3d.hpp kMeshRelief): world geometry gets per-pixel relief from its texture in the fragment
++// shader; bits 17-19 are its strength in quarters.
++const uint kRelief      = 1u << 16;
++// Grass fade (render/grass.cpp): each clump shown or hidden by its own rank (in its uv's low bits) against how far
++// along a level's fade-in and fade-out it stands, so levels of detail cross over clump by clump.
++const uint kGrassFade   = 1u << 20;
+ 
+ // A byte colour (0..255 as 0..1) read as a modulation with 0x80 as 1.0.
+ const float kModulate = 255.0 / 128.0;
+@@ -61,6 +69,11 @@ layout(location = 0) out vec4 v_color;
+ layout(location = 1) out vec2 v_uv;
+ layout(location = 2) out vec4 v_fog;
+ layout(location = 3) flat out vec4 v_fog_mode;
++// Relief: object-space position (w: strength, 0 off), object-space normal (w: how much of the colour the light's
++// direction makes, per unit of facing it), the direction towards the strongest light in object space.
++layout(location = 4) out vec4 v_relief_position;
++layout(location = 5) out vec4 v_relief_normal;
++layout(location = 6) flat out vec4 v_relief_light;
+ 
+ out float gl_ClipDistance[2];
+ 
+@@ -100,6 +113,52 @@ void main() {
+         }
+     }
+ 
++    v_relief_position = vec4(a_position, 0.0);
++    v_relief_normal   = vec4(a_normal, 0.0);
++    v_relief_light    = vec4(0.0, 1.0, 0.0, 0.0);
++    if ((flags & kRelief) != 0u && (flags & kShadow) == 0u && dot(a_normal, a_normal) > 1e-8) {
++        const vec3 luma = vec3(0.299, 0.587, 0.114);
++        vec3       n    = normalize(a_normal);
++        int        best = -1;
++        float      most = 0.0, rest = dot(mc.ambient.rgb * mc.ambient_material.rgb, luma);
++        if ((flags & kLit) != 0u) {
++            vec3 lit_normal = normalize(mc.normal_matrix * a_normal);
++            for (uint i = 0u; i < min(mc.light_count, 4u); i++) {
++                float power = dot(mc.light_color[i].rgb * mc.diffuse.rgb, luma);
++                if (power > most) {
++                    if (best >= 0) {
++                        rest += most * max(dot(lit_normal, -mc.light_direction[best].xyz), 0.0);
++                    }
++                    most = power;
++                    best = int(i);
++                } else {
++                    rest += power * max(dot(lit_normal, -mc.light_direction[i].xyz), 0.0);
++                }
++            }
++        }
++        // Towards the light in object space: the normal matrix is a rotation and a scale, so its transpose takes
++        // light-space directions back. Unlit geometry: light from above, half its colour.
++        vec3 toward = best >= 0 ? normalize(transpose(mc.normal_matrix) * -mc.light_direction[best].xyz)
++                                : normalize(vec3(0.3, 1.0, 0.4));
++        if (best < 0) {
++            most = 0.5;
++            rest = 0.5;
++        }
++        v_relief_light       = vec4(toward, 0.0);
++        v_relief_normal.w    = most / max(rest + most * max(dot(n, toward), 0.0), 0.05);
++        v_relief_position.w  = float((flags >> 17) & 7u) * 0.25;
++    }
++    if ((flags & kGrassFade) != 0u) {
++        uint  bits   = (floatBitsToUint(a_uv.x) & 0xFFu) | ((floatBitsToUint(a_uv.y) & 0xFFu) << 8);
++        float rank   = (float(bits) + 0.5) / 65536.0;
++        float appear = uintBitsToFloat(mc.fade_appear), vanish = uintBitsToFloat(mc.fade_vanish);
++        // Over the last quarter of each distance (0 appear: always shown).
++        float shown = appear > 0.0 ? clamp((clip.w - 0.75 * appear) / (0.25 * appear), 0.0, 1.0) : 1.0;
++        float gone  = clamp((clip.w - 0.75 * vanish) / (0.25 * vanish), 0.0, 1.0);
++        v_relief_normal.xy = vec2(shown - rank, rank - gone);
++        v_relief_light.w   = 1.0;
++    }
++
+     // Back to GS bytes, saturated as VU1 saturates its colour output.
+     v_color = clamp(vec4(color, alpha) / kModulate, 0.0, 1.0);
+     v_uv    = (flags & kWorldUv) != 0u ? vec2(dot(mc.world_uv[0], position), dot(mc.world_uv[1], position)) :
+diff --git a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
+index 1797bdc..e962ce6 100644
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
+@@ -108,6 +108,10 @@ layout(location = 0) out vec4 v_color;
+ layout(location = 1) out vec2 v_uv;
+ layout(location = 2) out vec4 v_fog;
+ layout(location = 3) flat out vec4 v_fog_mode;
++// Relief (mesh.vert): none here.
++layout(location = 4) out vec4 v_relief_position;
++layout(location = 5) out vec4 v_relief_normal;
++layout(location = 6) flat out vec4 v_relief_light;
+ 
+ out float gl_ClipDistance[6];
+ 
+@@ -145,6 +149,9 @@ void blend(inout vec3 position, inout vec3 normal) {
+ }
+ 
+ void main() {
++    v_relief_position = vec4(0.0);
++    v_relief_normal   = vec4(0.0);
++    v_relief_light    = vec4(0.0);
+     uint F = p0.flags;
+     uint T = pc.face;
+ 
