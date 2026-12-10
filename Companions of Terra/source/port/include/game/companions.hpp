@@ -326,6 +326,23 @@ std::string TakeBondNews();
 std::string Name(int index);
 
 /**
+ * While a companion is being named in the game's own name-entry screen (battle_globals.cpp): the name being typed
+ * (32 name codes, as a party member's), or nullptr when the screen names a party member.
+ */
+s16 *NamingBuffer();
+
+/**
+ * Writes the companion's default name into name (32 name codes); gives back its length.
+ */
+int NamingDefault(s16 *name);
+
+/**
+ * Draws the top of the name-entry screen for the companion being named (in place of a party member's face and
+ * title); false when the screen names a party member.
+ */
+bool NamingDrawTop(int x, int y, int alpha);
+
+/**
  * Sends a companion along with the party (any other goes home), or home.
  */
 void SetWithParty(int index, bool with_party);

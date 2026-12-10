@@ -40,6 +40,99 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
  }
  
  // Reads the index, again when the data has been indexed again since.
+diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/battle_globals.cpp b/port/src/game/battle_globals.cpp
+--- a/port/src/game/battle_globals.cpp	2026-12-09 18:23:46.247923300 -0600
++++ b/port/src/game/battle_globals.cpp	2026-12-09 18:49:28.556562500 -0600
+@@ -6,6 +6,7 @@
+ #include <cstdlib>
+ 
+ #include "clsmes.hpp"
++#include "companions.hpp"
+ #include "dataread.hpp"
+ #include "gamepad.hpp"
+ #include "gameutil.hpp"
+@@ -249,6 +250,9 @@
+     NameSelect.cursor_y = 242.0f;
+     NameSelect.frame = 0;
+     CharaName = SaveData->GetCharaName(NameSelect.chara_no);
++    if (s16 *companion = companions::NamingBuffer(); companion != nullptr) { // Companions of Terra: naming a companion
++        CharaName = companion;
++    }
+     NameDefaultSet(NameSelect.chara_no);
+     NameSelect.name_pos = 0;
+ }
+@@ -352,21 +356,28 @@
+         face_y = (chara_no - 3) * 106;
+     }
+ 
+-    DrawMenu2DSprite(CharaFace, CRect_i_(left, top, 88, 88), CRect_i_(face_x, face_y, 106, 106), blend_mode);
++    const bool companion = companions::NamingBuffer() != nullptr; // Companions of Terra: no party face; its own title
++    if (!companion) {
++        DrawMenu2DSprite(CharaFace, CRect_i_(left, top, 88, 88), CRect_i_(face_x, face_y, 106, 106), blend_mode);
++    }
+     DrawMenuHelpWindow(TexManager.GetTexture("window", -1), -1, left + 102, top + 16, 8.6f, 1.0f, blend_mode);
+     DrawMenu2DSprite(NameTemp, CRect_i_(left + 97, top + 16, 26, 23), CRect_i_(0, 256, 26, 24), static_cast<u8>(brightness), static_cast<u8>(brightness), static_cast<u8>(brightness), blend_mode);
+     DrawMenu2DSprite(NameTemp, CRect_i_(left + 123, top + 16, 210, 23), CRect_i_(26, 256, 172, 24), static_cast<u8>(brightness), static_cast<u8>(brightness), static_cast<u8>(brightness), blend_mode);
+     DrawMenu2DSprite(NameTemp, CRect_i_(left + 333, top + 16, 26, 23), CRect_i_(198, 256, 26, 24), static_cast<u8>(brightness), static_cast<u8>(brightness), static_cast<u8>(brightness), blend_mode);
+ 
+     MenuTextureReload(AtoraNameMes.tex_block);
+-    int   message_length = AtoraNameMes.GetMesLen_system(chara_no - 1220);
++    int   message_length = companion ? 0 : AtoraNameMes.GetMesLen_system(chara_no - 1220);
+     float char_width[7] = {18.0f, 12.0f, 12.0f, 12.0f, 12.0f, 12.0f, 12.0f};
+     float title_char_width = char_width[NameSelect.language];
+     AtoraNameMes.line_pos[0].x = 290.0f - title_char_width * (message_length / 2.0f);
+     AtoraNameMes.line_pos[0].y = 82;
+     AtoraNameMes.edge_alpha = blend_mode;
+-    AtoraNameMes.Step();
+-    AtoraNameMes.DrawMesWin();
++    if (!companion) {
++        AtoraNameMes.Step();
++        AtoraNameMes.DrawMesWin();
++    } else {
++        companions::NamingDrawTop(left, top, blend_mode);
++    }
+     MenuTextureReload(NameSelect.texture_block);
+ 
+     if (NameSelect.area < NameSelectArea::Help) {
+@@ -1712,6 +1723,9 @@
+ 
+             break;
+         case NameEnterAction::Help:
++            if (companions::NamingBuffer() != nullptr) { // Companions of Terra: a companion has no party profile
++                break;
++            }
+             NameSelect.area = NameSelectArea::Help;
+             NameSelect.state = NameSelectState::Help;
+             break;
+@@ -1736,7 +1750,7 @@
+                         }
+                     }
+ 
+-                    for (; length < 32; length++) {
++                    for (; length < 12; length++) { // Companions of Terra keeps its companions' names in 12-31
+                         CharaName[length] = 0;
+                     }
+ 
+@@ -1888,6 +1902,10 @@
+ }
+ 
+ void NameDefaultSet(int chara_no) {
++    if (s16 *companion = companions::NamingBuffer(); companion != nullptr) { // Companions of Terra: its default name
++        NameSelect.name_pos = static_cast<s16>(companions::NamingDefault(companion));
++        return;
++    }
+     int language = GetMenuLangFlag();
+     s16 default_names[7][6][11] = {
+         {{20, 1, 46},          {12, 47, 5},          {60, 43, 222},        {41, 77, 222},        {3, 46, 56, 56},                {5, 63, 35, 46, 70}           },
+@@ -1907,7 +1925,7 @@
+ 
+     NameSelect.name_pos = length;
+ 
+-    for (; length < 32; length++) {
++    for (; length < 12; length++) { // Companions of Terra keeps its companions' names in 12-31
+         name[length] = 0;
+     }
+ }
 diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/dngstatusdata.cpp b/port/src/game/dngstatusdata.cpp
 --- a/port/src/game/dngstatusdata.cpp	2026-12-07 12:35:06.662399600 -0600
 +++ b/port/src/game/dngstatusdata.cpp	2026-12-07 15:46:59.341203100 -0600

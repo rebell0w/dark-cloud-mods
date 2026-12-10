@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -17,7 +18,10 @@
 #include "dngstatusdata.hpp"
 #include "dun/gameloop.hpp"
 #include "dungeonmap.hpp"
+#include "edit.hpp"
 #include "editloop.hpp"
+#include "editmapscript.hpp"
+#include "gameutil.hpp"
 #include "mglib.hpp"
 #include "snd.hpp"
 #include "text/gametext.hpp"
@@ -82,6 +86,8 @@ struct Record {
     u8   fed_day[8];   // DayStamp() of the last meal
     u8   news_stage;   // bond stage reached that the player has not been told of yet (stage + 1), 0 for none
     u8   news_index;   // roster index the news is about
+    u8   named;        // bit per roster index: it has a name of the player's, kept in NameSlot (1.14 on)
+    u8   name_due;     // bit per roster index: it joined where it could not be named (the dragon); named in town
 };
 static_assert(sizeof(Record) <= 64);
 
@@ -190,8 +196,53 @@ std::string RosterText(int index, std::string_view field, std::string_view engli
     return Text(std::string(kRoster[index].key) + "." + std::string(field), english);
 }
 
+// The companions' names, as the name-entry screen writes them (name codes, up to 10), live in the unused end of the
+// party's name records (chara_name[6][32], of which a name uses at most 11; the name screen, patched, now clears
+// only 0-11): two to a record, at 12-21 and 22-31.
+s16 *NameSlot(int index) {
+    s16 *name = SaveData != nullptr ? SaveData->GetCharaName(index / 2) : nullptr;
+    return name != nullptr ? name + 12 + 10 * (index % 2) : nullptr;
+}
+
+std::string NameCodesText(const s16 *codes, int count) {
+    std::vector<s16> text;
+    for (int i = 0; i < count && codes[i] != 0; ++i) {
+        text.push_back(static_cast<s16>(NameRegistCodeJtoE(static_cast<u16>(codes[i]) - 1)));
+    }
+    text.push_back(MES_CODE_END);
+    std::string out = dc::text::GameTextDecode(text.data());
+    while (!out.empty() && out.back() == ' ') {
+        out.pop_back();
+    }
+    return out;
+}
+
+// utf8 as name codes (the ones the name screen's keys type), at most max of them; gives back how many.
+int TextNameCodes(std::string_view utf8, s16 *out, int max) {
+    std::vector<s16> text;
+    dc::text::GameTextEncode(utf8, text);
+    int count = 0;
+    for (const s16 wanted : text) {
+        if (wanted == MES_CODE_END || count >= max) {
+            break;
+        }
+        for (int code = 0xA2; code <= 0x142; ++code) {
+            if (NameRegistCodeJtoE(code - 1) == wanted) {
+                out[count++] = static_cast<s16>(code);
+                break;
+            }
+        }
+    }
+    return count;
+}
+
 std::string DisplayName(int index) {
     const Record *record = GetRecord(false);
+    if (record != nullptr && (record->named & (1u << index)) != 0 && NameSlot(index) != nullptr) {
+        if (std::string name = NameCodesText(NameSlot(index), 10); !name.empty()) {
+            return name;
+        }
+    }
     if (index == 0 && record != nullptr && record->dog_name[0] != '\0') {
         return record->dog_name;
     }
@@ -209,7 +260,8 @@ int Paragraph(std::string_view text, int x, int y, int width, float scale, u32 c
 
 // ---- Reunion scene ----------------------------------------------------------------------------
 
-constexpr std::array<const char *, 8> kDogNames = {"Pochi", "Biscuit", "Shiro", "Rocky", "Hachi", "Buddy", "Kuro", "Maple"};
+// Each companion's name until the player gives it one of their own (the name screen's Default key puts it back).
+constexpr std::array<const char *, 8> kDefaultNames = {"Pochi", "Hoot", "Luna", "Salty", "Sandy", "Bolt", "Stella", "Umbra"};
 
 enum Page : int { kBark, kRun, kRenee, kName, kUnlocked, kFairyKing, kPageCount };
 enum OwlPage : int { kHoot, kLands, kElder, kJoined, kOwlPageCount };
@@ -219,10 +271,11 @@ enum CatPage : int { kMew, kPier, kXiaoSays, kCatJoined, kCatPageCount };
 enum FoxPage : int { kYip, kShade, kUngagaSays, kFoxJoined, kFoxPageCount };
 enum BotPage : int { kBeep, kWheels, kOsmondSays, kBotJoined, kBotPageCount };
 enum FamiliarPage : int { kChime, kStarlight, kRubySays, kFamiliarJoined, kFamiliarPageCount };
+enum NamePage : int { kNamed, kNamePageCount }; // naming one that joined where it could not be named (the dragon)
 
 // The scenes: 0 the dog's reunion, 1 the owl's arrival, 2 the keeper's errand, 3 the hare's arrival, 4 the cat's,
 // 5 the fox's, 6 the bot's, 7 the familiar's.
-enum Scene : int { kDogScene, kOwlScene, kHareAskScene, kHareJoinScene, kCatScene, kFoxScene, kBotScene, kFamiliarScene };
+enum Scene : int { kDogScene, kOwlScene, kHareAskScene, kHareJoinScene, kCatScene, kFoxScene, kBotScene, kFamiliarScene, kNameScene };
 
 int PageCount(int scene) {
     switch (scene) {
@@ -240,6 +293,8 @@ int PageCount(int scene) {
             return kBotPageCount;
         case kFamiliarScene:
             return kFamiliarPageCount;
+        case kNameScene:
+            return kNamePageCount;
         default:
             return kPageCount;
     }
@@ -249,7 +304,14 @@ int s_scene = 0;     // whose scene (Scene)
 int s_page = -1;     // -1 while the scene is not showing
 int s_frames = 0;    // frames on the current page
 int s_release = 0;   // frames the town stays locked after the scene, so its last press is not reused
-int s_name = 0;
+int s_name_who = -1; // kNameScene: whose name is due
+bool s_named = false; // the scene's companion has been through the name screen
+
+// The name-entry screen, opened from the town (as the story's NAME_REGISTRY opens it for a party member).
+int                   s_naming = -1;      // roster index being named, -1 for none
+int                   s_naming_state = 0; // 1 asked for, 2 open
+int                   s_naming_frames = 0;
+std::array<s16, 32>   s_naming_name{};
 
 // While an arrival's cutscene plays (the town's event.stb program 900 + scene, written by tools/make_scenes.py),
 // the scene sits on this page; the closing pages (naming, "has joined") show once the event is over.
@@ -285,9 +347,7 @@ void FinishReunion() {
     if (record != nullptr) {
         record->reunion = 1;
         record->active = 1;
-        std::memset(record->dog_name, 0, sizeof(record->dog_name));
-        std::strncpy(record->dog_name, kDogNames[s_name], sizeof(record->dog_name) - 1);
-        std::println("companions: reunion done, {} is with the party", record->dog_name);
+        std::println("companions: reunion done, {} is with the party", DisplayName(0));
     }
     s_page = -1;
     s_release = 10;
@@ -466,17 +526,93 @@ bool Active(const char *id) {
     return index >= 0 && std::strcmp(kRoster[index].id, id) == 0;
 }
 
+// ---- Naming ------------------------------------------------------------------------------------
+// Each companion is named as the game names a party member who joins: the story's own name-entry screen (the
+// keyboard Toan's name is typed on), opened from the town. The screen is patched to take the companion's name
+// (NamingBuffer), its default (NamingDefault) and its own face and title (NamingDrawTop).
+
+// The page of a scene that names its companion (its roster index), or -1.
+int NamingWho(int scene, int page) {
+    switch (scene * 100 + page) {
+        case kDogScene * 100 + kName:
+            return 0;
+        case kOwlScene * 100 + kJoined:
+            return 1;
+        case kHareJoinScene * 100 + kHareJoined:
+            return 2;
+        case kCatScene * 100 + kCatJoined:
+            return 3;
+        case kFoxScene * 100 + kFoxJoined:
+            return 4;
+        case kBotScene * 100 + kBotJoined:
+            return 5;
+        case kFamiliarScene * 100 + kFamiliarJoined:
+            return 6;
+        case kNameScene * 100 + kNamed:
+            return s_name_who;
+        default:
+            return -1;
+    }
+}
+
+void StartNaming(int index) {
+    s_naming = index;
+    s_naming_state = 1;
+    s_naming_frames = 0;
+    s_naming_name.fill(0);
+    BubbleHide();
+    EdSetNameRegChara(1); // the screen's party-member number: not Toan (0), so it fades over the town like an ally's
+    goto_menu = ED_MENU_NAME_REGISTRY;
+    std::println("companions: naming {}", kRoster[index].id);
+}
+
+// Follows the name screen while it is up; true until it has closed (the name kept) or could not open.
+bool NamingStep() {
+    if (s_naming < 0) {
+        return false;
+    }
+    ++s_naming_frames;
+    if (s_naming_state == 1 && GameMode != ED_MODE_WALK) {
+        s_naming_state = 2;
+    } else if (s_naming_state == 1 && s_naming_frames > 180) {
+        std::println("companions: the name screen did not open; {} keeps its name", kRoster[s_naming].id);
+        s_naming = -1;
+    } else if (s_naming_state == 2 && GameMode == ED_MODE_WALK) {
+        Record *record = GetRecord(true);
+        s16    *slot = NameSlot(s_naming);
+        if (record != nullptr && slot != nullptr) {
+            std::copy_n(s_naming_name.begin(), 10, slot);
+            record->named |= static_cast<u8>(1u << s_naming);
+            record->name_due &= static_cast<u8>(~(1u << s_naming));
+        }
+        std::println("companions: {} is named {}", kRoster[s_naming].id, DisplayName(s_naming));
+        s_naming = -1;
+        s_frames = 0;
+    }
+    return s_naming >= 0;
+}
+
 void ReunionStep(bool can_start) {
+    if (NamingStep()) {
+        return;
+    }
     if (s_page < 0) {
+        s_named = false;
         if (s_release > 0) {
             s_release--;
         }
+        const Record *due = GetRecord(false);
         if (can_start && s_release == 0 && MapNo == 0 && !MenuUnlocked() && Recovered(0)) {
             s_scene = 0;
             s_page = kBark;
             s_frames = 0;
-            s_name = 0;
             std::println("companions: the dog's reunion begins");
+        } else if (can_start && s_release == 0 && due != nullptr && (due->name_due & due->met) != 0) {
+            s_name_who = std::countr_zero(static_cast<unsigned>(due->name_due & due->met));
+            s_scene = kNameScene;
+            s_page = kNamed;
+            s_frames = 0;
+            std::println("companions: {} is due a name", kRoster[s_name_who].id);
         } else if (can_start && s_release == 0 && MapNo == 1 && MenuUnlocked() && !Unlocked(1) && Recovered(1)) {
             s_scene = kOwlScene;
             s_page = kHoot;
@@ -517,7 +653,7 @@ void ReunionStep(bool can_start) {
             std::println("companions: the familiar's arrival begins");
         }
         // Every arrival but the keeper's errand (a request, not an arrival) plays as a cutscene first.
-        if (s_page == 0 && s_scene != kHareAskScene) {
+        if (s_page == 0 && s_scene != kHareAskScene && s_scene != kNameScene) {
             s_page = kEventPage;
             s_event_program = 900 + s_scene;
             s_event_frames = 0;
@@ -530,21 +666,20 @@ void ReunionStep(bool can_start) {
         return;
     }
 
+    // The page that names the companion opens the name screen first; the dog's naming page is then done.
+    if (const int who = NamingWho(s_scene, s_page); who >= 0 && !s_named) {
+        s_named = true;
+        StartNaming(who);
+        return;
+    }
+    if (s_scene == kDogScene && s_page == kName) {
+        s_page++;
+        s_frames = 0;
+    }
+
     // Hold each page a moment so a button still held from before does not skip it.
     if (++s_frames < 20) {
         return;
-    }
-
-    if (s_scene == 0 && s_page == kName) {
-        const int count = static_cast<int>(kDogNames.size());
-        if (GamePad.Down(PAD_UP)) {
-            s_name = (s_name + count - 1) % count;
-            ComMenuSePlay(MENU_SOUND_CURSOR);
-        }
-        if (GamePad.Down(PAD_DOWN)) {
-            s_name = (s_name + 1) % count;
-            ComMenuSePlay(MENU_SOUND_CURSOR);
-        }
     }
 
     if (GamePad.Down(PAD_CROSS)) {
@@ -577,6 +712,10 @@ void ReunionStep(bool can_start) {
                     break;
                 case kFamiliarScene:
                     FinishFamiliar();
+                    break;
+                case kNameScene:
+                    s_page = -1;
+                    s_release = 10;
                     break;
                 default:
                     FinishReunion();
@@ -621,6 +760,9 @@ bool ReunionShowing() {
 }
 
 bool ReunionDraw() {
+    if (s_naming >= 0) {
+        return true; // the name screen is up (or about to be): no bubble in the still it is drawn over
+    }
     if (s_page < 0 || s_page == kEventPage) {
         return false;
     }
@@ -737,17 +879,55 @@ bool ReunionDraw() {
             break;
     }
 
-    if (s_scene == kDogScene && s_page == kName) {
-        const std::vector<std::string> names(kDogNames.begin(), kDogNames.end());
-        BubbleShow(Text("reunion.name", "What will you call the dog?"), names, s_name);
-    } else {
-        BubbleShow(text);
+    // Once named, it is its name that has joined.
+    if (const int who = NamingWho(s_scene, s_page); who >= 0) {
+        const Record *record = GetRecord(false);
+        if (record != nullptr && (record->named & (1u << who)) != 0) {
+            const std::string pattern = s_scene == kNameScene ? Text("named", "Your {species} is called {name}")
+                                                                : Text("joined_named", "{name} has joined your Companions");
+            text = pattern;
+            for (const auto &[key, value] : {std::pair<std::string, std::string>{"{name}", DisplayName(who)},
+                                             {"{species}", RosterText(who, "name", kRoster[who].name)}}) {
+                if (const size_t at = text.find(key); at != std::string::npos) {
+                    text.replace(at, key.size(), value);
+                }
+            }
+            text = news(text);
+        }
     }
+    if (text.empty()) {
+        return true;
+    }
+    BubbleShow(text);
     return true;
 }
 
 std::string Name(int index) {
     return DisplayName(index);
+}
+
+s16 *NamingBuffer() {
+    return s_naming >= 0 ? s_naming_name.data() : nullptr;
+}
+
+int NamingDefault(s16 *name) {
+    std::fill_n(name, 32, static_cast<s16>(0));
+    if (s_naming < 0) {
+        return 0;
+    }
+    return TextNameCodes(RosterText(s_naming, "default_name", kDefaultNames[s_naming]), name, 10);
+}
+
+bool NamingDrawTop(int x, int y, int alpha) {
+    if (s_naming < 0) {
+        return false;
+    }
+    (void)x;
+    (void)y;
+    // Where the screen writes a party member's title: who is being named.
+    ui::Label(RosterText(s_naming, "name", kRoster[s_naming].name), ui::ColorWhite, ui::Alignment::Center, true, 0.8f)
+        .Draw(290, 81, alpha);
+    return true;
 }
 
 bool Loyal(const char *id) {
@@ -909,6 +1089,7 @@ void EggHatched() {
         return;
     }
     record->met |= 1u << 7;
+    record->name_due |= 1u << 7; // named on the next visit to a town
     record->active = 8; // the hatchling will not leave Toan's side; whoever was along goes home
     s_notice = Text("dragon.hatched", "The egg cracks open, and a tiny dragon of the abyss blinks up at you!");
     s_notice_next = Text("dragon.joined", "The Abyssal Dragon has joined your Companions");
