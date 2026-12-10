@@ -1,0 +1,328 @@
+diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+index 66801fb..d14435b 100644
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -9,6 +9,9 @@
+ #include <cstring>
+ #include <format>
+ #include <span>
++#include <string>
++
++#include "extra_dungeons.hpp" // More Dungeons
+ #include <memory>
+ #include <print>
+ #include <string_view>
+@@ -188,6 +191,7 @@ struct Jump {
+ };
+ 
+ Jump g_jump;
++std::string g_jump_extra; // More Dungeons: --jump dungeon:<id>
+ int  g_jump_floor = -1; // debug start: the floor the first entrance window enters, 0 up, until taken
+ bool g_fast_load;
+ bool g_resync_load = false; // coop: netplay
+@@ -296,6 +300,7 @@ void StartNewGame() {
+         std::memcpy(g_save_data.GetCharaName(i), names[i].data(), names[i].size());
+     }
+     QuestHostNewGame();
++    ExtraDungeonsNewGame();
+     CoopInventoryNewGame(); // coop-inventory: P2's bag empty, no gilda
+     CoopPartyNewGame();     // coop-party: no pad 2 pick
+     TrialStart();
+@@ -384,6 +389,16 @@ void ApplyJump() {
+             mode = GAME_MODE_EDIT;
+             break;
+         case GAME_MODE_DUNGEON:
++            if (!g_jump_extra.empty()) {
++                // More Dungeons: the files are readable now
++                if (ExtraDungeonEnter(g_jump_extra)) {
++                    EdEventInfo.map_jump_bgm_play = 1; // coop: audio
++                    MGSetBGColor(0.0f, 0.0f, 0.0f, 128.0f);
++                    GameFollowMapJump();
++                    break;
++                }
++                g_jump.map = 0;
++            }
+             selectMapNo = g_jump.map;
+             main_select_menu_no = g_jump.map;
+             g_jump_floor = g_jump.floor - 1; // debug start
+@@ -682,6 +697,12 @@ bool GameSetJump(const char *spec) {
+     std::string_view rest = name.size() < text.size() ? text.substr(name.size() + 1) : std::string_view();
+     std::string_view number = rest.substr(0, rest.find(':'));
+     std::string_view second = number.size() < rest.size() ? rest.substr(number.size() + 1) : std::string_view();
++    // More Dungeons: dungeon:<id> is an extra dungeon, found once the data is mounted
++    if (name == "dungeon" && !number.empty() && !std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; })) {
++        g_jump = Jump{.set = true, .mode = GAME_MODE_DUNGEON};
++        g_jump_extra = number;
++        return true;
++    }
+     auto             parse = [](std::string_view digits, int &out) {
+         auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), out);
+         return error == std::errc{} && end == digits.data() + digits.size() && out >= 0;
+@@ -1140,6 +1161,9 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+         } else {
+             g_resume_floor = -1;
+         }
++        if (mode != GAME_MODE_DUNGEON && mode != GAME_MODE_LOADER) {
++            ExtraDungeonsLeave(); // More Dungeons
++        }
+         ModeInit(title_ran, exist_data, skip_title);
+         if (resume) {
+             std::ranges::copy(g_resume_event_flags, std::begin(UserStatus->event_flags));
+diff --git a/port/src/game/battlemenu.cpp b/port/src/game/battlemenu.cpp
+index 9135e57..82d7c60 100644
+--- a/port/src/game/battlemenu.cpp
++++ b/port/src/game/battlemenu.cpp
+@@ -19,6 +19,7 @@
+ #include "dataread.hpp"
+ #include "dngstatusdata.hpp"
+ #include "dun/gameloop.hpp"
++#include "extra_dungeons.hpp"
+ #include "eastking.hpp"
+ #include "gamepad.hpp"
+ #include "itemdata.hpp"
+@@ -7735,6 +7736,12 @@ int MenuMoveKey() {
+                     if (GamePad.Down(PAD_CROSS) != 0) {
+                         decided = 1;
+ 
++                        // More Dungeons: a dungeon that keeps the party in turns "yes" into "no"
++                        if (MenuMove.mode == MENU_MOVE_DUNGEON_ESCAPE && !ExtraDungeonEscapeAllowed()) {
++                            MenuMove.cursor = 1;
++                            ExtraDungeonEscapeRefused();
++                        }
++
+                         if (MenuMove.cursor == 0) {
+                             stay = 0;
+ 
+diff --git a/port/src/game/btsysscript.cpp b/port/src/game/btsysscript.cpp
+index ced9b07..31750bc 100644
+--- a/port/src/game/btsysscript.cpp
++++ b/port/src/game/btsysscript.cpp
+@@ -25,6 +25,7 @@
+ #include "dungeoneventman.hpp"
+ #include "dungeonmap.hpp"
+ #include "dungeonparts.hpp"
++#include "extra_dungeons.hpp"
+ #include "editground.hpp"
+ #include "editloop.hpp"
+ #include "editloop3.hpp"
+@@ -119,8 +120,8 @@ char *ScriptBufferTail() {
+ } // namespace
+ 
+ void BtSystemScriptLoad(int floor) {
+-    std::string path = std::format("dun/script/d0{}/event.stb", floor + 1);
+-    std::string mes_path = std::format("dun/script/d0{}/d0{}_{}.mes", floor + 1, floor + 1, LanguageCode);
++    std::string path = ExtraDungeonScriptPath(std::format("dun/script/d0{}/event.stb", floor + 1));
++    std::string mes_path = ExtraDungeonMessagesPath(std::format("dun/script/d0{}/d0{}_{}.mes", floor + 1, floor + 1, LanguageCode));
+     int         read_size = 0;
+     int         mes_size = 0;
+ 
+diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+index d382a0d..18ae423 100644
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -1,5 +1,6 @@
+ #include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
+ #include "dun/gameloop.hpp"
++#include "extra_dungeons.hpp"
+ 
+ #include <libvu0.h>
+ 
+@@ -1330,6 +1331,7 @@ void GameInit() {
+     BtAllDrawFlag = 0;
+     selectMapNo = main_select_menu_no;
+     UserStatus = SaveData->GetDngStatus();
++    ExtraDungeonsStart(); // More Dungeons
+     UserStatus->Init();
+ 
+     if (BtEventInfo.no_status_recover != 1) {
+@@ -1942,6 +1944,7 @@ int GameLoop() {
+             break;
+     }
+ 
++    ExtraDungeonsOverlayDraw(); // More Dungeons: "Nothing happened..." over the play screen or the menu
+     if (existFlag != 0) {
+         while (ReadBGSync() == 1) {
+         }
+diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
+index 60bc486..5abc5fb 100644
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
+ #include "dun/gameloop.hpp"
++#include "extra_dungeons.hpp"
+ 
+ #include <libvu0.h>
+ 
+@@ -1909,7 +1910,8 @@ void DunMoveChara() {
+                     {
+                         const int resume_floor = app::GameTakeResumeFloor();
+                         const int jump_floor = dc::app::GameTakeJumpFloor(); // debug start: a dungeon:<n>:<floor> jump's floor
+-                        InitDunEnterMenu(0x17, selectMapNo, jump_floor >= 0 ? jump_floor : resume_floor);
++                        const int extra_floor = ExtraDungeonTakeEntranceFloor(); // More Dungeons: entered straight onto a floor
++                        InitDunEnterMenu(0x17, selectMapNo, extra_floor >= 0 ? extra_floor : jump_floor >= 0 ? jump_floor : resume_floor);
+                     }
+                     BtGameModeFlag = BT_GAME_MODE_ENTRANCE_MENU;
+                     break;
+@@ -2270,7 +2272,7 @@ void DunMoveChara() {
+             autoCamTrial();
+ 
+             if (DispFade__3.GetRate() >= 128.0f) {
+-                int map_no = DungeonExitMap();
++                int map_no = ExtraDungeonExitMap(DungeonExitMap()); // More Dungeons: an extra dungeon may lead elsewhere
+ 
+                 // coop-worlds: linked and apart from here, player 2's copy stays on the floor.
+                 if (CoopWorldsTakeExit(map_no)) {
+diff --git a/port/src/game/dungeonmap.cpp b/port/src/game/dungeonmap.cpp
+index 7e72277..7c289ba 100644
+--- a/port/src/game/dungeonmap.cpp
++++ b/port/src/game/dungeonmap.cpp
+@@ -19,6 +19,7 @@
+ #include "dataset.hpp"
+ #include "dun/gameloop.hpp"
+ #include "dungeonparts.hpp"
++#include "extra_dungeons.hpp"
+ #include "frame.hpp"
+ #include "frameattr.hpp"
+ #include "framevu1.hpp"
+@@ -2620,7 +2621,7 @@ void CDungeonMap::buildEventData(int floor_no, int enabled, int place_atla) {
+         }
+     }
+ 
+-    if (place_atla != 0) {
++    if (place_atla != 0 && ExtraDungeonActive() == nullptr) {
+         object_count = 0;
+         int atra_count = BtAtraFloorCyoice(selectMapNo, floor_no, atra_no);
+ 
+diff --git a/port/src/game/extra_dungeons.cpp b/port/src/game/extra_dungeons.cpp
+index 6981896..7cf2e2a 100644
+--- a/port/src/game/extra_dungeons.cpp
++++ b/port/src/game/extra_dungeons.cpp
+@@ -29,6 +29,7 @@
+ #include "platform/vfs.hpp"
+ #include "savedata.hpp"
+ #include "ui/framework.hpp"
++#include "coop/coop_state.hpp" // co-op: the carried part
+ #include "userstatus.hpp"
+ 
+ namespace dc::game {
+@@ -345,6 +346,50 @@ void ExtraDungeonsOverlayDraw() {
+                                        localize::LocalizeText("more_dungeons.no_escape", "Nothing happened..."));
+ }
+ 
++// Co-op: what this file keeps (which extra dungeon the party is in, each one's progress, the base's set aside) as a carried
++// part, so a joining copy, a resync and a catch-up start from the host's, and the alike start's digest compares it.
++namespace {
++std::string CarriedText() {
++    Json progress = Json::object();
++    for (const auto &[id, entry] : g_progress) {
++        progress[id] = {entry.floor_reached, entry.kills};
++    }
++    return Json{g_active != nullptr ? g_active->id : "", g_pending, g_entrance_floor, progress, g_aside.floor_reached, g_aside.kills}.dump();
++}
++
++std::uint32_t CarriedHash() {
++    std::uint32_t hash = 2166136261u;
++    for (const unsigned char c : CarriedText()) {
++        hash = (hash ^ c) * 16777619u;
++    }
++    return hash;
++}
++
++void CarriedTake(std::vector<unsigned char> &out) {
++    const std::string text = CarriedText();
++    out.assign(text.begin(), text.end());
++}
++
++void CarriedPut(const unsigned char *data, std::size_t size) {
++    const Json root = Json::parse(data, data + size, nullptr, false);
++    if (!root.is_array() || root.size() != 6) {
++        Report("co-op", "the host's extra dungeons part does not read here; left as it was");
++        return;
++    }
++    const std::string active = root[0].get<std::string>();
++    g_active = active.empty() ? nullptr : ExtraDungeonFind(active);
++    g_pending = root[1].get<std::string>();
++    g_entrance_floor = root[2].get<int>();
++    g_progress.clear();
++    for (const auto &[id, entry] : root[3].items()) {
++        g_progress[id] = {entry[0].get<s8>(), entry[1].get<Kills>()};
++    }
++    g_aside = {root[4].get<s8>(), root[5].get<Kills>()};
++}
++
++COOP_STATE("more dungeons", .order = 56, .carried_hash = CarriedHash, .carried_take = CarriedTake, .carried_put = CarriedPut);
++} // namespace
++
+ bool ExtraDungeonEscapeAllowed() {
+     return g_active == nullptr || g_active->escape;
+ }
+diff --git a/port/src/game/memorycardaccess.cpp b/port/src/game/memorycardaccess.cpp
+index 2a973fb..42c59cd 100644
+--- a/port/src/game/memorycardaccess.cpp
++++ b/port/src/game/memorycardaccess.cpp
+@@ -15,6 +15,7 @@
+ #include <vector>
+ 
+ #include "dngstatusdata.hpp"
++#include "extra_dungeons.hpp"
+ #include "menu_draw.hpp"
+ #include "menu_save.hpp"
+ #include "options/menu_option.hpp"
+@@ -97,6 +98,7 @@ SaveState CurrentState() {
+ void BuildImage(char *image, const char *version) {
+     auto *save = reinterpret_cast<CSaveData *>(image);
+     std::memcpy(save, SaveData, sizeof(CSaveData));
++    ExtraDungeonsPrepareImage(save); // More Dungeons
+     CoopDebugLoanScrub(save); // Jep (co-op), coop-debugunlock: debug mode's lent members never in the save
+     GameOptionsClear(*save);
+     save->ConvertConfig(&sys_config);
+@@ -467,6 +469,7 @@ int CMemoryCardAccess::SaveToMc(int file_no) {
+     this->card[this->port].dir_exists = 1;
+     // The quests' progress goes beside the save; a failure is reported, and the save stands.
+     QuestHostSave(SaveSlotDirectory(file_no));
++    ExtraDungeonsSave(SaveSlotDirectory(file_no)); // More Dungeons
+     CoopInventorySave(SaveSlotDirectory(file_no)); // coop-inventory: P2's bag beside the save
+     CoopPartySave(SaveSlotDirectory(file_no));     // coop-party: pad 2's pick beside the save
+     return SaveStateWrite(SaveStatePath(), CurrentState()) ? 1 : -1;
+@@ -484,6 +487,7 @@ int CMemoryCardAccess::LoadFromMc(int file_no) {
+     std::memcpy(SaveData, g_image, sizeof(CSaveData));
+     DebugStartAfterLoad(); // debug start: still no saves
+     QuestHostLoad(SaveSlotDirectory(file_no));
++    ExtraDungeonsLoad(SaveSlotDirectory(file_no)); // More Dungeons
+     CoopInventoryLoad(SaveSlotDirectory(file_no)); // coop-inventory
+     CoopPartyLoad(SaveSlotDirectory(file_no));     // coop-party
+ 
+@@ -517,6 +521,7 @@ int CMemoryCardAccess::DeleteFile(int file_no) {
+     }
+ 
+     QuestHostDelete(SaveSlotDirectory(file_no));
++    ExtraDungeonsDelete(SaveSlotDirectory(file_no)); // More Dungeons
+     CoopInventoryDelete(SaveSlotDirectory(file_no)); // coop-inventory
+     CoopPartyDelete(SaveSlotDirectory(file_no));     // coop-party
+     fs::remove(SaveSlotDirectory(file_no), error);
+@@ -586,6 +591,7 @@ bool SaveSlotWriteAutosave() {
+         return false;
+     }
+     QuestHostSave(SaveSlotDirectory(kSaveSlotAutosave));
++    ExtraDungeonsSave(SaveSlotDirectory(kSaveSlotAutosave)); // More Dungeons
+     CoopInventorySave(SaveSlotDirectory(kSaveSlotAutosave)); // coop-inventory
+     CoopPartySave(SaveSlotDirectory(kSaveSlotAutosave));     // coop-party
+     return true;
+@@ -609,6 +615,7 @@ bool SaveSlotWriteNumbered(int file_no, std::vector<unsigned char> *written) {
+         written->assign(g_image, g_image + sizeof(CSaveData));
+     }
+     QuestHostSave(SaveSlotDirectory(file_no));
++    ExtraDungeonsSave(SaveSlotDirectory(file_no)); // More Dungeons
+     CoopInventorySave(SaveSlotDirectory(file_no)); // coop-inventory
+     CoopPartySave(SaveSlotDirectory(file_no));     // coop-party
+     return true;
+@@ -621,6 +628,7 @@ bool SaveSlotReadNumbered(int file_no) {
+     std::memcpy(SaveData, g_image, sizeof(CSaveData));
+     DebugStartAfterLoad(); // debug start: still no saves
+     QuestHostLoad(SaveSlotDirectory(file_no));
++    ExtraDungeonsLoad(SaveSlotDirectory(file_no)); // More Dungeons
+     CoopInventoryLoad(SaveSlotDirectory(file_no)); // coop-inventory
+     CoopPartyLoad(SaveSlotDirectory(file_no));     // coop-party
+     return true;

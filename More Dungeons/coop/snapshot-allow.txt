@@ -1,0 +1,6 @@
+# More Dungeons in co-op: out of the state the players' games compare. Which extra dungeon the party is in and each
+# one's progress travel as the carried part "more dungeons" (extra_dungeons.cpp); these hold heap memory or addresses:
+!ps2:dc::game::(anonymous_namespace)::g_progress
+!ps2:dc::game::(anonymous_namespace)::g_pending
+!ps2:dc::game::(anonymous_namespace)::g_active
+!ps2:dc::game::(anonymous_namespace)::Registry()::registry
