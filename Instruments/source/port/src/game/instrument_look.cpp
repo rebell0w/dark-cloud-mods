@@ -46,8 +46,6 @@
 
 namespace dc::game {
 
-int SoundMusicPort(); // sound.cpp (this mod's patch): the port the music plays on
-
 namespace {
 
 constexpr float kDegrees = 57.2957795f;
@@ -316,7 +314,7 @@ void FollowBeat() {
     std::uint64_t ticks = 0;
     int           division = 0;
     std::uint32_t tempo = 0;
-    if (!audio::DefaultMixer().SongClock(SoundMusicPort(), ticks, division, tempo)) {
+    if (!audio::DefaultMixer().SongClock(InstrumentMusicPort(), ticks, division, tempo)) {
         L.rate = 1.6; // no song: an easy 96 a minute
         L.beat += L.dt * L.rate;
         return;

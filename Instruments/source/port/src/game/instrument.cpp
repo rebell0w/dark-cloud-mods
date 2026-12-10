@@ -13,12 +13,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <format>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <numbers>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "audio/hdbank.hpp"
@@ -36,10 +39,10 @@
 namespace dc::game {
 
 // sound.cpp (this mod's patch): the bank and songs the music port plays, and the bank's hash (as sound mods name it).
-std::shared_ptr<const audio::Bank>                SoundMusicBank();
-std::vector<std::shared_ptr<const audio::SqFile>> SoundMusicSongs();
-std::uint64_t                                     SoundMusicBankHash();
-int                                               SoundMusicPort();
+// Slot 0 is the BGM's (a town's tune), slot 2 the ambient loop's (a dungeon floor's music, a town's night sounds).
+std::shared_ptr<const audio::Bank>                SoundMusicBank(int slot);
+std::vector<std::shared_ptr<const audio::SqFile>> SoundMusicSongs(int slot);
+std::uint64_t                                     SoundMusicBankHash(int slot);
 
 namespace {
 
@@ -76,11 +79,13 @@ constexpr std::array<Song, 4> kSongs{{
     {"Dirge", {5, 4, 3, 2, 1}, 9, "monsters near you slow down for good"},
 }};
 
+// One instrument of the game's music: a program of one of its sound banks, as data/instruments/names.json lists it.
 struct Instrument {
+    std::string bank;    // the bank's name (e01a_a ...), as in the game's music packs
+    std::string pack;    // the music pack that holds it (sound/bgm/bgmN.snd)
     int         program = 0;
-    bool        sustained = false; // its sample loops: it rings while held
-    std::string name;              // from data/instruments/names.json, else Sustained / Plucked
-    std::string holds;             // what Toan holds (look.json family)
+    std::string name;    // names.json's name for it
+    std::string holds;   // what Toan holds (look.json family)
 };
 
 struct State {
@@ -113,11 +118,16 @@ struct State {
     bool                       touching = false;
     float                      touch_anchor = 0.0f;
     bool                       toggle_key = false;
-    bool                       octave_down_key = false, octave_up_key = false, prev_key = false, next_key = false;
+    bool                       octave_down_key = false, octave_up_key = false;
+    int                        prev_frames = 0, next_frames = 0, select_frames = 0; // Q, E, Select held
     std::string                notice;
     int                        notice_frames = 0;
-    std::string                bank_name; // names.json's name for the bank, "" when it isn't listed
+    std::string                bank_name; // the bank the music here plays, "" when it isn't music names.json lists
+    std::map<std::string, std::shared_ptr<const audio::Bank>> loaded; // banks loaded from their packs, by name
+    bool                       picked = false; // chose an instrument himself: a new place doesn't change it
     std::uint64_t              names_generation = ~std::uint64_t{0};
+    nlohmann::json             names;      // data/instruments/names.json, as last read
+    int                        slot = 0;   // the sound slot of the music he plays along with
 
     bool                         town = false, dungeon = false;
     std::vector<int>             heard;         // scale notes played lately (0-6), for the songs
@@ -196,39 +206,168 @@ double Correlation(const std::array<double, 12> &notes, const std::array<double,
 }
 
 // Names and what Toan holds, from data/instruments/names.json: the bank whose "hashes" holds the music bank's hash.
-void NameInstruments() {
+// names.json's entry for a slot's bank (by its hash), with its name, or null when the bank isn't listed: then it is
+// not music (a town's night sounds are a bank of crickets and birds).
+// A slot's bank hash, worked out again only when the slot's bank changes (it reads the whole bank).
+std::uint64_t BankHash(int slot) {
+    static std::array<std::pair<const audio::Bank *, std::uint64_t>, 3> known{};
+    const audio::Bank *bank = SoundMusicBank(slot).get();
+    if (known[slot].first != bank) {
+        known[slot] = {bank, SoundMusicBankHash(slot)};
+    }
+    return known[slot].second;
+}
+
+const nlohmann::json *Listed(int slot, std::string *name = nullptr) {
     char hash[17];
-    std::snprintf(hash, sizeof(hash), "%016llx", static_cast<unsigned long long>(SoundMusicBankHash()));
-    S.bank_name.clear();
-    nlohmann::json            programs;
+    std::snprintf(hash, sizeof(hash), "%016llx", static_cast<unsigned long long>(BankHash(slot)));
+    if (!S.names.is_object() || !S.names.contains("banks") || !S.names["banks"].is_object()) {
+        return nullptr;
+    }
+    for (const auto &[bank_name, bank] : S.names["banks"].items()) {
+        const nlohmann::json hashes = bank.value("hashes", nlohmann::json::array());
+        if (std::ranges::find(hashes, nlohmann::json(hash)) != hashes.end()) {
+            if (name != nullptr) {
+                *name = bank_name;
+            }
+            return &bank;
+        }
+    }
+    return nullptr;
+}
+
+void ReadNames() {
+    S.names = nlohmann::json();
     std::vector<std::uint8_t> bytes;
     if (dc::data::DataReadReadFile("instruments/names.json", bytes)) {
-        const nlohmann::json doc = nlohmann::json::parse(bytes.begin(), bytes.end(), nullptr, false);
-        if (doc.is_object() && doc.contains("banks") && doc["banks"].is_object()) {
-            for (const auto &[name, bank] : doc["banks"].items()) {
-                const nlohmann::json hashes = bank.value("hashes", nlohmann::json::array());
-                if (std::ranges::find(hashes, nlohmann::json(hash)) != hashes.end()) {
-                    S.bank_name = name;
-                    programs = bank.value("programs", nlohmann::json::object());
-                }
-            }
-        } else {
+        S.names = nlohmann::json::parse(bytes.begin(), bytes.end(), nullptr, false);
+        if (S.names.is_discarded()) {
             std::printf("instruments: instruments/names.json is not valid JSON\n");
         }
     }
-    for (Instrument &instrument : S.instruments) {
-        const std::string key = std::to_string(instrument.program);
-        const nlohmann::json entry = programs.is_object() && programs.contains(key) ? programs[key] : nlohmann::json::object();
-        instrument.name = entry.is_object() ? entry.value("name", "") : "";
-        instrument.holds = entry.is_object() ? entry.value("holds", "") : "";
-        if (instrument.name.empty()) {
-            instrument.name = instrument.sustained ? "Sustained" : "Plucked";
-        }
-        if (instrument.holds.empty()) {
-            instrument.holds = instrument.sustained ? "ocarina" : "lute";
+}
+
+// The music to play with: in a town its tune, on a dungeon floor its music (the ambient slot), else the other, as long
+// as names.json lists it as music. -1: nothing new to follow (he keeps what he has).
+int MusicSlot() {
+    const std::array<int, 2> order = S.dungeon ? std::array<int, 2>{2, 0} : std::array<int, 2>{0, 2};
+    for (const int slot : order) {
+        if (SoundMusicBank(slot) != nullptr && Listed(slot) != nullptr) {
+            return slot;
         }
     }
-    std::printf("instruments: bank %s (%s)\n", S.bank_name.empty() ? "not in names.json" : S.bank_name.c_str(), hash);
+    if (S.bank == nullptr && (S.names.is_object() ? false : SoundMusicBank(order[0]) != nullptr)) {
+        return order[0]; // no names.json at all: take what plays
+    }
+    return -1;
+}
+
+// Every instrument names.json lists, from every bank of the game's music: by what he holds, then by name.
+void BuildLibrary() {
+    const Instrument before = S.instruments.empty() ? Instrument{} : S.instruments[S.current];
+    S.instruments.clear();
+    if (!S.names.is_object() || !S.names.contains("banks") || !S.names["banks"].is_object()) {
+        return;
+    }
+    const nlohmann::json order = S.names.value("_holds", nlohmann::json::array());
+    for (const auto &[bank, entry] : S.names["banks"].items()) {
+        const nlohmann::json music = entry.value("music", nlohmann::json::array());
+        if (music.empty() || !music[0].is_string()) {
+            continue;
+        }
+        for (const auto &[program, info] : entry.value("programs", nlohmann::json::object()).items()) {
+            Instrument instrument{bank, std::format("sound/bgm/{}.snd", music[0].get<std::string>()), std::atoi(program.c_str())};
+            instrument.name = info.is_object() ? info.value("name", "") : "";
+            instrument.holds = info.is_object() ? info.value("holds", "") : "";
+            if (instrument.name.empty()) {
+                instrument.name = "Instrument";
+            }
+            if (instrument.holds.empty()) {
+                instrument.holds = "lute";
+            }
+            S.instruments.push_back(std::move(instrument));
+        }
+    }
+    auto rank = [&](const std::string &holds) {
+        const auto at = std::ranges::find(order, nlohmann::json(holds));
+        return static_cast<int>(at - order.begin());
+    };
+    std::ranges::stable_sort(S.instruments, [&](const Instrument &a, const Instrument &b) {
+        return std::tuple(rank(a.holds), a.name, a.bank, a.program) < std::tuple(rank(b.holds), b.name, b.bank, b.program);
+    });
+    S.current = 0;
+    for (int i = 0; i < static_cast<int>(S.instruments.size()); i++) {
+        if (S.instruments[i].bank == before.bank && S.instruments[i].program == before.program) {
+            S.current = i;
+        }
+    }
+    std::printf("instruments: %zu instruments from the game's music\n", S.instruments.size());
+}
+
+// An instrument's bank: the music's own when it is playing here, else read from its music pack once.
+std::shared_ptr<const audio::Bank> BankOf(const Instrument &instrument) {
+    if (instrument.bank == S.bank_name && SoundMusicBank(S.slot) != nullptr) {
+        return SoundMusicBank(S.slot);
+    }
+    if (const auto found = S.loaded.find(instrument.bank); found != S.loaded.end()) {
+        return found->second;
+    }
+    std::shared_ptr<const audio::Bank> bank;
+    std::vector<std::uint8_t>          pack;
+    if (dc::data::DataReadReadFile(instrument.pack, pack)) {
+        // a music pack: entries of a 64-byte name, then the member's offset and size and the next entry's, from it
+        std::span<const std::uint8_t> hd, bd;
+        for (std::size_t at = 0; at + 76 <= pack.size() && pack[at] != 0;) {
+            const std::string name(reinterpret_cast<const char *>(&pack[at]), strnlen(reinterpret_cast<const char *>(&pack[at]), 64));
+            std::int32_t      offset, size, next;
+            std::memcpy(&offset, &pack[at + 64], 4);
+            std::memcpy(&size, &pack[at + 68], 4);
+            std::memcpy(&next, &pack[at + 72], 4);
+            if (offset >= 0 && size > 0 && at + offset + size <= pack.size()) {
+                const std::span<const std::uint8_t> member(&pack[at + offset], static_cast<std::size_t>(size));
+                if (name == instrument.bank + ".hd") {
+                    hd = member;
+                } else if (name == instrument.bank + ".bd") {
+                    bd = member;
+                }
+            }
+            if (next < 76) {
+                break;
+            }
+            at += static_cast<std::size_t>(next);
+        }
+        if (!hd.empty() && !bd.empty()) {
+            bank = audio::Bank::Create(hd, bd);
+        }
+    }
+    if (bank == nullptr) {
+        std::printf("instruments: could not load %s from %s\n", instrument.bank.c_str(), instrument.pack.c_str());
+    }
+    S.loaded[instrument.bank] = bank;
+    return bank;
+}
+
+void Mute();
+
+// Puts the current instrument on the port: its bank bound, its program on every channel.
+void UseCurrent() {
+    if (S.instruments.empty()) {
+        return;
+    }
+    const Instrument &instrument = S.instruments[S.current];
+    std::shared_ptr<const audio::Bank> bank = BankOf(instrument);
+    if (bank == nullptr) {
+        return;
+    }
+    if (bank != S.bank) {
+        Mute();
+        S.bank = bank; // held while bound to the port
+        audio::DefaultMixer().BindBank(kPort, bank);
+        audio::DefaultMixer().SetVolume(kPort, kPortVolume);
+    }
+    for (const int channel : {kChordChannel, kMelodyChannel, kMidiChannel, kSongChannel}) {
+        Send(0xC0 | channel, instrument.program);
+    }
 }
 
 // Shows the current instrument in Toan's hands, or none while put away.
@@ -236,28 +375,33 @@ void ShowHeld() {
     InstrumentLookSet(S.out && !S.instruments.empty() ? S.instruments[S.current].holds.c_str() : nullptr);
 }
 
-// The bank the music plays changed (a new place, a hot reload): bind it, list its instruments, most used by the
-// songs first, and find the songs' key from how long each pitch sounds in their melodic parts.
+// The music here changed (a new place, a hot reload): find its key from how long each pitch sounds in its songs'
+// melodic parts, and (until he picks one himself) take up the instrument its songs use most.
 void FollowMusic() {
-    std::shared_ptr<const audio::Bank> bank = SoundMusicBank();
-    if (bank == nullptr || (bank.get() == S.bank_seen && S.names_generation == dc::data::DataReadGeneration())) {
+    const bool reread = S.names_generation != dc::data::DataReadGeneration();
+    if (reread) {
+        S.names_generation = dc::data::DataReadGeneration();
+        ReadNames();
+        BuildLibrary();
+        S.bank = nullptr; // bound again below
+        S.loaded.clear();
+    }
+    const int slot = MusicSlot();
+    std::shared_ptr<const audio::Bank> bank = slot >= 0 ? SoundMusicBank(slot) : nullptr;
+    if (bank == nullptr || (bank.get() == S.bank_seen && !reread)) {
+        if (reread) {
+            UseCurrent();
+        }
         return;
     }
-    S.names_generation = dc::data::DataReadGeneration();
-    const int program_before = S.instruments.empty() ? -1 : S.instruments[S.current].program;
-    const bool same_header = S.bank != nullptr && S.bank->Header().programs.size() == bank->Header().programs.size();
     S.bank_seen = bank.get();
-    S.bank = bank;
-    S.ringing.clear();
-    S.strum.clear();
-    audio::Mixer &mixer = audio::DefaultMixer();
-    mixer.BindBank(kPort, bank);
-    mixer.SetVolume(kPort, kPortVolume);
+    S.slot = slot;
+    Listed(slot, &S.bank_name);
 
     const auto &programs = bank->Header().programs;
     std::vector<double>      used(programs.size(), 0.0);
     std::array<double, 12>   pitches{};
-    for (const auto &file : SoundMusicSongs()) {
+    for (const auto &file : SoundMusicSongs(slot)) {
         for (const audio::SqSong &song : file->Songs()) {
             std::array<int, 16>                  program{};
             std::array<std::array<std::int64_t, 128>, 16> start;
@@ -308,34 +452,24 @@ void FollowMusic() {
         S.minor = false;
     }
 
-    S.instruments.clear();
-    for (int p = 0; p < static_cast<int>(programs.size()); p++) {
-        if (!Melodic(programs[p])) {
-            continue;
+    int most = -1;
+    for (int p = 0; p < static_cast<int>(used.size()); p++) {
+        if (used[p] > 0 && (most < 0 || used[p] > used[most])) {
+            most = p;
         }
-        std::array<audio::Layer, 8> layers;
-        const int count = bank->Resolve(p, 60, 100, layers);
-        S.instruments.push_back({p, count > 0 && layers[0].vag != nullptr && layers[0].vag->loops});
     }
-    NameInstruments();
-    std::stable_sort(S.instruments.begin(), S.instruments.end(),
-                     [&](const Instrument &a, const Instrument &b) { return used[a.program] > used[b.program]; });
-    S.current = 0;
-    if (same_header) { // a hot reload of the same bank keeps the instrument
+    if (!S.picked && most >= 0) {
         for (int i = 0; i < static_cast<int>(S.instruments.size()); i++) {
-            if (S.instruments[i].program == program_before) {
+            if (S.instruments[i].bank == S.bank_name && S.instruments[i].program == most) {
                 S.current = i;
             }
         }
     }
-    if (!S.instruments.empty()) {
-        for (const int channel : {kChordChannel, kMelodyChannel, kMidiChannel, kSongChannel}) {
-            Send(0xC0 | channel, S.instruments[S.current].program);
-        }
-    }
+    S.bank = nullptr; // the music's bank may be new: bind again
+    UseCurrent();
     ShowHeld();
-    std::printf("instruments: music bank with %zu playable instrument(s), key %s %s%s\n", S.instruments.size(),
-                kNames[S.tonic], S.minor ? "minor" : "major", S.key_known ? "" : " (no notes found)");
+    std::printf("instruments: music here is %s, key %s %s%s\n", S.bank_name.c_str(), kNames[S.tonic],
+                S.minor ? "minor" : "major", S.key_known ? "" : " (no notes found)");
 }
 
 const std::array<int, 7> &Scale() {
@@ -407,19 +541,19 @@ void Select(int step) {
         return;
     }
     const int n = static_cast<int>(S.instruments.size());
-    S.current = (S.current + step + n) % n;
-    for (const int channel : {kChordChannel, kMelodyChannel, kMidiChannel, kSongChannel}) {
-        Send(0xC0 | channel, S.instruments[S.current].program);
-    }
+    S.current = ((S.current + step) % n + n) % n;
+    S.picked = true;
+    UseCurrent();
     ShowHeld();
 }
 
 void TakeOut() {
     if (S.instruments.empty()) {
-        S.notice = "There is no music here to play along with.";
+        S.notice = "No instruments: data/instruments/names.json is missing from the Instruments mod.";
         S.notice_frames = 150;
         return;
     }
+    UseCurrent();
     S.out = true;
     S.chord = -1;
     S.pad_note.fill(-1);
@@ -456,6 +590,12 @@ bool Pressed(const char *key, bool &was) {
     return pressed;
 }
 
+// A button that steps through a list: once as it goes down, then held, every few frames after a moment.
+bool Repeat(bool held, int &frames) {
+    frames = held ? frames + 1 : 0;
+    return frames == 1 || (frames > 24 && frames % 5 == 0);
+}
+
 void Keyboard() {
     if (Pressed("P", S.toggle_key)) {
         if (S.out) {
@@ -476,10 +616,10 @@ void Keyboard() {
     if (Pressed("X", S.octave_up_key)) {
         S.octave = std::min(S.octave + 1, 2);
     }
-    if (Pressed("Q", S.prev_key)) {
+    if (Repeat(Held("Q"), S.prev_frames)) {
         Select(-1);
     }
-    if (Pressed("E", S.next_key)) {
+    if (Repeat(Held("E"), S.next_frames)) {
         Select(1);
     }
     for (int i = 0; i < kNoteKeys; i++) {
@@ -561,7 +701,7 @@ void Draw() {
     ui::Label(InstrumentLabel(), ui::ColorGold, ui::Alignment::Left, true, 0.66f).Draw(18, 392);
     ui::Label(KeyLabel(), ui::ColorWhite, ui::Alignment::Left, true, 0.6f).Draw(18 + 230, 393, 0x80);
     // which entry of names.json this is, to fix a wrong name
-    ui::Label entry(std::format("{} {}", S.bank_name.empty() ? "?" : S.bank_name, S.instruments[S.current].program),
+    ui::Label entry(std::format("{} {}", S.instruments[S.current].bank, S.instruments[S.current].program),
                     ui::ColorWhite, ui::Alignment::Left, false, 0.45f);
     entry.SetCustomRgb(150, 150, 150);
     entry.Draw(18 + 380, 396, 0x60);
@@ -569,6 +709,14 @@ void Draw() {
     hint.SetCustomRgb(190, 190, 190);
     hint.DrawWrapped(18, 414, 450, 15, 0x70);
 }
+
+} // namespace
+
+int InstrumentMusicPort() {
+    return S.slot == 2 ? 1 : 0; // the ambient loop's port, else the BGM's
+}
+
+namespace {
 
 int DeepestFloor() {
     if (SaveData == nullptr) {
@@ -867,7 +1015,7 @@ void InstrumentPad(PAD_STATUS *status) {
         PutAway();
     }
     if (S.out) { // put away this read, the game still sees the pad let go until the next
-        if (pressed & PAD_SELECT) {
+        if (Repeat((buttons & PAD_SELECT) != 0, S.select_frames)) {
             Select((buttons & PAD_L1) ? -1 : 1);
         }
 

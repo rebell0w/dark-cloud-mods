@@ -25,6 +25,11 @@ void InstrumentLookPlayed();
 double InstrumentLookBeat();
 
 /**
+ * The mixer port the music he plays along with is on (the BGM's or, on a dungeon floor, the ambient loop's).
+ */
+int InstrumentMusicPort();
+
+/**
  * A song came true: a ring of golden notes bursts from him.
  */
 void InstrumentLookBurst(int count);

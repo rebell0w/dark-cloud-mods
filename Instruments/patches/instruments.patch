@@ -32,27 +32,18 @@
  }
 --- a/port/src/game/sound.cpp
 +++ b/port/src/game/sound.cpp
-@@ -821,3 +821,38 @@
+@@ -821,3 +821,29 @@
  }
  
-+// Instruments mod: the bank and songs the music plays, so the player's instrument plays with them: the BGM's, else
-+// (on a dungeon floor, whose music is its ambient loop) the ambient port's.
-+int MusicSlot() {
-+    const bool ambient = !Player().IsPlaying(MIDI_PORT_BGM) && Player().IsPlaying(MIDI_PORT_AMBIENT);
-+    return g_slot_banks[0] == nullptr || (ambient && g_slot_banks[2] != nullptr) ? 2 : 0;
++// Instruments mod: the bank and songs of a slot (0 the BGM's, 2 the ambient loop's: a dungeon floor's music, a town's
++// night sounds), so the player's instrument plays with them.
++std::shared_ptr<const audio::Bank> SoundMusicBank(int slot) {
++    return slot >= 0 && slot < kSlots ? g_slot_banks[slot] : nullptr;
 +}
 +
-+int SoundMusicPort() {
-+    return MusicSlot() == 2 ? MIDI_PORT_AMBIENT : MIDI_PORT_BGM;
-+}
-+
-+std::shared_ptr<const audio::Bank> SoundMusicBank() {
-+    return g_slot_banks[MusicSlot()];
-+}
-+
-+std::uint64_t SoundMusicBankHash() { // FNV-1a 64 over the HD then the BD, as ApplySoundMods
++std::uint64_t SoundMusicBankHash(int slot) { // FNV-1a 64 over the HD then the BD, as ApplySoundMods
 +    std::uint64_t hash = 0xcbf29ce484222325ULL;
-+    for (const auto *bytes : {&g_slot_bytes[MusicSlot()].first, &g_slot_bytes[MusicSlot()].second}) {
++    for (const auto *bytes : {&g_slot_bytes[slot].first, &g_slot_bytes[slot].second}) {
 +        for (const std::uint8_t b : *bytes) {
 +            hash = (hash ^ b) * 0x100000001b3ULL;
 +        }
@@ -60,9 +51,9 @@
 +    return hash;
 +}
 +
-+std::vector<std::shared_ptr<const audio::SqFile>> SoundMusicSongs() {
++std::vector<std::shared_ptr<const audio::SqFile>> SoundMusicSongs(int slot) {
 +    std::vector<std::shared_ptr<const audio::SqFile>> songs;
-+    for (const auto &song : g_slot_sequences[MusicSlot()]) {
++    for (const auto &song : g_slot_sequences[slot]) {
 +        if (song != nullptr) {
 +            songs.push_back(song);
 +        }
