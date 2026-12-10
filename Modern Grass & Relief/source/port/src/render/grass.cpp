@@ -834,25 +834,46 @@ void NoteCovers(const GrassField &field, const float *m) {
         owner.pending.erase(seen);
         owner.placed.insert(key);
     }
-    std::vector<Cover>   added;
-    std::array<float, 4> box = {1e30f, 1e30f, -1e30f, -1e30f};
+    std::vector<Cover> added;
     for (const FlatFace &f : field.flat) {
         Cover c{};
         if (!MakeCover(f, m, c)) {
             continue;
         }
         c.owner = &field;
-        box = {std::min(box[0], c.lo[0]), std::min(box[1], c.lo[1]), std::max(box[2], c.hi[0]), std::max(box[3], c.hi[1])};
         added.push_back(std::move(c));
     }
     if (added.empty()) {
         return;
     }
+    std::lock_guard lock(g_cover_mutex);
+    // The same thing seen again a hair apart (as the Georama camera draws the town): those faces already cover.
+    std::erase_if(added, [&](const Cover &c) {
+        return std::ranges::any_of(g_covers, [&](const Cover &o) {
+            if (o.owner != c.owner || std::fabs(o.lo[0] - c.lo[0]) > 0.5f || std::fabs(o.lo[1] - c.lo[1]) > 0.5f) {
+                return false;
+            }
+            for (int v = 0; v < 3; v++) {
+                for (int r = 0; r < 3; r++) {
+                    if (std::fabs(o.w[v][r] - c.w[v][r]) > 0.5f) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        });
+    });
+    if (added.empty()) {
+        return;
+    }
+    std::array<float, 4> box = {1e30f, 1e30f, -1e30f, -1e30f};
+    for (const Cover &c : added) {
+        box = {std::min(box[0], c.lo[0]), std::min(box[1], c.lo[1]), std::max(box[2], c.hi[0]), std::max(box[3], c.hi[1])};
+    }
     if (std::getenv("KZ_GRASS_LOG") != nullptr) {
         std::fprintf(stderr, "grass: %zu faces lying on the ground at x %.0f..%.0f z %.0f..%.0f (%s)\n", added.size(), box[0], box[2],
                      box[1], box[3], added.front().picture ? "see-through edges kept" : "solid");
     }
-    std::lock_guard lock(g_cover_mutex);
     g_covers.insert(g_covers.end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
     g_cover_events.push_back(box);
 }
@@ -912,7 +933,19 @@ void ApplyCovers(const GrassField &field, const float *m, const float *inverse) 
         }
         boxes.assign(g_cover_events.begin() + static_cast<std::ptrdiff_t>(field.cover_seen), g_cover_events.end());
         field.cover_seen = g_cover_events.size();
-        covers = g_covers; // all: a box's cells reach past it, and their plants are judged again against every cover
+        // Those near the boxes: a box's cells reach past it (by a cell), and their plants are judged against all of them.
+        float reach = 0.0f;
+        for (const StripGrass &grass : field.strips) {
+            reach = std::max(reach, grass.cell);
+        }
+        reach *= std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) * 1.5f;
+        for (const Cover &c : g_covers) {
+            if (std::ranges::any_of(boxes, [&](const auto &b) {
+                    return c.hi[0] >= b[0] - reach && c.lo[0] <= b[2] + reach && c.hi[1] >= b[1] - reach && c.lo[1] <= b[3] + reach;
+                })) {
+                covers.push_back(c);
+            }
+        }
     }
     // The covers in 16-unit buckets (world x/z).
     std::map<std::pair<int, int>, std::vector<int>> buckets;
@@ -928,6 +961,8 @@ void ApplyCovers(const GrassField &field, const float *m, const float *inverse) 
         if (grass.hidden.size() != grass.clumps.size()) {
             grass.hidden.assign(grass.clumps.size(), 0);
         }
+        std::vector<int>          nearby;
+        std::vector<std::uint8_t> marked(grass.cells.size(), 0); // each cell judged once, however many boxes hold it
         for (const auto &b : boxes) {
             float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};
             for (int k = 0; k < 4; k++) { // the box's corners in the ground's own space
@@ -944,32 +979,59 @@ void ApplyCovers(const GrassField &field, const float *m, const float *inverse) 
             const int j1 = std::min(grass.rows - 1, static_cast<int>(std::floor((hi[1] - grass.z0) / grass.cell)));
             for (int j = j0; j <= j1; j++) {
                 for (int i = i0; i <= i1; i++) {
-                    const Cell &cell = grass.cells[static_cast<std::size_t>(j) * grass.columns + i];
-                    bool        changed = false;
-                    for (std::uint32_t at = cell.begin; at < cell.end; at++) {
+                    marked[static_cast<std::size_t>(j) * grass.columns + i] = 1;
+                }
+            }
+        }
+        for (int j = 0; j < grass.rows; j++) {
+            for (int i = 0; i < grass.columns; i++) {
+                if (!marked[static_cast<std::size_t>(j) * grass.columns + i]) {
+                    continue;
+                }
+                const Cell &cell = grass.cells[static_cast<std::size_t>(j) * grass.columns + i];
+                // The covers anywhere near the cell (its corners in the world, its buckets): most cells have none.
+                float wlo[2] = {1e30f, 1e30f}, whi[2] = {-1e30f, -1e30f};
+                for (int k = 0; k < 4; k++) {
+                    const float ox = grass.x0 + (i + (k & 1)) * grass.cell, oz = grass.z0 + (j + (k >> 1)) * grass.cell;
+                    const float wx = m[0] * ox + m[8] * oz + m[12], wz = m[2] * ox + m[10] * oz + m[14];
+                    wlo[0] = std::min(wlo[0], wx);
+                    wlo[1] = std::min(wlo[1], wz);
+                    whi[0] = std::max(whi[0], wx);
+                    whi[1] = std::max(whi[1], wz);
+                }
+                nearby.clear();
+                for (int bx = static_cast<int>(std::floor(wlo[0] / 16.0f)); bx <= static_cast<int>(std::floor(whi[0] / 16.0f)); bx++) {
+                    for (int bz = static_cast<int>(std::floor(wlo[1] / 16.0f)); bz <= static_cast<int>(std::floor(whi[1] / 16.0f)); bz++) {
+                        if (const auto found = buckets.find({bx, bz}); found != buckets.end()) {
+                            nearby.insert(nearby.end(), found->second.begin(), found->second.end());
+                        }
+                    }
+                }
+                std::ranges::sort(nearby);
+                nearby.erase(std::unique(nearby.begin(), nearby.end()), nearby.end());
+                bool changed = false;
+                for (std::uint32_t at = cell.begin; at < cell.end; at++) {
+                    std::uint8_t under = 0;
+                    if (!nearby.empty()) {
                         const float *p = grass.clumps[at].p;
                         float        w[3];
                         for (int r = 0; r < 3; r++) {
                             w[r] = m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
                         }
-                        std::uint8_t under = 0;
-                        if (const auto found = buckets.find({static_cast<int>(std::floor(w[0] / 16.0f)), static_cast<int>(std::floor(w[2] / 16.0f))});
-                            found != buckets.end()) {
-                            for (const int c : found->second) {
-                                if (UnderCover(covers[c], w[0], w[1], w[2])) {
-                                    under = 1;
-                                    break;
-                                }
+                        for (const int c : nearby) {
+                            if (UnderCover(covers[c], w[0], w[1], w[2])) {
+                                under = 1;
+                                break;
                             }
                         }
-                        changed = changed || grass.hidden[at] != under;
-                        grass.hidden[at] = under;
                     }
-                    if (changed) { // built again (with or without them) at its next draw, at every level
-                        cell.detail = 0.0f;
-                        grass.coarse.cells[static_cast<std::size_t>(j / kCoarse) * grass.coarse.columns + i / kCoarse].detail = 0.0f;
-                        grass.far.cells[static_cast<std::size_t>(j / kFar) * grass.far.columns + i / kFar].detail = 0.0f;
-                    }
+                    changed = changed || grass.hidden[at] != under;
+                    grass.hidden[at] = under;
+                }
+                if (changed) { // built again (with or without them) at its next draw, at every level
+                    cell.detail = 0.0f;
+                    grass.coarse.cells[static_cast<std::size_t>(j / kCoarse) * grass.coarse.columns + i / kCoarse].detail = 0.0f;
+                    grass.far.cells[static_cast<std::size_t>(j / kFar) * grass.far.columns + i / kFar].detail = 0.0f;
                 }
             }
         }
@@ -1508,7 +1570,8 @@ float Wrap(float a, float m) {
 
 // The town's air, around the camera (object space of the ground; `right` and `up` the camera's, scaled by world
 // units). Each mote is where its seed and the time put it: nothing is kept between frames.
-void AddMotes(const Motes &m, std::size_t index, const float camera[3], float ground_y, const float right[3], const float up[3],
+void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const float camera[3], float ground_y, const float right[3],
+              const float up[3],
               const float wind[3], float scale, float time, std::vector<gfx::Vertex3D> &vertices, std::vector<uint32_t> &indices) {
     const float box = m.radius / scale, low = m.low / scale, span = (m.high - m.low) / scale;
     for (int i = 0; i < m.count; i++) {
@@ -1555,11 +1618,28 @@ void AddMotes(const Motes &m, std::size_t index, const float camera[3], float gr
         default:
             break;
         }
-        // In a box of 2R around the camera, wrapping, so the air never runs out.
+        // In a box of 2R around the camera, wrapping, so the air never runs out; over the ground where it is (not at
+        // the player's height, or they all rise and fall with him).
         float p[3];
         p[0] = camera[0] - box + Wrap(u1 * 2.0f * box + dx - (camera[0] - box), 2.0f * box);
         p[2] = camera[2] - box + Wrap(u2 * 2.0f * box + dz - (camera[2] - box), 2.0f * box);
-        p[1] = ground_y + y;
+        float ground = ground_y;
+        bool  over = false;
+        for (const StripGrass &grass : field.strips) {
+            const int i = static_cast<int>(std::floor((p[0] - grass.x0) / grass.cell)), j = static_cast<int>(std::floor((p[2] - grass.z0) / grass.cell));
+            if (i >= 0 && j >= 0 && i < grass.columns && j < grass.rows) {
+                const Cell &cell = grass.cells[static_cast<std::size_t>(j) * grass.columns + i];
+                if (cell.end > cell.begin) {
+                    ground = (cell.y_lo + cell.y_hi) * 0.5f;
+                    over = true;
+                    break;
+                }
+            }
+        }
+        if (!over && m.type == kFireflies) { // they keep to the growing ground
+            continue;
+        }
+        p[1] = ground + y;
         const float ex = p[0] - camera[0], ez = p[2] - camera[2];
         const float edge = std::clamp((box - std::sqrt(ex * ex + ez * ez)) / (box * 0.25f), 0.0f, 1.0f); // no popping at the box's edge
         size *= edge;
@@ -2184,7 +2264,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
             near_indices.clear();
             for (std::size_t i = 0; i < field.motes.size(); i++) {
                 if ((field.motes[i].type == kButterflies) == (lit == 1)) {
-                    AddMotes(field.motes[i], i, camera, ground_y, right, up, wind, scale, time, near_vertices, near_indices);
+                    AddMotes(field.motes[i], i, field, camera, ground_y, right, up, wind, scale, time, near_vertices, near_indices);
                 }
             }
             if (!near_indices.empty()) {
