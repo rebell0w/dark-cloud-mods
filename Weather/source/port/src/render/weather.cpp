@@ -1077,99 +1077,164 @@ void DrawBolt(const float cam[3], float azimuth, float flash, std::int64_t tick)
 
 // ---- Puddles, rain, splashes, snow, sand ------------------------------------------------------------
 
-// Puddles on open ground around Toan while it is wet: fixed spots on a grid of 10-unit cells (they stay put as he
-// walks), only where the Georama ground is flat under the whole puddle with nothing built there but road. They
-// show the overcast sky, brighter where the view grazes them, grow and fade with the wet, and ring with drops while
-// it rains.
+// A puddle's place on the town's 10-unit grid, worked out once (DrawPuddles) and looked at again every few seconds
+// (the Georama can change under it): where it lies, its shape at full size, the ground under its middle and corners.
+struct PuddleSpot {
+    bool          ok = false;
+    float         x = 0.0f, z = 0.0f, size = 0.0f, stretch = 0.0f, turn = 0.0f;
+    int           look = 0;
+    std::uint32_t s = 0; // its random stream, on to the drops that ring it
+    Cell          centre, edge[4];
+    std::int64_t  due = 0; // the tick to look again
+};
+struct PuddleCache {
+    int                                           town = -1;
+    std::unordered_map<std::int64_t, PuddleSpot> spots;
+};
+PuddleCache g_puddles;
+
+constexpr float kPuddleCell = 10.0f;
+constexpr float kPuddleCorner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+
+// The puddle of cell (cx, cz) and its random stream, or false: three cells in ten have one.
+bool PuddleSeed(int cx, int cz, int town, std::uint32_t &s) {
+    s = Hash(static_cast<std::uint32_t>(cx) * 0x8da6b343u ^ static_cast<std::uint32_t>(cz) * 0xd8163841u ^ static_cast<std::uint32_t>(town) * 0xcb1ab31fu);
+    return Unit(s) <= 0.3f;
+}
+
+// Where the puddle of cell (cx, cz) lies: only where the Georama ground is flat under the whole of it at its largest,
+// with nothing built there but road, and nothing over it (a roof, an arch).
+PuddleSpot FindPuddle(int cx, int cz, std::uint32_t s) {
+    PuddleSpot p;
+    p.x = (static_cast<float>(cx) + 0.2f + 0.6f * Unit(s)) * kPuddleCell;
+    p.z = (static_cast<float>(cz) + 0.2f + 0.6f * Unit(s)) * kPuddleCell;
+    p.size = 2.2f + 3.3f * Unit(s);
+    p.stretch = 0.7f + 0.6f * Unit(s);
+    p.turn = Unit(s) * kPi;
+    p.look = static_cast<int>(Unit(s) * 4.0f) & 3;
+    p.s = s;
+    p.due = g_motion.tick + 150 + static_cast<std::int64_t>(Unit(s) * 200.0f); // spread out, so few come due at once
+    if (!GridCell(p.x, p.z, p.centre) || (p.centre.built != -1 && p.centre.built != MAP_PARTS_SUBTYPE_ROAD)) {
+        return p;
+    }
+    const float ux = std::cos(p.turn) * p.size * p.stretch, uz = std::sin(p.turn) * p.size * p.stretch;
+    const float vx = -std::sin(p.turn) * p.size, vz = std::cos(p.turn) * p.size;
+    for (int k = 0; k < 4; k++) {
+        const float *c = kPuddleCorner[k];
+        Cell        &e = p.edge[k];
+        if (!GridCell(p.x + 1.35f * (c[0] * ux + c[1] * vx), p.z + 1.35f * (c[0] * uz + c[1] * vz), e) || std::abs(e.y - p.centre.y) >= 0.01f ||
+            (e.built != -1 && e.built != MAP_PARTS_SUBTYPE_ROAD)) {
+            return p;
+        }
+    }
+    float top = -1e9f;
+    p.ok = !(HighestSurface(p.x, p.centre.y, p.z, top) && p.centre.y + 4.0f < top); // dry under an arch or a roof
+    return p;
+}
+
+// Puddles on open ground across the town while it is wet: fixed spots, as far as the camera sees them (the fog takes
+// the far ones). They show the overcast sky, brighter where the view grazes them, grow and fade with the wet, and
+// ring with drops while it rains. Spots are found a few hundred a frame and kept, so walking costs nothing new.
 void DrawPuddles(const View &view, const Weather &w, float rain, const float light[3], const Textures &tex) {
+    if (g_puddles.town != w.town) {
+        g_puddles.spots.clear();
+        g_puddles.town = w.town;
+    }
     // Only on well-soaked ground: they are the first thing to go when the rain stops, the dark ground lasts longer.
     const float wet = Smooth(0.45f, 0.95f, w.soaked);
     if (wet <= 0.0f) {
         return;
     }
-    constexpr float kCell = 10.0f, kReach = 75.0f;
+    constexpr float kReach = 340.0f, kRings = 110.0f; // from the camera; drops ring only the near ones
     const double    tick = static_cast<double>(g_motion.tick);
     const float     sky[3] = {150.0f * light[0] * 128.0f / 255.0f, 157.0f * light[1] * 128.0f / 255.0f, 170.0f * light[2] * 128.0f / 255.0f};
     const float     ring_rgb[3] = {205.0f * light[0], 212.0f * light[1], 225.0f * light[2]};
+    const float     reach_xz = std::sqrt(std::max(0.0f, kReach * kReach - (view.cam[1] - view.ground) * (view.cam[1] - view.ground)));
+    if (reach_xz <= 0.0f) {
+        return; // the camera is too high over the town (the Georama editor's view) to make them out
+    }
+    int             budget = 300; // spots found or looked at again this frame
     Mesh            margin, m, rings;
-    const int       x0 = static_cast<int>(std::floor((view.feet[0] - kReach) / kCell)), x1 = static_cast<int>(std::floor((view.feet[0] + kReach) / kCell));
-    const int       z0 = static_cast<int>(std::floor((view.feet[1] - kReach) / kCell)), z1 = static_cast<int>(std::floor((view.feet[1] + kReach) / kCell));
+    const int       x0 = static_cast<int>(std::floor((view.cam[0] - reach_xz) / kPuddleCell)), x1 = static_cast<int>(std::floor((view.cam[0] + reach_xz) / kPuddleCell));
+    const int       z0 = static_cast<int>(std::floor((view.cam[2] - reach_xz) / kPuddleCell)), z1 = static_cast<int>(std::floor((view.cam[2] + reach_xz) / kPuddleCell));
     for (int cz = z0; cz <= z1; cz++) {
         for (int cx = x0; cx <= x1; cx++) {
-            std::uint32_t s = Hash(static_cast<std::uint32_t>(cx) * 0x8da6b343u ^ static_cast<std::uint32_t>(cz) * 0xd8163841u ^
-                                   static_cast<std::uint32_t>(w.town) * 0xcb1ab31fu);
-            if (Unit(s) > 0.3f) { // three cells in ten
+            const float mx = (static_cast<float>(cx) + 0.5f) * kPuddleCell - view.cam[0], mz = (static_cast<float>(cz) + 0.5f) * kPuddleCell - view.cam[2];
+            if (mx * mx + mz * mz > (reach_xz + kPuddleCell) * (reach_xz + kPuddleCell) || mx * view.forward[0] + mz * view.forward[2] < -2.0f * kPuddleCell) {
+                continue; // out of reach or behind the camera
+            }
+            std::uint32_t s;
+            if (!PuddleSeed(cx, cz, w.town, s)) {
                 continue;
             }
-            const float x = (static_cast<float>(cx) + 0.2f + 0.6f * Unit(s)) * kCell, z = (static_cast<float>(cz) + 0.2f + 0.6f * Unit(s)) * kCell;
-            const float size = (2.2f + 3.3f * Unit(s)) * (0.55f + 0.45f * wet);
-            const float stretch = 0.7f + 0.6f * Unit(s);
-            const float turn = Unit(s) * kPi;
-            const int   look = static_cast<int>(Unit(s) * 4.0f) & 3;
-            const float dist = std::hypot(x - view.feet[0], z - view.feet[1]);
+            const std::int64_t key = CoverKey(cx, cz);
+            auto               it = g_puddles.spots.find(key);
+            if (it == g_puddles.spots.end() || it->second.due <= g_motion.tick) {
+                if (budget <= 0) {
+                    if (it == g_puddles.spots.end()) {
+                        continue; // found on a later frame
+                    }
+                } else {
+                    budget--;
+                    it = g_puddles.spots.insert_or_assign(key, FindPuddle(cx, cz, s)).first;
+                }
+            }
+            const PuddleSpot &spot = it->second;
+            if (!spot.ok) {
+                continue;
+            }
+            const float x = spot.x, z = spot.z;
+            const float at[3] = {x, spot.centre.y, z};
+            const float y = spot.centre.y + Raised(spot.centre, at) + 0.06f;
+            const float dx = x - view.cam[0], dy = y - view.cam[1], dz = z - view.cam[2];
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
             if (dist > kReach) {
                 continue;
             }
-            Cell centre;
-            if (!GridCell(x, z, centre) || (centre.built != -1 && centre.built != MAP_PARTS_SUBTYPE_ROAD)) {
-                continue;
-            }
-            const float ux = std::cos(turn) * size * stretch, uz = std::sin(turn) * size * stretch; // the long axis
-            const float vx = -std::sin(turn) * size, vz = std::cos(turn) * size;
-            const float corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-            bool        flat = true;
-            Cell        edge[4];
-            for (int k = 0; k < 4 && flat; k++) {
-                flat = GridCell(x + 1.35f * (corner[k][0] * ux + corner[k][1] * vx), z + 1.35f * (corner[k][0] * uz + corner[k][1] * vz), edge[k]) &&
-                       std::abs(edge[k].y - centre.y) < 0.01f && (edge[k].built == -1 || edge[k].built == MAP_PARTS_SUBTYPE_ROAD);
-            }
-            if (!flat) {
-                continue;
-            }
-            const float at[3] = {x, centre.y, z};
-            const float y = centre.y + Raised(centre, at) + 0.06f;
-            if (Covered(x, y, z, 4.0f)) {
-                continue; // dry under an arch or a roof
-            }
-            const float dx = x - view.cam[0], dy = y - view.cam[1], dz = z - view.cam[2];
-            const float graze = 1.0f - std::abs(dy) / std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1e-3f);
+            const float size = spot.size * (0.55f + 0.45f * wet);
+            const float ux = std::cos(spot.turn) * size * spot.stretch, uz = std::sin(spot.turn) * size * spot.stretch; // the long axis
+            const float vx = -std::sin(spot.turn) * size, vz = std::cos(spot.turn) * size;
+            const float graze = 1.0f - std::abs(dy) / std::max(dist, 1e-3f);
             const float fresnel = graze * graze * graze;
-            const float fade = 1.0f - Smooth(kReach - 15.0f, kReach, dist);
+            const float fade = 1.0f - Smooth(kReach - 100.0f, kReach, dist);
             const float shine = 0.68f + 0.35f * fresnel;
             const float rgb[3] = {sky[0] * shine, sky[1] * shine, sky[2] * shine};
             const float alpha = 128.0f * (0.22f + 0.36f * fresnel) * wet * fade;
-            const float u0 = static_cast<float>(look & 1) * 0.5f, v0 = static_cast<float>(look >> 1) * 0.5f;
+            const float u0 = static_cast<float>(spot.look & 1) * 0.5f, v0 = static_cast<float>(spot.look >> 1) * 0.5f;
             const float uv[4][2] = {{u0, v0}, {u0 + 0.5f, v0}, {u0 + 0.5f, v0 + 0.5f}, {u0, v0 + 0.5f}};
             // A darker, soaked margin a little wider than the water, then the water.
             const float margin_rgb[3] = {18.0f, 20.0f, 24.0f};
             for (int k = 0; k < 4; k++) {
-                float p[3] = {x + 1.35f * (corner[k][0] * ux + corner[k][1] * vx), centre.y, z + 1.35f * (corner[k][0] * uz + corner[k][1] * vz)};
-                p[1] += Raised(edge[k], p) + 0.05f;
+                const float *c = kPuddleCorner[k];
+                float        p[3] = {x + 1.35f * (c[0] * ux + c[1] * vx), spot.centre.y, z + 1.35f * (c[0] * uz + c[1] * vz)};
+                p[1] += Raised(spot.edge[k], p) + 0.05f;
                 Vert(margin, p, uv[k][0], uv[k][1], margin_rgb, 128.0f * 0.3f * wet * fade);
             }
             QuadIndices(margin);
             for (int k = 0; k < 4; k++) {
-                float p[3] = {x + corner[k][0] * ux + corner[k][1] * vx, centre.y, z + corner[k][0] * uz + corner[k][1] * vz};
-                p[1] += Raised(edge[k], p) + 0.06f; // each corner on its own tile's surface
+                const float *c = kPuddleCorner[k];
+                float        p[3] = {x + c[0] * ux + c[1] * vx, spot.centre.y, z + c[0] * uz + c[1] * vz};
+                p[1] += Raised(spot.edge[k], p) + 0.06f; // each corner on its own tile's surface
                 Vert(m, p, uv[k][0], uv[k][1], rgb, alpha);
             }
             QuadIndices(m);
             // Drops ringing the water.
-            for (int k = 0; rain > 0.0f && k < 3; k++) {
-                const float   period = 26.0f + 30.0f * Unit(s);
-                const double  when = tick + Unit(s) * period;
+            std::uint32_t r = spot.s;
+            for (int k = 0; rain > 0.0f && dist < kRings && k < 3; k++) {
+                const float   period = 26.0f + 30.0f * Unit(r);
+                const double  when = tick + Unit(r) * period;
                 const auto    cycle = static_cast<std::uint32_t>(when / period);
                 const float   phase = static_cast<float>(WrapD(when, period)) / period;
-                std::uint32_t at = Hash(s ^ (cycle * 0x9e3779b9u));
-                const float   a = Unit(at) * 2.0f * kPi, r = std::sqrt(Unit(at)) * size * 0.6f;
-                const float   rx = x + std::cos(a) * r, rz = z + std::sin(a) * r;
+                std::uint32_t at_drop = Hash(r ^ (cycle * 0x9e3779b9u));
+                const float   a = Unit(at_drop) * 2.0f * kPi, rr = std::sqrt(Unit(at_drop)) * size * 0.6f;
                 const float   r1 = 0.15f + 0.9f * phase;
-                Ring(rings, rx, y + 0.02f, rz, r1 * 0.8f, r1, ring_rgb, std::pow(1.0f - phase, 1.4f) * 70.0f * std::min(1.0f, rain * 1.5f) * fade);
+                Ring(rings, x + std::cos(a) * rr, y + 0.02f, z + std::sin(a) * rr, r1 * 0.8f, r1, ring_rgb,
+                     std::pow(1.0f - phase, 1.4f) * 70.0f * std::min(1.0f, rain * 1.5f) * (1.0f - Smooth(kRings - 30.0f, kRings, dist)));
             }
         }
     }
     if (std::getenv("KZ_WEATHER_LOG") != nullptr && w.frame % 120 == 0) {
-        std::fprintf(stderr, "weather: %zu puddles, wet %.2f\n", m.v.size() / 4, wet);
+        std::fprintf(stderr, "weather: %zu puddles drawn, %zu spots known, wet %.2f\n", m.v.size() / 4, g_puddles.spots.size(), wet);
     }
     DrawWorld(margin, tex.puddle, true, true);
     DrawWorld(m, tex.puddle, true, true);
@@ -1179,8 +1244,8 @@ void DrawPuddles(const View &view, const Weather &w, float rain, const float lig
 // ---- Footprints ------------------------------------------------------------------------------------
 
 // Toan and the townsfolk leave prints as they walk, gone within twenty seconds: clearer on soaked ground, sand and
-// snow; none on water or bridges, none from a jump. The game keeps no foot positions to read, so a print goes
-// down each stride of travel, left and right in turn either side of the path.
+// snow; none on water or bridges, none in the air (a jump, a fall: Toan's step has to land). The game keeps no foot
+// positions to read, so a print goes down each stride of travel, left and right in turn either side of the path.
 struct Footprint {
     float x, y, z;
     float dir[2]; // the way the walker went, xz
@@ -1202,7 +1267,7 @@ constexpr int   kWalkers = 1 + 10;  // Toan, EdVillager[10]
 std::vector<Footprint> g_prints;
 Walker                 g_walkers[kWalkers];
 
-void Walk(Walker &walker, const float at[3], int frame) {
+void Walk(Walker &walker, const float at[3], int frame, bool down = true) {
     const float dx = at[0] - walker.at[0], dz = at[2] - walker.at[2];
     const float moved = std::hypot(dx, dz);
     if (!walker.seen || moved > 20.0f) { // new, or carried off (an event, a warp): no trail across
@@ -1220,6 +1285,9 @@ void Walk(Walker &walker, const float at[3], int frame) {
         return;
     }
     walker.travelled = std::fmod(walker.travelled, kStride);
+    if (!down) {
+        return; // off the ground: the stride passes in the air
+    }
     const float d[2] = {dx / moved, dz / moved};
     const float side = walker.left ? -kFootApart : kFootApart;
     walker.left = !walker.left;
@@ -1275,7 +1343,7 @@ void DrawFootprints(int town, const Weather &w, const View &view, const float li
     if (Chara != nullptr) {
         float at[4] = {};
         Chara->GetPosition(at);
-        Walk(g_walkers[0], at, frame);
+        Walk(g_walkers[0], at, frame, static_cast<const CMainChara *>(Chara)->move_info.landed != 0); // the town's player is a CMainChara
     }
     for (int i = 0; i < kWalkers - 1; i++) {
         CNPCharacter &villager = EdVillager[i];
