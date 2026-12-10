@@ -16,9 +16,9 @@
 +// Seasons mod: winter (SeasonNow() == 3) while this thread draws grass: short, sparse, frosted straw; no flowers,
 +// mushrooms or things in the air.
 +thread_local bool g_winter = false;
- std::map<const void *, std::vector<std::array<float, 4>>> g_bare; // a ground model's data -> its road cells
  Settings         g_settings;
  std::uint64_t    g_settings_generation = ~0ull;
+ float            g_player[3] = {};
 @@ -1082,8 +1087,12 @@
      // A clump's own colour: the ground's (through its texture), or the kind's; heads one of the kind's.
      std::uint32_t pick = c.seed ^ 0xa511e9b3u;
