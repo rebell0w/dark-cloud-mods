@@ -1,0 +1,733 @@
+diff --git a/port/include/game/savedata.hpp b/port/include/game/savedata.hpp
+index 96e63d3..e08c208 100644
+--- a/port/include/game/savedata.hpp
++++ b/port/include/game/savedata.hpp
+@@ -349,6 +349,19 @@ public:
+     SV_FISH_DATA *CoopFishLog() { return fish_data; }
+     s32 *CoopMardanWord() { return &mardan_garayan_caught; }
+ 
++    /**
++     * Fishing Overhaul mod: its fish guide's record (192 bytes) in the slot's spare bytes, which retail never reads
++     * or writes, just before the last 64 (Companions of Terra's). Its tackle (32 bytes) is just before this.
++     */
++    char *FishingGuideBytes() { return unk_12F9C + sizeof(unk_12F9C) - 64 - 192; }
++
++    /** Fishing Overhaul mod: 112 more bytes (v0.4's record) in unk_5E0, which retail never reads or writes. */
++    char *FishingMoreBytes() { return unk_5E0; }
++
++    /** Fishing Overhaul mod: the leaderboard and Mardan Garayan count, put back after a catch of a kind of its own. */
++    SV_FISH_DATA *FishingRanks() { return fish_data; }
++    s32          &FishingMardanCaught() { return mardan_garayan_caught; }
++
+     /**
+      * Returns the state of the Mardan Garayan fishing quest.
+      */
+diff --git a/port/src/coop/coop_eventslots.cpp b/port/src/coop/coop_eventslots.cpp
+index 6701c17..0729de2 100644
+--- a/port/src/coop/coop_eventslots.cpp
++++ b/port/src/coop/coop_eventslots.cpp
+@@ -295,7 +295,7 @@ struct Buffers {
+ };
+ 
+ // A player's own fishing: its set (as bytes), its catch window, its pad.
+-constexpr std::size_t kFishBytes = 16 * 1024;
++constexpr std::size_t kFishBytes = 32 * 1024; // (Fishing Overhaul mod: its guide, fight and catch too; retail's alone took 16 KB)
+ struct Fishing {
+     bool      on = false;
+     bool      set_made = false;
+@@ -383,7 +383,7 @@ Fishing g_fishing[coop::kMaxPlayers];
+ // (its draw counts left out as a parked slot's: frames_hidden/_shown are this copy's pictures of their fishing)
+ // Test hook (DC_COOP_TEST_FISH_SUMS=1): at each sum of a fishing set made, each of its ranges' own sum (one over 64 bytes a sum each
+ // 64 bytes too), on one line, so two copies' lines name the range (the field) a parting set differs at.
+-extern Range g_fish_ranges[64]; // (the fishing set's ranges, below)
++extern Range g_fish_ranges[128]; // (the fishing set's ranges, below)
+ extern int   g_fish_range_count;
+ void         FishRanges();
+ void FishSumsForTest(int k) {
+@@ -557,7 +557,7 @@ int  SysIn(int player); // (each player's own message slot, below)
+ void SysOut(int token);
+ 
+ // The fishing set's ranges (fishing.cpp's globals, the step's counters).
+-Range       g_fish_ranges[64] = {};
++Range       g_fish_ranges[128] = {}; // (Fishing Overhaul mod: 64 before)
+ COOP_LOCAL(g_fish_ranges, "the fishing set's ranges: a cache of this copy's addresses, made at its first use (FishRanges)");
+ int         g_fish_range_count = 0;
+ COOP_LOCAL(g_fish_range_count, "the fishing set's ranges' count (a cache, FishRanges)");
+@@ -565,7 +565,7 @@ std::size_t g_fish_range_bytes = 0;
+ COOP_LOCAL(g_fish_range_bytes, "the fishing set's ranges' bytes (a cache, FishRanges)");
+ 
+ void AddFishRange(void *at, std::size_t bytes, const char *name, void *) {
+-    if (g_fish_range_count >= 64 || g_fish_range_bytes + bytes > kFishBytes) {
++    if (g_fish_range_count >= 128 || g_fish_range_bytes + bytes > kFishBytes) {
+         std::fprintf(stderr, "coop-eventslots: the fishing set does not fit (%d ranges, %zu + %zu bytes, at %s)\n", g_fish_range_count, g_fish_range_bytes, bytes, name);
+         std::fflush(stderr);
+         std::abort();
+@@ -2706,6 +2706,7 @@ struct Pond {
+     int       line[kPondSlots] = {};    // the player (1 up) whose line holds the fish (hooked, fought, held up), 0 none
+     int       target[kPondSlots] = {};  // the player (1 up) whose hook it goes for, 0 none
+     int       refill[kPondSlots] = {};  // ticks left till an empty slot's fresh fish, 0 none
++    int       ids[kPondSlots] = {};     // Fishing Overhaul mod: each fish's number in its data (FishingPondPick), -1 its own kind
+     float     hook[coop::kMaxPlayers][4] = {}; // each fisher's hook, bait and the bait's reach, as their last fishing step left them
+     int       food[coop::kMaxPlayers] = {};
+     float     reach[coop::kMaxPlayers] = {};
+@@ -2793,14 +2794,31 @@ std::string PondKinds(const Pond &p) {
+ }
+ 
+ // Slot i's fish: retail's LoadFish (its model in the slot's own part of the arena, the pond's block), at the start, in its walls.
++} // namespace
++namespace dc::game {
++int  FishingPondPick(int spot, int kind, int *id); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++void FishingPondSetUp(CFish *fish, int id);
++void FishingPondJoined(int spot);
++void FishingOverhaulDraw();
++} // namespace dc::game
++namespace {
++
+ void SlotLoad(int j, int i, int kind, bool textures_loaded) {
+     Pond          &p = g_ponds[j];
+     CDataAlloc2<1> slot(-1);
+ 
++    // Fishing Overhaul mod: the pond's fish by its odds now (the time, weather and season); none to have: retail's kind.
++    if (const int model = FishingPondPick(p.spot, kind, &p.ids[i]); model >= 0) {
++        kind = model;
++    } else {
++        p.ids[i] = -1;
++    }
++
+     slot.base = g_pond_arena[j] + kPondFishBytes + kPondWallBytes + kPondModelBytes * i;
+     slot.limit = static_cast<int>(kPondModelBytes / 16);
+     slot.used = 0;
+     LoadFish(&p.fish[i], kind, kPondBlock + j, &slot, textures_loaded);
++    FishingPondSetUp(&p.fish[i], p.ids[i]); // Fishing Overhaul mod: its size, points and bait
+     sceVu0FVECTOR at = {0.5f * (p.start[0] + p.start[2]), kPondDefs[p.def].water - 12.0f, 0.5f * (p.start[1] + p.start[3]), 1.0f};
+ 
+     p.fish[i].SetPosition(at);
+@@ -3083,6 +3101,7 @@ bool CoopPondLoadFish(int spot, int slot) {
+         fish_texb = slot;
+         p.recorded[k] = -1;
+         g_pond_joined[k] = true;
++        FishingPondJoined(spot); // Fishing Overhaul mod: the guide's spot
+         std::fprintf(stderr, "coop-pondfish: player %d's board joins the pond %d (spot %d): %d fish [%s] at link tick %lld\n", k + 1, j, spot, p.num, PondKinds(p).c_str(),
+                      (long long) NetplayLinkTick());
+         std::fflush(stderr);
+@@ -3091,6 +3110,18 @@ bool CoopPondLoadFish(int spot, int slot) {
+     return false;
+ }
+ 
++// Fishing Overhaul mod: a pond fish's number in its data (-1 its own kind), -2 for a fish of no pond.
++namespace dc::game {
++int CoopPondFishId(const CFish *fish) {
++    for (const Pond &p : g_ponds) {
++        if (p.on && fish != nullptr && p.fish != nullptr && fish >= p.fish && fish < p.fish + p.num) {
++            return p.ids[fish - p.fish];
++        }
++    }
++    return -2;
++}
++} // namespace dc::game
++
+ bool CoopPondKeepsFish() {
+     const int k = PondFisher();
+     const bool joined = g_pond_joined[k];
+@@ -3446,6 +3477,12 @@ void CoopEventSlotsDraw() {
+             FishSwap(k, true);
+             TexManager.ReloadTexture(Vif1Packet, EditMes1.tex_block);
+             EditMes1.DrawMesWin();
++            {
++                const int fishing = EdMoveCharaInfo.fishing;
++                EdMoveCharaInfo.fishing = 1;
++                FishingOverhaulDraw(); // Fishing Overhaul mod: their guide, fight and catch (it changes nothing)
++                EdMoveCharaInfo.fishing = fishing;
++            }
+             FishSwap(k, true);
+             HideEnd(hidden);
+         }
+diff --git a/port/src/game/ebattle.cpp b/port/src/game/ebattle.cpp
+index 71e817e..0a2bc37 100644
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -1693,7 +1693,17 @@ int fishing_st_cnt = 0;
+ int fishing_wait_cnt = 0;
+ } // namespace
+ 
++// Fishing Overhaul mod, game/fishing_overhaul.cpp
++bool FishingGuideStand();
++int  FishingFightStep(bool start, float *pull);
++bool FishingCaught(int size_cm);
++bool FishingKeepStep();
++void FishingCatchMes();
++void FishingOverhaulStep(); // co-op: what its draw did to its state, now in the step (each player's, theirs swapped in)
++void FishingOverhaulStateRanges(void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context);
++
+ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFishingWeights *out) {
++    FishingOverhaulStep(); // Fishing Overhaul mod
+     float float_weight = -1.0f;
+     float hook_weight = -1.0f;
+     int   follow_line = 0;
+@@ -1723,6 +1733,12 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+                 fishing_st_cnt = 0;
+                 break;
+             case ED_FISHING_STAND:
++                if (FishingGuideStand()) { // Fishing Overhaul mod: the fish guide is open
++                    float_weight = 1.0f;
++                    fishing_st_cnt = 0;
++                    break;
++                }
++
+                 if (fishing_st_cnt > 120) {
+                     EdFishingWalkHelpMes(FishingGetEsaItemNo());
+                 }
+@@ -1917,10 +1933,20 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+ 
+                 break;
+             }
+-            case ED_FISHING_BATTLE:
++            case ED_FISHING_BATTLE: {
+                 FishingDeleteEsa();
++                float     pull = 0.5f;
++                const int fight = FishingFightStep(fishing_st_cnt <= 1, &pull); // Fishing Overhaul mod: the fight
+ 
+-                if (fishing_st_cnt > 120 && ReadBGSync() == 0) {
++                if (fight < 0) { // the line snapped or the fish got away, with the bait
++                    chara_fishing = ED_FISHING_SINK;
++                    chara->SetMotion(6, 6);
++                    SndSePlay(SE_FISHING_SINK, float_pos, -1.0f, -1.0f);
++                    fishing_st_cnt = 0;
++                    break;
++                }
++
++                if (fight > 0 && fishing_st_cnt > 120 && ReadBGSync() == 0) {
+                     BG_READ_INFO  *read_info = GetReadBGFile(0);
+                     u_int         *fish_data = nullptr;
+                     CDataAlloc2<1> arena(-1);
+@@ -1939,9 +1965,11 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+                     SndSePlay(SE_FISHING_BITE, -1, 0);
+                 }
+ 
+-                GamePad.SetVibration(1, rand() % 40 + 80, 10);
++                GamePad.SetVibration(1, std::clamp(static_cast<int>(40.0f + 80.0f * pull), 30, 140) + rand() % 20, 10);
++                FishPullHook(-(0.05f + 0.12f * std::min(pull, 1.2f)));
+                 follow_line = 1;
+                 break;
++            }
+             case ED_FISHING_LANDED:
+                 chara_fishing = ED_FISHING_RESULT;
+                 chara->SetMotion(10, 6);
+@@ -1984,6 +2012,11 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+                             int fish_points;
+                             int fish_kind = FishingGetAngleFishSize(&size, &fish_points);
+ 
++                            if (fish_kind >= 0 && FishingCaught(size)) { // Fishing Overhaul mod: into the fish guide
++                                FishingDeleteAngleFish(); // not a fish: the mod shows what it is
++                                fish_kind = -1;
++                            }
++
+                             if (fish_kind < 0) {
+                                 fishing_mes = ED_FISHING_MES_DONE;
+                             } else {
+@@ -2000,6 +2033,7 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+                                 EditMes1.values[0] = size;
+                                 EditMes1.values[1] = fish_points;
+                                 EditMes1.values[2] = SaveData->GetFishingPoint();
++                                FishingCatchMes(); // Fishing Overhaul mod: a kind of its own is named, not its model
+                                 EditMes1.tail_on = false;
+                                 EditMes1.auto_pos = MES_POS_TOP_LEFT;
+                                 EditMes1.MakeMesWin(2000);
+@@ -2018,6 +2052,10 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+ 
+                             break;
+                         case ED_FISHING_MES_DONE:
++                            if (FishingKeepStep()) { // Fishing Overhaul mod: keep it in the aquarium, or let it go
++                                break;
++                            }
++
+                             SndBgmFadeIn(60, fishing_bgm_vol, 0);
+                             chara->SetMotion(0, 0);
+                             chara_fishing = ED_FISHING_FINISH;
+@@ -2171,5 +2209,6 @@ void EdFishingStateRanges(void (*add)(void *at, std::size_t bytes, const char *n
+     add(&fishing_mes, sizeof fishing_mes, "fishing_mes", context);
+     add(&fishing_bgm_vol, sizeof fishing_bgm_vol, "fishing_bgm_vol", context);
+     add(&fishing_st_cnt, sizeof fishing_st_cnt, "fishing_st_cnt", context);
+     add(&fishing_wait_cnt, sizeof fishing_wait_cnt, "fishing_wait_cnt", context);
++    FishingOverhaulStateRanges(add, context); // Fishing Overhaul mod: each player's guide, fight and catch
+ }
+diff --git a/port/src/game/edit.cpp b/port/src/game/edit.cpp
+index d532844..685fc15 100644
+--- a/port/src/game/edit.cpp
++++ b/port/src/game/edit.cpp
+@@ -2335,6 +2335,9 @@ void EdSystemMesDraw() {
+     TexManager.ReloadTexture(Vif1Packet, EditSystemMes.tex_block);
+     setbilinear(0);
+     EditSystemMes.DrawMesWin();
++
++    void FishingHelpMesDrawn(int mes_no); // Fishing Overhaul mod: the Fish Guide line in the fishing help window
++    FishingHelpMesDrawn(HelpMesNo);
+ }
+ 
+ /* The window's width is not known before the text is laid out, so these messages place it by hand:
+diff --git a/port/src/game/editarea.cpp b/port/src/game/editarea.cpp
+index 4bf7ff1..1a5ecc5 100644
+--- a/port/src/game/editarea.cpp
++++ b/port/src/game/editarea.cpp
+@@ -373,7 +373,8 @@ int CEditArea::SetRiverParts(int x, int y) {
+ 
+     const auto connects = [](int extra) {
+         return extra == MAP_PARTS_SUBTYPE_RIVER || extra == MAP_PARTS_SUBTYPE_BRIDGE ||
+-               extra == MAP_PARTS_SUBTYPE_ON_RIVER;
++               extra == MAP_PARTS_SUBTYPE_ON_RIVER ||
++               extra == MAP_PARTS_SUBTYPE_LAKE; // Fishing Overhaul mod: a river opens into a pond beside it
+     };
+ 
+     const int negative_z = GetPartsExtra(x, y - 1);
+@@ -598,9 +599,8 @@ int CEditArea::CheckParts(CMapParts *parts, float x, float y, float z, int rotat
+             GetPartsExtra(position.x, position.z + 1),
+         };
+ 
+-        const bool blocked = std::ranges::any_of(neighbors, [](int extra) {
+-            return extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_LAKE ||
+-                   extra == MAP_PARTS_SUBTYPE_ON_RIVER;
++        const bool blocked = std::ranges::any_of(neighbors, [](int extra) { // Fishing Overhaul mod: a river may meet a pond
++            return extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_ON_RIVER;
+         });
+ 
+         if (blocked) {
+@@ -617,8 +617,7 @@ int CEditArea::CheckParts(CMapParts *parts, float x, float y, float z, int rotat
+             for (int j = -1; j < part_height + 1; j++) {
+                 const int extra = GetPartsExtra(i + left, j + top);
+ 
+-                if (extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_RIVER ||
+-                    extra == MAP_PARTS_SUBTYPE_ON_RIVER) {
++                if (extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_ON_RIVER) { // Fishing Overhaul mod: or a river
+                     return 0;
+                 }
+             }
+diff --git a/port/src/game/editground.cpp b/port/src/game/editground.cpp
+index 26c5fe4..b8907b3 100644
+--- a/port/src/game/editground.cpp
++++ b/port/src/game/editground.cpp
+@@ -184,6 +184,11 @@ int CEditGround::SetMapParts(int parts_no, float x, float y, float z, int rot_y)
+         SetRiverParts(x, y, z, 0, -1);
+     }
+ 
++    if (target->subtype == MAP_PARTS_SUBTYPE_LAKE) {
++        void FishingRiversRound(CEditGround *ground, float x, float y, float z, int width, int height); // Fishing Overhaul mod
++        FishingRiversRound(this, x, y, z, width, height);
++    }
++
+     if (target->subtype == MAP_PARTS_SUBTYPE_ROAD) {
+         SetRoadParts(x, y, z, 0, 0);
+         SetRoadParts(x, y, z, 1, 0);
+@@ -406,6 +411,11 @@ int CEditGround::DeleteMapParts(int *out_parts_no, int *out_rot_y, float x, floa
+         SetRoadParts(position[0], position[1], position[2], 0, -1);
+     }
+ 
++    if (parts[parts_id].subtype == MAP_PARTS_SUBTYPE_LAKE) {
++        void FishingRiversRound(CEditGround *ground, float x, float y, float z, int width, int height); // Fishing Overhaul mod
++        FishingRiversRound(this, 1.0f + position[0], position[1], 1.0f + position[2], parts[parts_id].GetWidth(), parts[parts_id].GetHeight());
++    }
++
+     *out_parts_no = parts[parts_id].parts_no;
+     *out_rot_y = parts[parts_id].rot_y;
+     parts[parts_id].Initialize();
+@@ -950,6 +960,9 @@ void CEditGround::Draw(float time, int pass, int lowest, int highest, int fixed_
+         distance = std::max(distance, detail);
+     }
+ 
++    void FishingJoinWater(CEditGround *ground); // Fishing Overhaul mod: a river that reaches a pond runs into it
++    FishingJoinWater(this);
++
+     for (CMapParts &fixed : fixed_parts) {
+         if (fixed.category_no == pass) {
+             fixed.DrawParts(time, lod_distance, fixed_lowest, fixed_highest, nullptr);
+diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+index b236924..0ed569e 100644
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -2961,6 +2961,30 @@ town_frame: // coop-menuflash
+         start_event_no = 0x96;
+     }
+ 
++    // Fishing Overhaul mod: fishing at a spot fishing.json places, by the mod's own script (gedit/fishing/spot.stb)
++    if (GameMode != ED_MODE_EVENT && start_system_event <= 0) {
++        char *FishingSpotScene(int pending, int *program); // game/fishing_overhaul.cpp
++        int   program = 0;
++        if (char *scene = FishingSpotScene(start_event_no, &program); scene != nullptr) {
++            if (start_event_no <= 0) {
++                sceVu0FVECTOR camera_pos;
++                sceVu0FVECTOR camera_ref;
++                NowCamera->GetPos(camera_pos);
++                NowCamera->GetRef(camera_ref);
++                EventCamera.FollowOff();
++                EventCamera.SetPos(camera_pos);
++                EventCamera.SetRef(camera_ref);
++                EventCamera.Step(-1);
++            }
++            start_event_no = -1;
++            if (EdEventInit(program, &EdWorkBuffer, scene) != 0) {
++                EdInitMesParam();
++                EdInitDrawDay();
++                GameMode = ED_MODE_EVENT;
++            }
++        }
++    }
++
+     if (GameMode != ED_MODE_EVENT) {
+         auto *player = static_cast<CMainChara *>(Chara);
+ 
+@@ -3158,6 +3182,8 @@ town_frame: // coop-menuflash
+     return 0;
+ }
+ 
++void FishingOverhaulDraw(); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++
+ namespace {
+ // How far from the player retail draws a villager (KeepNearVillagers, editloop3.cpp); the port
+ // keeps those within video.detail_distance too.
+@@ -3739,6 +3765,8 @@ void EditMainDraw() {
+         }
+         CoopEventSlotsDraw(); // coop-eventslots: each parked event's sprites, windows and fade, on its own player's copy
+ 
++        FishingOverhaulDraw(); // Fishing Overhaul mod: the fish guide and the fight
++
+         if (GameMode == ED_MODE_WALK) {
+             MonsterNameDraw();
+         } else {
+diff --git a/port/src/game/fishing.cpp b/port/src/game/fishing.cpp
+index e876c9a..9e5292a 100644
+--- a/port/src/game/fishing.cpp
++++ b/port/src/game/fishing.cpp
+@@ -43,6 +43,11 @@ namespace dc::game {
+ 
+ using namespace dc::render;
+ 
++// Fishing Overhaul mod, game/fishing_overhaul.cpp: which fish swim here, by the time, weather and season.
++int  FishingSpotCount(int spot, int count);
++int  FishingPickFish(int spot, int slot, int kind);
++void FishingSetUpFish(CFish *fish, int slot);
++
+ std::array<EsaInfo, 13> esa_info = {
+     {
+      {.item_no = ITEM_EVY, .radius = 50.0f},
+@@ -308,6 +313,8 @@ void FishingLoadFish(int spot, CDataAlloc2<1> *alloc, int slot) {
+         FishNum = 5;
+     }
+ 
++    FishNum = FishingSpotCount(spot, FishNum); // Fishing Overhaul mod
++
+     bool loaded = false;
+     LoadFile("chara/f00s.chr", read_buffer, nullptr);
+ 
+@@ -325,7 +332,9 @@ void FishingLoadFish(int spot, CDataAlloc2<1> *alloc, int slot) {
+             kind = fish_type[spot][i % 5];
+         }
+ 
++        kind = FishingPickFish(spot, i, kind); // Fishing Overhaul mod: the model of the fish picked
+         LoadFish(&Fish[i], kind, slot, alloc, loaded);
++        FishingSetUpFish(&Fish[i], i); // Fishing Overhaul mod: its size, points and bait
+         loaded = true;
+     }
+ }
+diff --git a/port/src/game/fishing_overhaul.cpp b/port/src/game/fishing_overhaul.cpp
+index fac83b9..c055b86 100644
+--- a/port/src/game/fishing_overhaul.cpp
++++ b/port/src/game/fishing_overhaul.cpp
+@@ -53,6 +53,7 @@
+ #include "editmapscript.hpp"
+ #include "savedata.hpp"
+ #include "text/gametext.hpp"
++#include "coop/netplay.hpp" // (co-op: NetplayConfigured)
+ #include "ui/framework.hpp"
+ 
+ namespace dc::game {
+@@ -1616,6 +1617,18 @@ int  g_pick = 0;      // the selection in a menu
+ int  g_race_class = 0;
+ int  g_contest_sel = 0;
+ 
++int SlotOf(const CFish *fish);
++} // namespace
++int CoopPondFishId(const CFish *fish); // coop/coop_eventslots.cpp: a pond fish's number here, -2 for a fish of no pond
++namespace {
++int FishIdOf(const CFish *fish) {
++    if (const int id = CoopPondFishId(fish); id != -2) {
++        return id;
++    }
++    const int slot = SlotOf(fish);
++    return slot >= 0 ? g_slot[slot] : -1;
++}
++
+ int SlotOf(const CFish *fish) {
+     if (fish == nullptr || Fish == nullptr) {
+         return -1;
+@@ -2775,15 +2788,10 @@ void DrawToasts() {
+     if (g_toasts.empty() || (chara_fishing != ED_FISHING_STAND && chara_fishing != ED_FISHING_WAIT_BITE)) {
+         return;
+     }
+-    if (g_toast_frames <= 0) {
+-        g_toast_frames = 200;
+-    }
++    const int frames = g_toast_frames > 0 ? g_toast_frames : 200; // (co-op: FishingOverhaulStep counts them down)
+     const int y = g_guide ? 384 : 40; // over the guide: below its lists, clear of its pages
+-    ui::TrackerWindow::DrawDark(120, y, 400, 34, std::min(0xC0, g_toast_frames * 6));
+-    ui::Label(g_toasts.front(), ui::ColorGold, ui::Alignment::Center, true, 0.72f).Draw(320, y + 8, std::min(0x80, g_toast_frames * 4));
+-    if (--g_toast_frames <= 0) {
+-        g_toasts.erase(g_toasts.begin());
+-    }
++    ui::TrackerWindow::DrawDark(120, y, 400, 34, std::min(0xC0, frames * 6));
++    ui::Label(g_toasts.front(), ui::ColorGold, ui::Alignment::Center, true, 0.72f).Draw(320, y + 8, std::min(0x80, frames * 4));
+ }
+ 
+ void DrawGuide() {
+@@ -4236,6 +4244,29 @@ void FishingSetUpFish(CFish *fish, int slot) {
+     fish->angle_model_scale = std::min(fish->angle_model_scale, 1.6f);
+ }
+ 
++// Co-op (coop/coop_eventslots.cpp): a co-op game's boards fish one shared pond, its fish rolled as it fills. Its roll for a
++// slot: the kind whose model loads, and *id its number here (FishingPickFish's, the player's own slots left as they were).
++int FishingPondPick(int spot, int kind, int *id) {
++    const int was = g_slot[0];
++    const int model = FishingPickFish(spot, 0, kind);
++    *id = g_slot[0];
++    g_slot[0] = was;
++    return model;
++}
++
++void FishingPondSetUp(CFish *fish, int id) {
++    const int was = g_slot[0];
++    g_slot[0] = id;
++    FishingSetUpFish(fish, 0);
++    g_slot[0] = was;
++}
++
++// A player's board joins its pond: the guide's spot is that board's.
++void FishingPondJoined(int spot) {
++    g_spot = spot;
++    std::ranges::fill(g_slot, -1);
++}
++
+ // ebattle.cpp, ED_FISHING_STAND: triangle opens and closes the fish guide; true while it is open (the angler waits).
+ namespace {
+ // The tackle page's cross: buy or use a rod, put a lure on or take it off.
+@@ -4357,8 +4388,7 @@ int FishingFightStep(bool start, float *pull) {
+     }
+     if (start) {
+         const CFish *fish = FishingGetBattleFish();
+-        const int    slot = SlotOf(fish);
+-        g_fight_id = slot >= 0 ? g_slot[slot] : -1;
++        g_fight_id = FishIdOf(fish);
+         if (g_fight_id < 0 && fish != nullptr) {
+             g_fight_id = fish->fish_kind;
+         }
+@@ -4462,7 +4492,7 @@ bool FishingCaught(int size_cm) {
+         return true;
+     }
+     const int slot = SlotOf(AngleFish);
+-    const int id = slot >= 0 ? g_slot[slot] : (AngleFish != nullptr ? AngleFish->fish_kind : -1);
++    const int id = slot >= 0 ? g_slot[slot] : g_fight_id >= 0 ? g_fight_id : (AngleFish != nullptr ? AngleFish->fish_kind : -1); // (co-op: AngleFish is a copy)
+     FishCount *r = Count(id, true);
+     if (r == nullptr) {
+         return false;
+@@ -4555,6 +4585,9 @@ void ClearCatchOverlay() {
+ // editloop.cpp, each frame outside an event: a placed spot's script to run as an event, and its program, or null.
+ // pending: the event the game is about to start (0x85 quit and 0x86 change bait at a placed spot are the mod's own).
+ char *FishingSpotScene(int pending, int *program) {
++    if (NetplayConfigured()) { // co-op: the boards alone (a placed spot's script would run outside each player's own event)
++        return nullptr;
++    }
+     if ((pending == 0x85 || pending == 0x86) && g_placed >= 0) {
+         if (!FillSpot(g_placed, g_placed_place)) {
+             return nullptr;
+@@ -4642,23 +4675,78 @@ bool StandGuideHint() {
+ void FishingHelpMesDrawn(int mes_no) {
+     g_help_mes = mes_no;
+     g_help_frame = g_frame;
+-    if (StandGuideHint()) {
++    if (StandGuideHint() && !NetplayConfigured()) { // (co-op: the help window is each player's own; the guide's Triangle still opens it)
+         ui::Label(LocalizeText("fishing.guide.hint", "{triangle} Fish Guide"), ui::ColorWhite, ui::Alignment::Left, false, 0.95f)
+             .Draw(EditSystemMes.text_x, EditSystemMes.text_y + EditSystemMes.char_height * (EditSystemMes.text_rows - 1), 0x80);
+     }
+ }
+ 
+-void FishingOverhaulDraw() {
++// Co-op: each player's guide, fight and catch (ebattle.cpp EdFishingStateRanges: swapped in for their own fishing).
++void FishingOverhaulStateRanges(void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context) {
++    add(static_cast<void *>(&g_slot), sizeof g_slot, "g_slot", context);
++    add(static_cast<void *>(&g_spot), sizeof g_spot, "g_spot", context);
++    add(static_cast<void *>(&g_fight), sizeof g_fight, "g_fight", context);
++    add(static_cast<void *>(&g_fighting), sizeof g_fighting, "g_fighting", context);
++    add(static_cast<void *>(&g_fight_id), sizeof g_fight_id, "g_fight_id", context);
++    add(static_cast<void *>(&g_end), sizeof g_end, "g_end", context);
++    add(static_cast<void *>(&g_end_frames), sizeof g_end_frames, "g_end_frames", context);
++    add(static_cast<void *>(&g_guide), sizeof g_guide, "g_guide", context);
++    add(static_cast<void *>(&g_guide_sel), sizeof g_guide_sel, "g_guide_sel", context);
++    add(static_cast<void *>(&g_guide_top), sizeof g_guide_top, "g_guide_top", context);
++    add(static_cast<void *>(&g_stand_frame), sizeof g_stand_frame, "g_stand_frame", context);
++    add(static_cast<void *>(&g_frame), sizeof g_frame, "g_frame", context);
++    add(static_cast<void *>(&g_banner_id), sizeof g_banner_id, "g_banner_id", context);
++    add(static_cast<void *>(&g_banner_frames), sizeof g_banner_frames, "g_banner_frames", context);
++    add(static_cast<void *>(&g_banner_cm), sizeof g_banner_cm, "g_banner_cm", context);
++    add(static_cast<void *>(&g_banner_new), sizeof g_banner_new, "g_banner_new", context);
++    add(static_cast<void *>(&g_banner_record), sizeof g_banner_record, "g_banner_record", context);
++    add(static_cast<void *>(&g_tab), sizeof g_tab, "g_tab", context);
++    add(static_cast<void *>(&g_quest_sel), sizeof g_quest_sel, "g_quest_sel", context);
++    add(static_cast<void *>(&g_hook_frames), sizeof g_hook_frames, "g_hook_frames", context);
++    add(static_cast<void *>(&g_strike), sizeof g_strike, "g_strike", context);
++    add(static_cast<void *>(&g_strike_frames), sizeof g_strike_frames, "g_strike_frames", context);
++    add(static_cast<void *>(&g_slip), sizeof g_slip, "g_slip", context);
++    add(static_cast<void *>(&g_drag), sizeof g_drag, "g_drag", context);
++    add(static_cast<void *>(&g_tackle_sel), sizeof g_tackle_sel, "g_tackle_sel", context);
++    add(static_cast<void *>(&g_prize_sel), sizeof g_prize_sel, "g_prize_sel", context);
++    add(static_cast<void *>(&g_prize_top), sizeof g_prize_top, "g_prize_top", context);
++    add(static_cast<void *>(&g_toast_frames), sizeof g_toast_frames, "g_toast_frames", context);
++    add(static_cast<void *>(&g_catch_colour), sizeof g_catch_colour, "g_catch_colour", context);
++    add(static_cast<void *>(&g_catch_odd), sizeof g_catch_odd, "g_catch_odd", context);
++    add(static_cast<void *>(&g_banner_colour), sizeof g_banner_colour, "g_banner_colour", context);
++    add(static_cast<void *>(&g_odd_frames), sizeof g_odd_frames, "g_odd_frames", context);
++    add(static_cast<void *>(&g_odd_shown), sizeof g_odd_shown, "g_odd_shown", context);
++    add(static_cast<void *>(&g_keep_ask), sizeof g_keep_ask, "g_keep_ask", context);
++    add(static_cast<void *>(&g_own_catch), sizeof g_own_catch, "g_own_catch", context);
++    add(static_cast<void *>(&g_ranks_before), sizeof g_ranks_before, "g_ranks_before", context);
++    add(static_cast<void *>(&g_mardan_before), sizeof g_mardan_before, "g_mardan_before", context);
++    add(static_cast<void *>(&g_mardan_num_before), sizeof g_mardan_num_before, "g_mardan_num_before", context);
++    add(static_cast<void *>(&g_catch_overlay), sizeof g_catch_overlay, "g_catch_overlay", context);
++    add(static_cast<void *>(&g_placed), sizeof g_placed, "g_placed", context);
++    add(static_cast<void *>(&g_keep_frames), sizeof g_keep_frames, "g_keep_frames", context);
++    add(static_cast<void *>(&g_keep_id), sizeof g_keep_id, "g_keep_id", context);
++    add(static_cast<void *>(&g_keep_cm), sizeof g_keep_cm, "g_keep_cm", context);
++    add(static_cast<void *>(&g_keep_colour), sizeof g_keep_colour, "g_keep_colour", context);
++    add(static_cast<void *>(&g_fp_before), sizeof g_fp_before, "g_fp_before", context);
++    add(static_cast<void *>(&g_keep_given), sizeof g_keep_given, "g_keep_given", context);
++    add(static_cast<void *>(&g_keep_pick), sizeof g_keep_pick, "g_keep_pick", context);
++    add(static_cast<void *>(&g_mode), sizeof g_mode, "g_mode", context);
++    add(static_cast<void *>(&g_tank_sel), sizeof g_tank_sel, "g_tank_sel", context);
++    add(static_cast<void *>(&g_pick), sizeof g_pick, "g_pick", context);
++    add(static_cast<void *>(&g_race_class), sizeof g_race_class, "g_race_class", context);
++    add(static_cast<void *>(&g_contest_sel), sizeof g_contest_sel, "g_contest_sel", context);
++    add(static_cast<void *>(&g_fight_frames), sizeof g_fight_frames, "g_fight_frames", context);
++}
++
++// Co-op: what the draw did to the state, each step of the fishing (EdFishingStepIn: every player's, theirs swapped in), so
++// every copy's game goes alike whatever each one draws. A fishing that starts (INIT) starts afresh, as one not fishing.
++void FishingOverhaulStep() {
+     g_frame++;
+     SetUpOnce();
+-    if (EdMoveCharaInfo.fishing == 0) {
++    if (EdMoveCharaInfo.fishing == 0 || chara_fishing == ED_FISHING_INIT) {
+         ClearCatchOverlay();
+         if (GameMode == ED_MODE_WALK) {
+             g_placed = -1;
+-            if (NearPlace() >= 0 && EdCheckItem(185) >= 0) { // a placed spot: fishing starts here
+-                ui::Label(LocalizeText("fishing.place.hint", "{cross} Fish here"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
+-                    .Draw(480, 392, 0x78); // beside the game's own Edit Mode prompt
+-            }
+         }
+         g_guide = false;
+         g_fighting = false;
+@@ -4674,17 +4762,67 @@ void FishingOverhaulDraw() {
+         g_mode = Mode::kList;
+         return;
+     }
+-    if (g_guide && g_frame - g_stand_frame <= 2) {
+-        DrawGuide();
+-        DrawToasts();
+-        return;
++    if (g_guide && g_frame - g_stand_frame > 2) {
++        g_guide = false;
+     }
+-    g_guide = false;
+     if (chara_fishing == ED_FISHING_HOOKED) {
+         g_hook_frames++;
+     } else if (chara_fishing != ED_FISHING_BATTLE) {
+         g_hook_frames = 0;
+     }
++    g_end_frames = std::max(0, g_end_frames - 1);
++    g_banner_frames = std::max(0, g_banner_frames - 1);
++    g_odd_frames = std::max(0, g_odd_frames - 1);
++    g_strike_frames = std::max(0, g_strike_frames - 1);
++    if (!g_toasts.empty() && (chara_fishing == ED_FISHING_STAND || chara_fishing == ED_FISHING_WAIT_BITE)) {
++        if (g_toast_frames <= 0) {
++            g_toast_frames = 200;
++        }
++        if (--g_toast_frames <= 0) {
++            g_toasts.erase(g_toasts.begin());
++        }
++    }
++}
++
++namespace {
++void DrawState();
++} // namespace
++
++// Co-op: the draw changes nothing (its counters and the guide's scroll are put back as the step left them).
++void FishingOverhaulDraw() {
++    struct Saved {
++        std::vector<std::pair<void *, std::size_t>> at;
++        std::vector<unsigned char>                   bytes;
++    } saved;
++    FishingOverhaulStateRanges([](void *at, std::size_t bytes, const char *, void *context) { static_cast<Saved *>(context)->at.emplace_back(at, bytes); },
++                               &saved);
++    for (const auto &[at, bytes] : saved.at) {
++        saved.bytes.insert(saved.bytes.end(), static_cast<unsigned char *>(at), static_cast<unsigned char *>(at) + bytes);
++    }
++    DrawState();
++    std::size_t off = 0;
++    for (const auto &[at, bytes] : saved.at) {
++        std::memcpy(at, saved.bytes.data() + off, bytes);
++        off += bytes;
++    }
++}
++
++namespace {
++void DrawState() {
++    if (EdMoveCharaInfo.fishing == 0) {
++        if (GameMode == ED_MODE_WALK && !NetplayConfigured()) { // (co-op: no placed spots, FishingSpotScene)
++            if (NearPlace() >= 0 && EdCheckItem(185) >= 0) { // a placed spot: fishing starts here
++                ui::Label(LocalizeText("fishing.place.hint", "{cross} Fish here"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
++                    .Draw(480, 392, 0x78); // beside the game's own Edit Mode prompt
++            }
++        }
++        return;
++    }
++    if (g_guide) {
++        DrawGuide();
++        DrawToasts();
++        return;
++    }
+     // A finer rod tells a nibble from a bite: wait through the one, strike at the other.
+     const float feel = RodNow().sensitivity;
+     if (chara_fishing == ED_FISHING_BITE_CHECK && feel >= 0.45f) {
+@@ -4744,7 +4882,7 @@ void FishingOverhaulDraw() {
+                 24, 14, ui::ColorYellow, 0.6f, 0x78);
+     }
+     DrawToasts();
+-    if (StandGuideHint()) { // one more row in the game's help window, for the Fish Guide line (FishingHelpMesDrawn)
++    if (StandGuideHint() && !NetplayConfigured()) { // one more row in the game's help window, for the Fish Guide line (FishingHelpMesDrawn)
+         ClsMes &mes = EditSystemMes;
+         mes.stay_height = mes.char_height * (mes.text_rows + 1) + 0x1C;
+         // The bait line goes down a row (the buttons stay together, Fish Guide under Quit); a line moved already is past it.
+@@ -4759,6 +4897,7 @@ void FishingOverhaulDraw() {
+         }
+     }
+ }
++} // namespace (DrawState)
+ 
+ 
+ // ---------------------------------------------------------------- v0.6: a river that reaches a pond runs into it
+diff --git a/port/src/render/draw3d_visual.cpp b/port/src/render/draw3d_visual.cpp
+index e0ed086..3b385f0 100644
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -134,11 +134,14 @@ void Draw3DSweepVisuals() {
+     });
+ }
+ 
++void FishingVisualBuilt(const Draw3DVisual &visual); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++
+ void Draw3DFinishVisual(Draw3DVisual &visual) {
+     const dc::platform::load_profile::Span profile(dc::platform::load_profile::Kind::Mesh);
+     if (visual.immediate) {
+         return;
+     }
++    FishingVisualBuilt(visual); // Fishing Overhaul mod: keeps the triangles of the ground a river may carve
+     if (visual.cache_strip_runs_on_finish) {
+         BuildStripRuns(visual);
+     }

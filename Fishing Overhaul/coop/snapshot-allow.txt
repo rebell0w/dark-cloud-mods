@@ -1,0 +1,29 @@
+# Fishing Overhaul in co-op: out of the state the players' games compare. Each player's guide, fight and catch are theirs
+# (FishingOverhaulStateRanges: in co-op's per-player fishing sets); these hold heap memory or are test switches.
+# The data (data/fishing.json, the same on every copy) and what the rivers and ponds build from it at a town's load:
+!ps2:dc::game::(anonymous_namespace)::FishData()::data
+!ps2:dc::game::(anonymous_namespace)::g_pond_key
+!ps2:dc::game::(anonymous_namespace)::g_pond_built
+!ps2:dc::game::(anonymous_namespace)::g_pond_collision
+!ps2:dc::game::(anonymous_namespace)::g_ground_triangles
+!ps2:dc::game::(anonymous_namespace)::g_joined_fish
+# Placed and river spots (off in a co-op game):
+!ps2:dc::game::(anonymous_namespace)::g_near_place
+!ps2:dc::game::(anonymous_namespace)::g_placed_place
+!ps2:dc::game::(anonymous_namespace)::g_spot_run
+!ps2:dc::game::(anonymous_namespace)::g_spot_script
+# Text on screen and the race shown in the guide (run alike from the same rolls on every copy):
+!ps2:dc::game::(anonymous_namespace)::g_catch_text
+!ps2:dc::game::(anonymous_namespace)::g_odd_line
+!ps2:dc::game::(anonymous_namespace)::g_toasts
+!ps2:dc::game::(anonymous_namespace)::g_race
+# The help window's last line drawn (set as it draws):
+!ps2:dc::game::(anonymous_namespace)::g_help_mes
+!ps2:dc::game::(anonymous_namespace)::g_help_frame
+# Test switches (KZ_FISHING_*):
+!ps2:*FishingFightStep(*)::force_odd
+!ps2:*FishingFightStep(*)::force_colour
+!ps2:*FishingFightStep(*)::force_strike
+!ps2:*FishingFightStep(*)::autopilot
+!ps2:*FishingKeepStep(*)::auto_keep
+!ps2:*FishingSpotCount(*)::check
