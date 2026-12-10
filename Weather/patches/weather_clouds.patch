@@ -1,0 +1,127 @@
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
+@@ -64,5 +64,35 @@
++// Cloud shadows (Weather mod, render/weather.cpp CloudShade): the sky's clouds shade what the sun or moon lights
++// where they pass in front of it. Fields this draw leaves unused carry it: the clip_plane rows take the object
++// position along the sun's ray down to height 0 (world xz over 4000: the cloud texture's units), light_direction's
++// w the two cloud layers' texture offsets, light_color's w the fair, grey and storm cloud amounts and how much of
++// the sun's light a cloud takes.
++const uint kCloudShadow = 1u << 25;
++layout(location = 8) out vec4 v_cloud; // xy: under the sun's ray, in cloud texture units; z: the sun's share of the light
++layout(location = 9) flat out vec4 v_cloud_offset;
++layout(location = 10) flat out vec4 v_cloud_amount;
++
+ out float gl_ClipDistance[2];
+
+ void main() {
+     uint flags = mc.flags;
+     vec4 position = vec4(a_position, 1.0);
++    v_cloud        = vec4(0.0);
++    v_cloud_offset = vec4(0.0);
++    v_cloud_amount = vec4(0.0);
++    if ((flags & kCloudShadow) != 0u && (flags & (kShadow | kClip0 | kClip1)) == 0u) {
++        float direct = 0.45; // unlit: lit by its own colours, about half of that the sun's
++        if ((flags & kLit) != 0u) {
++            const vec3 luma   = vec3(0.299, 0.587, 0.114);
++            vec3       normal = normalize(mc.normal_matrix * a_normal);
++            vec3       sun    = vec3(0.0);
++            for (uint i = 0u; i < min(mc.light_count, 4u); i++) {
++                sun += max(dot(normal, -mc.light_direction[i].xyz), 0.0) * mc.light_color[i].rgb;
++            }
++            sun *= mc.diffuse.rgb;
++            float total = dot(mc.ambient.rgb * mc.ambient_material.rgb + sun, luma);
++            direct      = total > 1e-4 ? dot(sun, luma) / total : 0.0;
++        }
++        v_cloud        = vec4(dot(mc.clip_plane[0], position), dot(mc.clip_plane[1], position), direct, 0.0);
++        v_cloud_offset = vec4(mc.light_direction[0].w, mc.light_direction[1].w, mc.light_direction[2].w, mc.light_direction[3].w);
++        v_cloud_amount = vec4(mc.light_color[0].w, mc.light_color[1].w, mc.light_color[2].w, mc.light_color[3].w);
++    }
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
+@@ -130,4 +130,10 @@
+     normal = N;
+ }
+
++// Cloud shadows (mesh.vert, Weather mod): none here.
++layout(location = 8) out vec4 v_cloud;
++layout(location = 9) flat out vec4 v_cloud_offset;
++layout(location = 10) flat out vec4 v_cloud_amount;
++
+ void main() {
++    v_cloud = v_cloud_offset = v_cloud_amount = vec4(0.0);
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
+@@ -31,2 +31,8 @@
++// Cloud shadows (mesh.vert, Weather mod): none here.
++layout(location = 8) out vec4 v_cloud;
++layout(location = 9) flat out vec4 v_cloud_offset;
++layout(location = 10) flat out vec4 v_cloud_amount;
++
+ void main() {
+     gl_Position = vec4(a_position.xy * pc.xform.xy + pc.xform.zw, a_position.z, 1.0);
++    v_cloud = v_cloud_offset = v_cloud_amount = vec4(0.0);
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
+@@ -53,1 +53,6 @@
++// Cloud shadows (mesh.vert, Weather mod).
++layout(location = 8) in vec4 v_cloud;
++layout(location = 9) flat in vec4 v_cloud_offset;
++layout(location = 10) flat in vec4 v_cloud_amount;
++
+ layout(location = 0, index = 0) out vec4 o_color;
+@@ -154,2 +159,39 @@
++// The sky's cloud texture (render/weather.cpp CloudField), worked out here rather than sampled: tiling value noise,
++// six octaves over a 256-texel tile, the same hash, scaled to 0..1 by the field's lowest and highest values.
++uint CloudHash(uint x) {
++    x ^= x >> 16;
++    x *= 0x7feb352du;
++    x ^= x >> 15;
++    x *= 0x846ca68bu;
++    x ^= x >> 16;
++    return x;
++}
++
++float CloudLattice(int x, int y, int cells, int octave) {
++    return float(CloudHash(uint((x % cells) * 7919 + (y % cells) * 104729 + octave * 15485863)) & 0xFFFFu) / 65535.0;
++}
++
++float CloudField(vec2 uv) {
++    vec2  t   = fract(uv) * 256.0;
++    float sum = 0.0, amp = 1.0;
++    for (int octave = 0; octave < 6; octave++) {
++        int   cells = 4 << octave;
++        vec2  s     = t * (float(cells) / 256.0);
++        ivec2 c     = ivec2(floor(s));
++        vec2  f     = s - floor(s);
++        f           = f * f * (3.0 - 2.0 * f);
++        float a = CloudLattice(c.x, c.y, cells, octave), b = CloudLattice(c.x + 1, c.y, cells, octave);
++        float d = CloudLattice(c.x, c.y + 1, cells, octave), e = CloudLattice(c.x + 1, c.y + 1, cells, octave);
++        sum += amp * mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
++        amp *= 0.52;
++    }
++    return (sum - 0.4133934) / (1.7982418 - 0.4133934);
++}
++
++// One cloud look's thickness from the field (render/weather.cpp Make: its cover and soft edge).
++float CloudCover(float n, float cover, float soft) {
++    return smoothstep(0.0, soft, clamp((n - cover) / (1.0 - cover), 0.0, 1.0));
++}
++
+ void main() {
+     // Alpha is carried in GS units over 128 (1.0 = 0x80) so the alpha test and blend factor see
+@@ -165,5 +207,15 @@
+     if (kAlphaTest && !AlphaPasses(color.a)) {
+         discard;
+     }
+
++    if (v_cloud_amount.w > 0.0) {
++        float rain  = CloudField(v_cloud.xy + v_cloud_offset.zw);
++        float clear = (1.0 - v_cloud_amount.y * CloudCover(rain, 0.36, 0.35)) * (1.0 - v_cloud_amount.z * CloudCover(rain, 0.16, 0.4));
++        if (v_cloud_amount.x > 0.0) {
++            clear *= 1.0 - v_cloud_amount.x * CloudCover(CloudField(v_cloud.xy + v_cloud_offset.xy), 0.58, 0.3);
++        }
++        // The sun's warm light goes first under a cloud; the blue of the sky lights what is left.
++        color.rgb *= 1.0 - v_cloud_amount.w * (1.0 - clear) * clamp(v_cloud.z, 0.0, 1.0) * vec3(1.0, 0.94, 0.82);
++    }
++
+     if ((ColorFlags() & kFog) != 0u) {

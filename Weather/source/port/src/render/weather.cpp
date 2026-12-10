@@ -11,6 +11,8 @@
 // go behind buildings, splashes and puddles on the Georama ground, snow, sand gusts and dust, the overcast, the
 // lightning flash and its thunder, and the sound of rain and wind (made here, looped on the port's mixer).
 // Wet ground (WeatherWet, per town draw in render/draw3d_visual.cpp): soaked ground and walls darken.
+// Cloud shadows (the same call, CloudShade; the mesh shader in weather_clouds.patch): the sky's clouds shade what the
+// sun or moon lights as they pass in front of it, and the lens flare goes while the sun is behind one.
 // Norune, Matataki and Queens get rain and snow, Muska Lacka sandstorms, Yellow Drops (the moon) nothing.
 // Interiors and dungeons don't call it.
 
@@ -47,6 +49,7 @@
 #include "edit.hpp"
 #include "edit_in.hpp"
 #include "editloop3.hpp"
+#include "frame.hpp"
 #include "mainselect.hpp"
 #include "gfx/gfx.hpp"
 #include "mapparts.hpp"
@@ -458,6 +461,39 @@ std::vector<float> CloudField() {
         v = (v - lo) / std::max(hi - lo, 1e-6f);
     }
     return field;
+}
+
+// CloudField at (u, v) in texture units (any value: it tiles), worked out directly as the ground's cloud shadows do
+// in the mesh shader (weather_clouds.patch, draw_body.glsl CloudField: keep the two the same). 0.4133934 and
+// 1.7982418 are the field's lowest and highest sums before CloudField scales them.
+float FieldAt(float u, float v) {
+    const float t[2] = {(u - std::floor(u)) * kNoise, (v - std::floor(v)) * kNoise};
+    float       sum = 0.0f, amp = 1.0f;
+    for (int octave = 0; octave < 6; octave++) {
+        const int cells = 4 << octave;
+        auto      lattice = [&](int x, int y) {
+            return static_cast<float>(Hash(static_cast<std::uint32_t>((x % cells) * 7919 + (y % cells) * 104729 + octave * 15485863)) & 0xFFFF) / 65535.0f;
+        };
+        const float s[2] = {t[0] * cells / kNoise, t[1] * cells / kNoise};
+        const int   cx = static_cast<int>(std::floor(s[0])), cy = static_cast<int>(std::floor(s[1]));
+        const float fx = Smooth(0.0f, 1.0f, s[0] - cx), fy = Smooth(0.0f, 1.0f, s[1] - cy);
+        const float a = lattice(cx, cy), b = lattice(cx + 1, cy), c = lattice(cx, cy + 1), d = lattice(cx + 1, cy + 1);
+        sum += amp * ((a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy);
+        amp *= 0.52f;
+    }
+    return (sum - 0.4133934f) / (1.7982418f - 0.4133934f);
+}
+
+// KZ_WEATHER_CHECK: the shader's cloud field must be the sky's, or shadows fall where no cloud is.
+void CloudFieldCheck() {
+    const std::vector<float> field = CloudField();
+    float                    worst = 0.0f;
+    for (int y = 0; y < kNoise; y += 7) {
+        for (int x = 0; x < kNoise; x += 5) {
+            worst = std::max(worst, std::abs(FieldAt(static_cast<float>(x) / kNoise, static_cast<float>(y) / kNoise) - field[y * kNoise + x]));
+        }
+    }
+    std::fprintf(stderr, "weather check: cloud shadow field differs from the sky's by at most %.5f: %s\n", worst, worst < 1e-3f ? "ok" : "FAIL");
 }
 
 // A texture from RGBA pixels, with its mip chain box-filtered down (no shimmer at the horizon).
@@ -2106,16 +2142,154 @@ void WetShade(std::string_view name, gfx::MeshConstants &constants) {
 
 } // namespace
 
+// ---- Cloud shadows ---------------------------------------------------------------------------------
+
+// The main cloud layers (WeatherSky): the dome's texture scale and how fast the wind carries them. The dome puts a
+// layer of scale s on a plane 4000 s above the camera, where its texture coordinate is world xz / 4000 plus its drift.
+constexpr float kFairLayer[2] = {0.5f, 0.00012f}, kRainLayer[2] = {0.42f, 0.00022f};
+constexpr std::uint32_t kMeshCloudShadow = 1u << 25; // shaders/mesh.vert kCloudShadow (weather_clouds.patch)
+
+// What the clouds do to the sun's light this frame, from WeatherFigures/WeatherSky until WeatherDraw: each lit
+// surface the town draws (WeatherWet) loses the sun's share of its light where a cloud stands between it and the
+// sun or moon, the mesh shader working the cloud texture out where the sun's ray through the surface meets the layer.
+struct CloudShadow {
+    bool  on = false;
+    float k[2] = {};             // the ray to the sun: xz across per unit up
+    float offset[4] = {};        // the fair layer's texture offset, the rain layers' (texture units)
+    float amount[4] = {};        // fair, grey and storm cloud, and how much of the sun's light a cloud takes
+    float sun_clear = 1.0f;      // how much of the sun the camera sees past the clouds and the overcast
+};
+CloudShadow g_shadow;
+
+// Where the game's sun or moon stands (the frames EdDrawLensFlare uses), from `cam`; false while it is down.
+bool SunDirection(const float cam[3], float dir[3], bool &moon) {
+    const int index = std::clamp(static_cast<int>(NowTime / 3.0f), 0, 3);
+    CFrame   *frame = SunFrame[index];
+    if (frame == nullptr) {
+        return false;
+    }
+    sceVu0FVECTOR at, origin = {0.0f, 0.0f, 0.0f, 1.0f};
+    frame->GetWorldPosition(at, origin);
+    float len = 0.0f;
+    for (int c = 0; c < 3; c++) {
+        dir[c] = at[c] - cam[c];
+        len += dir[c] * dir[c];
+    }
+    len = std::sqrt(len);
+    if (len < 1e-3f) {
+        return false;
+    }
+    for (int c = 0; c < 3; c++) {
+        dir[c] /= len;
+    }
+    moon = index == 3;
+    return dir[1] > 0.02f;
+}
+
+// How much of the sun's light reaches the point (x, y, z) past the cloud layers (not the even overcast).
+float CloudClear(float x, float y, float z) {
+    const float u = (x - g_shadow.k[0] * y) / 4000.0f, v = (z - g_shadow.k[1] * y) / 4000.0f;
+    const float rain = FieldAt(u + g_shadow.offset[2], v + g_shadow.offset[3]);
+    const float fair = FieldAt(u + g_shadow.offset[0], v + g_shadow.offset[1]);
+    auto        cover = [](float n, float c, float soft) { return Smooth(0.0f, soft, std::clamp((n - c) / (1.0f - c), 0.0f, 1.0f)); };
+    return (1.0f - g_shadow.amount[0] * cover(fair, 0.58f, 0.3f)) * (1.0f - g_shadow.amount[1] * cover(rain, 0.36f, 0.35f)) *
+           (1.0f - g_shadow.amount[2] * cover(rain, 0.16f, 0.4f));
+}
+
+void SetCloudShadow(int town) {
+    g_shadow = {};
+    if (!InTown(town)) {
+        return;
+    }
+    // KZ_WEATHER_TIME=0..12 (the game's clock: 9 to 12 is night): set once on entering town, to look at an hour.
+    static const char *hour = std::getenv("KZ_WEATHER_TIME");
+    if (hour != nullptr && SaveData != nullptr) {
+        NowTime = std::clamp(static_cast<float>(std::atof(hour)), 0.0f, 11.99f);
+        SaveData->SetNowTime(NowTime);
+        hour = nullptr;
+    }
+    static bool checked = false;
+    if (!checked && std::getenv("KZ_WEATHER_CHECK") != nullptr) {
+        checked = true;
+        CloudFieldCheck();
+    }
+    const Weather w = Current(town);
+    const View    view = ViewNow();
+    float         dir[3];
+    bool          moon = false;
+    if (!SunDirection(view.cam, dir, moon)) {
+        g_shadow.sun_clear = 0.0f;
+        return;
+    }
+    const float overcast = std::max(w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f); // as WeatherSky's
+    const float up = std::max(dir[1], 0.2f); // a low sun's shadows would race across the town
+    g_shadow.k[0] = dir[0] / up;
+    g_shadow.k[1] = dir[2] / up;
+    const float *layers[2] = {kFairLayer, kRainLayer};
+    for (int l = 0; l < 2; l++) {
+        const float height = view.cam[1] + 4000.0f * layers[l][0];
+        for (int c = 0; c < 2; c++) {
+            g_shadow.offset[l * 2 + c] = Wrap(g_shadow.k[c] * height / 4000.0f + static_cast<float>(WrapD(g_motion.cloud[c] * layers[l][1], 1.0)), 1.0f);
+        }
+    }
+    g_shadow.amount[0] = 0.9f * (1.0f - w.cloud);
+    g_shadow.amount[1] = w.cloud * (1.0f - w.storm);
+    g_shadow.amount[2] = w.cloud * w.storm;
+    // A cloud takes most of the sun's light; under an even overcast there is little left to take.
+    g_shadow.amount[3] = (moon ? 0.6f : 0.8f) * Smooth(0.03f, 0.2f, dir[1]) * (1.0f - 0.92f * overcast);
+    g_shadow.sun_clear = (1.0f - 0.92f * overcast) * CloudClear(view.cam[0], view.cam[1], view.cam[2]);
+    static const bool off = std::string_view(std::getenv("KZ_CLOUD_SHADOWS") ? std::getenv("KZ_CLOUD_SHADOWS") : "") == "0";
+    g_shadow.on = g_shadow.amount[3] > 0.01f && !off; // KZ_CLOUD_SHADOWS=0: none (the lens flare still hides)
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr && SaveData != nullptr && SaveData->GetPlayTime() % 120 == 0) {
+        std::fprintf(stderr, "weather: %s dir %.2f %.2f %.2f, shadow %.2f, sun seen %.2f, clouds %.2f %.2f %.2f\n", moon ? "moon" : "sun", dir[0], dir[1],
+                     dir[2], g_shadow.amount[3], g_shadow.sun_clear, g_shadow.amount[0], g_shadow.amount[1], g_shadow.amount[2]);
+        // The shade on the ground around Toan, 100 units a character, north up: '#' under cloud, '.' in sun.
+        for (int z = 6; z >= -6; z--) {
+            std::string row;
+            for (int x = -12; x <= 12; x++) {
+                const float clear = CloudClear(view.feet[0] + x * 50.0f, view.ground, view.feet[1] + z * 100.0f);
+                row += x == 0 && z == 0 ? '@' : clear < 0.5f ? '#' : clear < 0.85f ? '+' : '.';
+            }
+            std::fprintf(stderr, "weather:   shade %s\n", row.c_str());
+        }
+    }
+}
+
+// Shade one surface's draw (WeatherWet): its object space to the point under the sun's ray at height 0, in the cloud
+// texture's units, in the clip-plane rows (these draws never clip), and the layers in the lights' spare w.
+void CloudShade(gfx::MeshConstants &constants, const float model[4][4]) {
+    if (!g_shadow.on || (constants.flags & (gfx::kMeshShadow | gfx::kMeshClip0 | gfx::kMeshClip1)) != 0) {
+        return;
+    }
+    for (int i = 0; i < 4; i++) {
+        constants.clip_plane[0][i] = (model[i][0] - g_shadow.k[0] * model[i][1]) / 4000.0f;
+        constants.clip_plane[1][i] = (model[i][2] - g_shadow.k[1] * model[i][1]) / 4000.0f;
+        constants.light_direction[i][3] = g_shadow.offset[i];
+        constants.light_color[i][3] = g_shadow.amount[i];
+    }
+    constants.flags |= kMeshCloudShadow;
+}
+
+// The lens flare: gone while the sun is behind cloud, back once it is clear (a margin between, so a thin cloud's
+// edge doesn't flicker it).
+bool SunOut() {
+    static bool out = true;
+    out = out ? g_shadow.sun_clear > 0.35f : g_shadow.sun_clear > 0.55f;
+    return out;
+}
+
 // The sky over the game's painted one: drifting clouds lit by the hour, an overcast in bad weather (pale before
 // snow), lightning bolts in storms.
 // Before the town's far pass (editloop.cpp), which draws Toan and the townsfolk far from the camera before the sky:
 // WeatherSky would be too late for them.
 void WeatherFigures(int town) {
     g_figures_soaked = InTown(town) ? Current(town).soaked : 0.0f;
+    SetCloudShadow(town);
 }
 
 void WeatherSky(int town) {
     g_figures_soaked = 0.0f;
+    SetCloudShadow(town);
     if (!InTown(town)) {
         return;
     }
@@ -2168,9 +2342,9 @@ void WeatherSky(int town) {
     };
     const float bright = 0.95f + 0.15f * w.snow;
     layer(kWisps, 0.22f, 0.00004f, 0.55f * (1.0f - overcast), 1.1f);
-    layer(kFair, 0.5f, 0.00012f, 0.9f * (1.0f - w.cloud), 1.0f);
-    layer(kGrey, 0.42f, 0.00022f, w.cloud * (1.0f - w.storm), bright);
-    layer(kStormy, 0.42f, 0.00022f, w.cloud * w.storm, bright);
+    layer(kFair, kFairLayer[0], kFairLayer[1], 0.9f * (1.0f - w.cloud), 1.0f); // CloudShade's shadows follow these three
+    layer(kGrey, kRainLayer[0], kRainLayer[1], w.cloud * (1.0f - w.storm), bright);
+    layer(kStormy, kRainLayer[0], kRainLayer[1], w.cloud * w.storm, bright);
     // Lightning: the clouds light up and a bolt forks down to the horizon.
     if (w.snow < 0.5f) {
         float azimuth = 0.0f;
@@ -2550,6 +2724,8 @@ void WeatherIndoors(int town) {
 // flare then).
 bool WeatherDraw(int town) {
     g_figures_soaked = 0.0f; // the town's world is drawn: the HUD's figures stay as they are
+    const bool sun_out = !InTown(town) || SunOut();
+    g_shadow.on = false;
     if (!InTown(town)) {
         return true;
     }
@@ -2565,7 +2741,7 @@ bool WeatherDraw(int town) {
     UpdateCover(town, view, 300);
     CoverScan(town, view);
     if (w.wet <= 0.0f && w.sand <= 0.0f && w.cloud <= 0.0f && w.soaked <= 0.0f) {
-        return true;
+        return sun_out;
     }
     std::vector<gfx::Vertex2D> quads;
     if (town == TOWN_MUSKA_LACKA) {
@@ -2573,7 +2749,7 @@ bool WeatherDraw(int town) {
         const float haze[3] = {196.0f * light[0], 152.0f * light[1], 92.0f * light[2]};
         Fill(quads, haze, 0.62f * w.sand, 0.3f * w.sand); // the air thick with sand
         DrawScreen(quads);
-        return w.sand < 0.3f;
+        return sun_out;
     }
     const float rain = w.wet * (1.0f - w.snow), snow = w.wet * w.snow;
     DrawPuddles(view, w, rain, light, tex);
@@ -2602,7 +2778,7 @@ bool WeatherDraw(int town) {
         }
     }
     DrawScreen(quads);
-    return w.cloud < 0.3f;
+    return sun_out;
 }
 
 } // namespace dc::game
@@ -2610,8 +2786,9 @@ bool WeatherDraw(int town) {
 namespace dc::render {
 
 // Asked by render/draw3d_visual.cpp for each lit, textured surface it draws (declared there, at the call).
-void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants) {
+void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants, const float model[4][4]) {
     dc::game::WetShade(texture_name, constants);
+    dc::game::CloudShade(constants, model);
 }
 
 } // namespace dc::render
