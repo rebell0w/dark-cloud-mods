@@ -1,0 +1,163 @@
+diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+index 66801fb..4367d99 100644
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -1,3 +1,4 @@
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "app/gameloop.hpp"
+ 
+ #include <algorithm>
+@@ -1185,6 +1186,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+             PolyCount = 0;
+             old_main_mode = mode;
+ 
++            devtools::CoopConsoleStep(); // Dev Tools mod: the ` console (this copy's keys; its tp words go through the lockstep)
+             result = ModeLoop(skip_title);
+             // coop: netplay: DC_TICK_RAND_LOG=1 logs the random generator after each tick's mode loop, so two runs of the
+             // same play drawn differently (render size, interpolation) can be shown to step the simulation alike: the
+@@ -1230,6 +1232,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+             // option is applied where its controller is sent to (CoopRumbleSend). DC_NETPLAY_MUTATE=pad_record_own (twin): as before.
+             GamePad.VibrationEnable(NetplayOwnsPads() && !NetplayMutated("pad_record_own") ? 1 : ConfigWords()[kConfigVibrationOff] == 0);
+             GamePad.Step();
++            devtools::CoopConsoleDraw(); // Dev Tools mod: the console over the frame
+             // coop-splitcard, coop-pt4lobbyshape: a split view's own end of frame (its held area card, view 0's window lobby)
+             SplitFrameEnd();
+             MGEndFrame();
+diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
+index 6d160c7..9cced83 100644
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -18595,3 +18595,69 @@ float CoopTownPartnerCameraAngle() {
+            : EdMoveCharaInfo.camera != nullptr      ? EdMoveCharaInfo.camera->GetAngleH()
+                                                     : MainCamera.GetAngleH();
+ }
++
++#include "coop/coop_player.hpp" // Dev Tools mod: PosOf, ResidentPlayer
++#include "devtools/dev_console_coop.hpp"
++
++// Dev Tools mod (its co-op console's tp): player mover stands beside player anchor, a spot (kSpawnSpot) off them on the mover's side. Run by
++// the console's lockstep word on every copy of the group on one tick, so every copy moves the same body the same way. nullptr: done; else
++// why not (every copy alike: it reads only the group's state).
++const char *CoopDevTeleport(int mover, int anchor) {
++    using namespace dc::game;
++    float to[4] = {}, from[4] = {};
++
++    if (mover == anchor || mover < 1 || mover > coop::kMaxPlayers || anchor < 1 || anchor > coop::kMaxPlayers) {
++        return "no such player";
++    }
++    if (!coop::PosOf(coop::PlayerFromWire(anchor), to)) {
++        return "they are not here with you (another place, or between places)";
++    }
++    if (!coop::PosOf(coop::PlayerFromWire(mover), from)) {
++        return "the one to move is not standing here right now";
++    }
++    if (mode == GAME_MODE_EDIT) {
++        const auto indoor = [](int player) { return player == 1 ? EdInteriorFlag != 0 : coop::g_towns[player - 1].indoor; };
++        if (indoor(mover) != indoor(anchor)) {
++            return "one of you is inside a building and the other is not";
++        }
++    }
++    float dx = from[0] - to[0], dz = from[2] - to[2];
++    float d = std::sqrt(dx * dx + dz * dz);
++    if (d < 1.0f) {
++        dx = 1.0f, dz = 0.0f, d = 1.0f;
++    }
++    float at[4] = {to[0] + dx / d * coop::kSpawnSpot, to[1], to[2] + dz / d * coop::kSpawnSpot, 1.0f};
++
++    if (mode == GAME_MODE_EDIT) { // the town's table, as CoopTownPlayerPos reads it: player 1 the game's Toan, the others their walkers
++        if (mover == 1) {
++            if (Chara == nullptr || Chara->frame == nullptr) {
++                return "the one to move is not standing here right now";
++            }
++            Chara->SetPosition(at);
++            Chara->frame->SetPosition(at);
++        } else {
++            const auto &walker = coop::g_towns[mover - 1];
++            const float yaw = walker.body != nullptr ? walker.body->GetRotation()->y : 0.0f;
++            coop::BodyScope body(mover - 1);
++            coop::BodyToStand(at, yaw);
++        }
++        return nullptr;
++    }
++    if (mode != GAME_MODE_DUNGEON) {
++        return "not in a town or on a floor";
++    }
++    if (mover == coop::ResidentPlayer()) { // the game's player (PosOf: CharaMain)
++        CharaMain.SetPosition(at);
++        return nullptr;
++    }
++    coop::BodyScope body(coop::PlayerSlot(mover)); // its body, as kCmdSeatStand's floor stand places one
++    coop::Partner  &seat = coop::CurBody();
++    for (int i = 0; i < 4; i++) {
++        seat.pos[i] = at[i];
++    }
++    seat.velocity[0] = seat.velocity[1] = seat.velocity[2] = 0.0f;
++    if (seat.chara != nullptr && seat.chara->frame != nullptr) {
++        seat.chara->frame->SetPosition(seat.pos);
++    }
++    return nullptr;
++}
+diff --git a/port/src/coop/netplay.cpp b/port/src/coop/netplay.cpp
+index 7a9279a..9d8b337 100644
+--- a/port/src/coop/netplay.cpp
++++ b/port/src/coop/netplay.cpp
+@@ -1,4 +1,5 @@
+ // netplay.cpp: the lockstep's core: the link and its settings, the pads, the commands, NetplayTick and the game's calls.
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "coop/netplay_internal.hpp"
+ #include "coop/coop_members.hpp" // ShownMember
+ #include "coop/coop_state.hpp"
+@@ -1060,6 +1061,12 @@ InputPadState OwnInput(int player) {
+         state.connected = pad >= 0;
+         return state;
+     }
++    // Dev Tools mod: while this copy's console has the keyboard, its player stands (the typing is no press of the game's)
++    if (devtools::CoopConsoleHoldsPad()) {
++        state = Neutral();
++        state.connected = pad >= 0;
++        return state;
++    }
+ 
+     // coop-ingamelobby stage 3: held under another split player's shared lobby screen, this player's game gets no press (they are in
+     // a menu: the pause rule) and the newly pressed ones go to that lobby (any pane-mate can move its rows, change the layout, close it).
+diff --git a/port/src/coop/netplay_cmd.hpp b/port/src/coop/netplay_cmd.hpp
+index 592fb1d..3569d58 100644
+--- a/port/src/coop/netplay_cmd.hpp
++++ b/port/src/coop/netplay_cmd.hpp
+@@ -88,6 +88,7 @@ enum NetCommandKind : std::uint8_t {
+                       // (coop_inventory.cpp)
+     kCmdUraGone = 53, // coop-oilvisit: a floor's back-half unlock kept (a = 1: someone is on it) or gone (a = 0: nobody is on it any more): b = dungeon << 8 |
+                       // floor, c = its unlocking script + 1 (coop_interact.cpp UraVisitEnds)
++    kCmdDevTools = 60, // Dev Tools mod's console (devtools/dev_console_coop.cpp): a = its word (a tp's ask, answer or move), b = the other player, c = its kind
+     kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
+                          // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
+                          // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)
+@@ -141,6 +142,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
+             return CommandEnd::kBack;
+         case kCmdNone:
+         case kCmdTest:
++        case kCmdDevTools: // (a teleport asked or answered in that group only)
+         case kCmdServe:
+         case kCmdMembers:
+         case kCmdJoinBag:     // (its join starts again, and says these again)
+diff --git a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
+index 7b99339..eddfaad 100644
+--- a/port/src/game/gamepad.cpp
++++ b/port/src/game/gamepad.cpp
+@@ -1,3 +1,4 @@
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "gamepad.hpp"
+ #include "sce/libgraph.h"
+ #include "sce/libpad.h"
+@@ -193,6 +194,11 @@ int pad_button_read(PAD_STATUS *status, int port, int slot) {
+         return 0;
+     }
+     int mode = 0;
++    if (data[0] == 0 && port == 0 && devtools::CoopConsoleHoldsPad()) { // Dev Tools mod: unlinked, the console's typing is no press either
++        status->button = 0;
++        status->right_x = status->right_y = status->left_x = status->left_y = 0x80;
++        return data[1] >> 4;
++    }
+     if (data[0] == 0) {
+         int button = ((data[2] << 8) | data[3]) ^ 0xffff;
+         status->button = button & 0xffff & ~CoopGeoramaHeld(port); // coop: georama
