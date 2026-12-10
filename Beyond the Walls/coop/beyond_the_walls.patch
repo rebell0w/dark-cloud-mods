@@ -1,0 +1,444 @@
+diff --git a/port/src/coop/coop_audio.cpp b/port/src/coop/coop_audio.cpp
+index 3b05237..95707bf 100644
+--- a/port/src/coop/coop_audio.cpp
++++ b/port/src/coop/coop_audio.cpp
+@@ -60,4 +60,5 @@ int  SndCoopDriverBgmPlay();
+ #include "audio/mixer.hpp"      // coop-splitscreen: player 1's volume
+ #include "coop/coop_state.hpp" // R2: COOP_LOCAL
++#include "backrooms.hpp" // Beyond the Walls: BackroomsBossLevel
+ 
+ // snd.cpp's state that picks a sound's table row (GetSeInfo).
+@@ -2216,5 +2217,5 @@ float SetBattleStyle(int map_no, int preserve_bgm) {
+     }
+ 
+-    if (map_no != 5) {
++    if (map_no != 5 && !dc::game::BackroomsBossLevel()) { // Beyond the Walls: no battle music over the Stilt's own
+         int floors = coop::kMaxFloor[map_no];
+ 
+diff --git a/port/src/game/dngstatusdata.cpp b/port/src/game/dngstatusdata.cpp
+index cf382ad..f944c3e 100644
+--- a/port/src/game/dngstatusdata.cpp
++++ b/port/src/game/dngstatusdata.cpp
+@@ -502,4 +502,6 @@ void CUserStatus::SetNextLife(int chara_no, s16 value, float ratio) {
+ }
+ 
++float BackroomsThirst(); // Beyond the Walls (backrooms.cpp)
++
+ void CUserStatus::Step(int mode) {
+     if (this->step_disable != 0) {
+@@ -509,4 +511,5 @@ void CUserStatus::Step(int mode) {
+     float drain = 1.0f + 0.2f * static_cast<float>(this->cur_georama);
+     drain = 0.003f * drain;
++    drain *= BackroomsThirst(); // Beyond the Walls: thirst comes slower in the Backrooms' damp air
+ 
+     if (this->water_drain_disable == 0 && mode == 0) {
+diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+index 18ae423..b7983c4 100644
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -49,4 +49,5 @@
+ #include "debugfont.hpp"
+ #include "dispctrl.hpp"
++#include "backrooms.hpp"
+ #include "dngmessageman.hpp"
+ #include "dngstatusdata.hpp"
+@@ -2414,9 +2415,11 @@ static void DrawDungeon(CFrameVu1 *centre) {
+     sceVu0CopyVector(raster_pos, centre->position);
+     TexManager.ReloadTexture(Vif1Packet, 0xE);
+-    NowDngMap->DrawRaster(centre);
+-
+-    if (NowDngMap->map_type == 1) {
++    if (BackroomsSkipFire()) {
++        // Beyond the Walls: no torches in the Backrooms (fire, heat shimmer, crackle)
++    } else if (NowDngMap->map_type == 1) {
++        NowDngMap->DrawRaster(centre);
+         NowDngMap->DrawFire(centre, NowCamera__3);
+     } else {
++        NowDngMap->DrawRaster(centre);
+         NowDngMap->DrawFireFreeStyle(centre, NowCamera__3);
+     }
+@@ -2668,5 +2671,5 @@ static void DrawDungeon(CFrameVu1 *centre) {
+         }
+ 
+-        if ((infoMap != 0 || coop::FullMenuMapKept()) && NowDngMap->map_type == 1) { // coop-menuflash: hers beside his menu
++        if ((infoMap != 0 || coop::FullMenuMapKept()) && NowDngMap->map_type == 1 && !BackroomsBigFixedMap()) { // Beyond the Walls: no mini-map // coop-menuflash: hers beside his menu
+             sceVu0FVECTOR map_pos;
+             sceVu0FVECTOR map_rot;
+@@ -2883,5 +2886,6 @@ void BtCleatFreeMap() {
+ void BtArrengeMonstor() {
+     NowMonstorUnit->CleanViewMonstor(BtUraDongeon);
+-    NowMonstorUnit->ArrangementPos(&MainDungeonMap, 15, -1, 0);
++    NowMonstorUnit->ArrangementPos(&MainDungeonMap, BackroomsMonsterCount(15), -1, 0); // Beyond the Walls: fewer
++    BackroomsPlaceBoss(); // Beyond the Walls: the Stilt waits in its hall
+ }
+ 
+@@ -2922,5 +2926,7 @@ void BtLoadMonstor(int ura) {
+ 
+     BT_ENEMY_FLOOR       *floors = ura == 0 ? BtEnemyLayoutList[selectMapNo] : BtUraEnemyLayoutList[selectMapNo];
+-    const BT_ENEMY_FLOOR &layout = floors[UserStatus->cur_floor];
++    // Beyond the Walls: a Backrooms level holds its entities, not the temple's monsters
++    const BT_ENEMY_FLOOR *backrooms = BackroomsEnemyFloor();
++    const BT_ENEMY_FLOOR &layout = backrooms != nullptr ? *backrooms : floors[UserStatus->cur_floor];
+     int                   count = 0;
+ 
+diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
+index 5abc5fb..05ef97f 100644
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -61,4 +61,5 @@ bool CoopKnockoutEndsForPartner(); // coop-kojoin (port/src/coop/coop_combat.cpp
+ #include "hit_machingun_effect.hpp"
+ #include "hitmark.hpp"
++#include "backrooms.hpp" // Beyond the Walls
+ #include "hitvalue.hpp"
+ #include "input/camera_zoom.hpp"
+@@ -1436,4 +1437,7 @@ void DunMoveChara() {
+ 
+                                                                     sceVu0SubVector(ref_off, moved, pos);
++                                                                    if (BackroomsWallPush(velo__2, ref_off)) { // Beyond the Walls: clipped out of the world
++                                                                        gameTask = GAME_TASK_EXIT_FADE_START;
++                                                                    }
+                                                                     veloOld[1] = velo__2[1];
+                                                                     velo__2[1] -= 0.1f;
+@@ -1523,4 +1527,5 @@ void DunMoveChara() {
+ 
+                                                                     colPolyNum = NowDngMap->CreateCollision(polys, bound, colPolyNum);
++                                                                    colPolyNum = BackroomsPropWalls(polys, colPolyNum, 0x190, pos); // Beyond the Walls: the odd objects are solid
+                                                                     NowMonstorUnit->MoveCheck(pos, velo__2, lockOnTargetFlag);
+                                                                     int mode = 1;
+@@ -2273,8 +2278,14 @@ void DunMoveChara() {
+ 
+             if (DispFade__3.GetRate() >= 128.0f) {
++                if (BackroomsTakeFall()) { // Beyond the Walls: into the Backrooms, not back to town
++                    existFlag = 1;
++                    break;
++                }
++
+                 int map_no = ExtraDungeonExitMap(DungeonExitMap()); // More Dungeons: an extra dungeon may lead elsewhere
+ 
+                 // coop-worlds: linked and apart from here, player 2's copy stays on the floor.
+                 if (CoopWorldsTakeExit(map_no)) {
++                    BackroomsLeave(); // Beyond the Walls: from the Backrooms, Toan falls out of the sky into town
+                     MapJump(map_no, -1);
+                     existFlag = 2;
+diff --git a/port/src/game/dungeonmap.cpp b/port/src/game/dungeonmap.cpp
+index 7c289ba..53c70ef 100644
+--- a/port/src/game/dungeonmap.cpp
++++ b/port/src/game/dungeonmap.cpp
+@@ -350,4 +350,7 @@ constexpr float       kCellSize = 160.0f;
+ } // namespace
+ 
++void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed); // Beyond the Walls (backrooms.cpp)
++void BackroomsCellPropsDrawn(CFrame *const *frames, int count, int cell, int seed);
++
+ void CDungeonMap::DrawMap(CCameraFollow *camera, CFrameVu1 * /*player*/) {
+     float cam_pos[4];
+@@ -484,5 +487,7 @@ void CDungeonMap::DrawMap(CCameraFollow *camera, CFrameVu1 * /*player*/) {
+             }
+ 
++            BackroomsCellProps(part.frame, 6, col + row * kMapWidth, this->map_seed); // Beyond the Walls: odd objects
+             part.Draw();
++            BackroomsCellPropsDrawn(part.frame, 6, col + row * kMapWidth, this->map_seed); // Beyond the Walls: where they stand
+ 
+             if (selectMapNo != DUNGEON_MOON_SEA && UserStatus->cur_georama == 4) {
+@@ -1340,4 +1345,6 @@ void CDungeonMap::DrawWater(float *pos, int mute) {
+ }
+ 
++float BackroomsBoxLid(int kind, float y); // Beyond the Walls (backrooms.cpp): the crates' lids sit higher
++
+ void CDungeonMap::DrawItemBox(float *pos) {
+     float lid[4];
+@@ -1367,5 +1374,5 @@ void CDungeonMap::DrawItemBox(float *pos) {
+                 this->box_body_model->SetPosition(this->boxes[i].pos);
+                 sceVu0CopyVector(lid, this->box_body_model->position);
+-                lid[1] += 8.0f;
++                lid[1] += BackroomsBoxLid(TREASURE_BOX_LARGE, 8.0f);
+                 lid[2] -= 5.0f;
+                 this->box_lid_model->SetPosition(lid);
+@@ -1378,5 +1385,5 @@ void CDungeonMap::DrawItemBox(float *pos) {
+                 this->chest_body_model->SetPosition(this->boxes[i].pos);
+                 sceVu0CopyVector(lid, this->chest_body_model->position);
+-                lid[1] += 3.0f;
++                lid[1] += BackroomsBoxLid(TREASURE_BOX_SMALL, 3.0f);
+                 lid[2] -= 3.0f;
+                 this->chest_lid_model->SetPosition(lid);
+@@ -2522,4 +2529,6 @@ int CDungeonMap::SetTreasureBox(float *pos, int item_no, int kind, int trap_no)
+ }
+ 
++int BackroomsChestItem(int item); // Beyond the Walls (backrooms.cpp): supplies in the Backrooms' crates
++
+ void CDungeonMap::buildEventData(int floor_no, int enabled, int place_atla) {
+     float box_pos[4];
+@@ -2577,5 +2586,5 @@ void CDungeonMap::buildEventData(int floor_no, int enabled, int place_atla) {
+                 }
+             } else {
+-                int item_no = PresetSmallItemNo_Get(selectMapNo, floor_no, special, 1);
++                int item_no = BackroomsChestItem(PresetSmallItemNo_Get(selectMapNo, floor_no, special, 1));
+ 
+                 if (place_atla != 0) {
+@@ -3378,4 +3387,35 @@ int CDungeonMap::SetCharaDoor(int chara_no) {
+ }
+ 
++bool BackroomsBigFixedMap(); // Beyond the Walls (backrooms.cpp)
++int  BackroomsLevelSeed();
++bool BackroomsBossLevel();
++
++// Beyond the Walls: the last level is one 7x7 hall with a corridor in from the north (the arrival)
++// and one out to the south (the exit); the Stilt stands in the middle of it.
++static void buildBossHall(int first_build) {
++    buildRoom(5, 4, 7, 7, 0);
++    roomStack[0].x = 5;
++    roomStack[0].y = 4;
++    roomStack[0].width = 7;
++    roomStack[0].height = 7;
++    roomStackCnt = 1;
++    for (const int row : {2, 3, 11, 12}) {
++        buildMapDat[8 + row * 20].kind = 0;
++        buildMapDat[8 + row * 20].link[0] = 1;
++        buildMapDat[8 + row * 20].content |= BUILD_CELL_CORRIDOR;
++    }
++    for (const int row : {4, 10}) {
++        buildMapDat[8 + row * 20].content |= BUILD_CELL_DOOR;
++    }
++    if (first_build != 0) {
++        for (const int row : {1, 13}) { // the arrival above, the exit below
++            buildMapDat[8 + row * 20].content = row == 1 ? BUILD_CELL_STAIR_DOWN : BUILD_CELL_STAIR_UP;
++            buildMapDat[8 + row * 20].kind = 0;
++            buildMapDat[8 + row * 20].link[0] = 1;
++            buildMapDat[8 + row * 20].direction = row == 1 ? 0 : 2;
++        }
++    }
++}
++
+ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     int w;
+@@ -3393,7 +3433,14 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     int near_dist;
+ 
++    // Beyond the Walls: a Backrooms level is laid out the same on every visit, and as big as the grid takes.
++    const bool  backrooms = BackroomsBigFixedMap();
++    const float room_span = backrooms ? 4.0f : 2.0f; // rooms 3-6 cells a side there, else 3-4
++    if (backrooms) {
++        room_max = 16; // rooms[16]
++    }
++
+     // A floor that is built for the first time picks the seed it is built from.
+     if (first_build != 0) {
+-        this->map_seed = static_cast<int>(static_cast<float>(rand()) / 100000.0f);
++        this->map_seed = backrooms ? BackroomsLevelSeed() : static_cast<int>(static_cast<float>(rand()) / 100000.0f);
+         srand(this->map_seed);
+     }
+@@ -3438,5 +3485,9 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     // Two rooms have to stand before any other can join to one.
+     roomStackCnt = 0;
+-    retry = 0;
++    const bool boss = BackroomsBossLevel();
++    if (boss) {
++        buildBossHall(first_build); // retry below then skips both random-room loops
++    }
++    retry = boss ? 0x200 : 0;
+ 
+     while (roomStackCnt < 2 && retry < 0x40) {
+@@ -3445,6 +3496,6 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+ 
+         while (done == 0) {
+-            w = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
+-            h = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            w = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            h = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
+             x = static_cast<int>((static_cast<float>(16 - w) * static_cast<float>(rand())) / 2147483648.0f);
+             y = static_cast<int>((static_cast<float>(16 - h) * static_cast<float>(rand())) / 2147483648.0f);
+@@ -3467,5 +3518,5 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     }
+ 
+-    joinRoom(0, 1);
++    if (!boss) joinRoom(0, 1);
+ 
+     // Every further room joins to whichever room its middle is nearest to.
+@@ -3475,6 +3526,6 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+ 
+         while (done == 0) {
+-            w = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
+-            h = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            w = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
++            h = static_cast<int>((room_span * static_cast<float>(rand())) / 2147483648.0f) + 3;
+             x = static_cast<int>((static_cast<float>(16 - w) * static_cast<float>(rand())) / 2147483648.0f);
+             y = static_cast<int>((static_cast<float>(16 - h) * static_cast<float>(rand())) / 2147483648.0f);
+@@ -3513,7 +3564,9 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     }
+ 
+-    setRoomObject();
++    if (!boss) {
++        setRoomObject();
++    }
+ 
+-    if (first_build != 0) {
++    if (first_build != 0 && !boss) {
+         setRoomDivid();
+     }
+@@ -3521,5 +3574,5 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     setUnderDungeonStart();
+ 
+-    if (first_build != 0) {
++    if (first_build != 0 && !boss) {
+         setStair();
+     }
+@@ -3541,5 +3594,5 @@ void CDungeonMap::buildRandomMap(int room_max, int first_build) {
+     }
+ 
+-    if (static_cast<int>((100.0f * static_cast<float>(rand())) / 2147483648.0f) < 0x33 && first_build != 0) {
++    if (static_cast<int>((100.0f * static_cast<float>(rand())) / 2147483648.0f) < 0x33 && first_build != 0 && !BackroomsBossLevel()) { // no locked doors in the hall (not `boss`: Dungeon Floors scopes it)
+         this->GetRoomLinkInfo();
+     }
+diff --git a/port/src/game/dungeonparts.cpp b/port/src/game/dungeonparts.cpp
+index bd9c109..c7b3c73 100644
+--- a/port/src/game/dungeonparts.cpp
++++ b/port/src/game/dungeonparts.cpp
+@@ -1810,4 +1810,6 @@ int PresetSmallItemNo_Get(int map_no, int floor_no, int special, int small) {
+ }
+ 
++float BackroomsFloorHeight(float y); // Beyond the Walls (backrooms.cpp)
++
+ int SearchiDoPutArea(MAPPARTS *cells, int x, int y, int width, int height, float *pos) {
+     using Quad = std::array<std::array<float, 3>, 4>;
+@@ -1895,5 +1897,5 @@ int SearchiDoPutArea(MAPPARTS *cells, int x, int y, int width, int height, float
+     const float span_z = max_z - min_z;
+     pos[0] = min_x + ScaledRand(span_x);
+-    pos[1] = quad[0][1];
++    pos[1] = BackroomsFloorHeight(quad[0][1]); // Beyond the Walls: the rooms' floors are level
+     pos[2] = min_z + ScaledRand(span_z);
+     pos[3] = 1.0f;
+diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+index b236924..2783225 100644
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -25,4 +25,5 @@
+ 
+ #include "app/gameloop.hpp"
++#include "backrooms.hpp" // Beyond the Walls
+ #include "battlemenu.hpp"
+ #include "boxvu0.hpp"
+@@ -2995,4 +2996,24 @@ town_frame: // coop-menuflash
+     // An event starting clears the time-of-day text left from walking, so it is not drawn over a
+     // cutscene; the text an event starts itself (the time-change event's _DRAW_DAY) is drawn.
++    // Beyond the Walls: back from the Backrooms, Toan falls out of the sky into Norune (the mod's own scene script)
++    if (GameMode == ED_MODE_WALK && start_event_no <= 0 && start_system_event <= 0) {
++        if (char *scene = BackroomsTownScene(); scene != nullptr) {
++            sceVu0FVECTOR camera_pos;
++            sceVu0FVECTOR camera_ref;
++            NowCamera->GetPos(camera_pos);
++            NowCamera->GetRef(camera_ref);
++            EventCamera.FollowOff();
++            EventCamera.SetPos(camera_pos);
++            EventCamera.SetRef(camera_ref);
++            EventCamera.Step(-1);
++
++            if (EdEventInit(1, &EdWorkBuffer, scene) != 0) {
++                EdInitMesParam();
++                EdInitDrawDay();
++                GameMode = ED_MODE_EVENT;
++            }
++        }
++    }
++
+     if (EdDebugEventEnable != 0 && (start_event_no > 0 || start_system_event > 0)) {
+         sceVu0FVECTOR camera_pos;
+diff --git a/port/src/game/itembombeffect.cpp b/port/src/game/itembombeffect.cpp
+index ab6e06d..2a836c9 100644
+--- a/port/src/game/itembombeffect.cpp
++++ b/port/src/game/itembombeffect.cpp
+@@ -32,4 +32,6 @@ constexpr std::array<std::array<int, 2>, 4> kPuffCells = {
+ } // namespace
+ 
++int BackroomsItemAs(int item); // Beyond the Walls (backrooms.cpp)
++
+ int checkItemUsed(int slot) {
+     const int   character = UserStatus->cur_chara;
+@@ -45,5 +47,5 @@ int checkItemUsed(int slot) {
+     }
+ 
+-    switch (item) {
++    switch (BackroomsItemAs(item)) { // Beyond the Walls: its supplies are used when they would help
+         case ITEM_REGULAR_WATER:
+         case ITEM_TASTY_WATER:
+diff --git a/port/src/game/mainitemmodel.cpp b/port/src/game/mainitemmodel.cpp
+index 60078cc..5d19e20 100644
+--- a/port/src/game/mainitemmodel.cpp
++++ b/port/src/game/mainitemmodel.cpp
+@@ -292,4 +292,6 @@ void CMainItemModel::Initialize() {
+ }
+ 
++int BackroomsItemAs(int item); // Beyond the Walls (backrooms.cpp)
++
+ int CActiveItemPack::CheckStatusType() {
+     if (now <= 0) {
+@@ -303,5 +305,5 @@ int CActiveItemPack::CheckStatusType() {
+     }
+ 
+-    switch (item_no) {
++    switch (BackroomsItemAs(item_no)) { // Beyond the Walls: its supplies drink and eat like the game's
+         case ITEM_REGULAR_WATER:
+         case ITEM_TASTY_WATER:
+diff --git a/port/src/game/monstorunit.cpp b/port/src/game/monstorunit.cpp
+index 0bebd06..0ea9188 100644
+--- a/port/src/game/monstorunit.cpp
++++ b/port/src/game/monstorunit.cpp
+@@ -12,4 +12,5 @@
+ 
+ #include "btactstatus.hpp"
++#include "backrooms.hpp"
+ #include "character.hpp"
+ #include "collisiondata.hpp"
+@@ -809,5 +810,7 @@ void CMonstorUnit::DrawMonstor() {
+             chara[i][0].Step();
+             if (shown) {
++                if (monster[i].palette_alpha > 0.0f) { // Beyond the Walls: entities draw unblended, so one faded all the way out is not drawn
+                 character->Draw();
++            }
+             } else if (character->frame != nullptr) { // (CCharacter::Draw's place for the frame, which the points below read)
+                 character->frame->SetPosition(character->pos[0], character->pos[1], character->pos[2]);
+@@ -1738,5 +1741,6 @@ int CMonstorUnit::SetupBaseModel(int slot, int model_no, int texture_block, CDat
+     int            file_size = 0;
+     attr.fog_enable = true;
+-    std::string filename = MonstorFilePath(description->model_name[0], "chr");
++    // Beyond the Walls: in the Backrooms an entity's copy (dun/monstor/btw_<name>.chr) where there is one
++    std::string filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[0], "chr"));
+     LoadFile(filename.data(), read_buffer, nullptr);
+     wait_now_loading_vsync();
+@@ -1749,5 +1753,5 @@ int CMonstorUnit::SetupBaseModel(int slot, int model_no, int texture_block, CDat
+     for (int j = 0; j < 3; j++) {
+         if (description->model_name[j + 1][0] != 0) {
+-            filename = MonstorFilePath(description->model_name[j + 1], "chr");
++            filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[j + 1], "chr"));
+             LoadFile(filename.data(), read_buffer, nullptr);
+             wait_now_loading_vsync();
+@@ -1758,5 +1762,6 @@ int CMonstorUnit::SetupBaseModel(int slot, int model_no, int texture_block, CDat
+     }
+ 
+-    filename = MonstorFilePath(description->script_name, "stb");
++    // Beyond the Walls: the Stilt's own boss fight (dun/monstor/btw_e55a.stb) in place of the Living Armor's
++    filename = BackroomsMonsterFile(MonstorFilePath(description->script_name, "stb"));
+     LoadFile(filename.data(), read_buffer, &file_size);
+     wait_now_loading_vsync();
+@@ -1791,4 +1796,5 @@ int CMonstorUnit::SetupBaseModel(int slot, int model_no, int texture_block, CDat
+     }
+ 
++    BackroomsMonsterLoaded(model[slot], base_chara[slot][0]); // Beyond the Walls: an entity's name, life and size
+     model_count++;
+     return 1;
+diff --git a/port/src/render/draw3d_visual.cpp b/port/src/render/draw3d_visual.cpp
+index e0ed086..ef0e6ce 100644
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -17,4 +17,6 @@ void CoopFacesNoteBind(const char *name, unsigned long tex0);
+ bool CoopFacesNotingBinds();
+ 
++#include "backrooms.hpp" // Beyond the Walls: BackroomsBinding
++
+ namespace dc::render {
+ 
+@@ -279,4 +281,5 @@ void Draw3DDrawVisual(const Draw3DVisual &visual, const float model[4][4], const
+                     binding.wrap_v = gfx::Wrap::Repeat;
+                 }
++                BackroomsBinding(TexManager.GetTexture(handle)->name, binding, constants, state); // Beyond the Walls: Level 0
+                 u_long tex1 = strip.tex1 ? strip.tex1 : *reinterpret_cast<const u_long *>(&mgTEX1Env);
+                 binding.filter = (tex1 >> 5) & 1 ? gfx::Filter::Linear : gfx::Filter::Nearest;

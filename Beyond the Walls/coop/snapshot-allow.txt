@@ -1,0 +1,31 @@
+# Beyond the Walls in co-op: out of the state the players' games compare.
+# The tubes' flicker is each PC's own (a random device, stepped as it draws), and with it the scene's light colours,
+# which only the drawing reads:
+!ps2:dc::game::main_lightcolor
+!ps2:dc::game::sub_lightcolor
+!ps2:dc::game::main_ambientlight
+!ps2:dc::game::sub_ambientlight
+!ps2:dc::game::main_fogColor
+!ps2:dc::game::sub_fogColor
+!ps2:dc::game::main_bgColor
+!ps2:dc::game::sub_bgColor
+!ps2:*FlickerLevel()::*
+!ps2:*Flicker()::dark
+!ps2:dc::game::(anonymous_namespace)::g_buzzing
+# Each PC's own: the hum and buzz sounds, the level's pictures, the props' boxes (made again from the level's seed)
+!ps2:*HumTrack()::track*
+!ps2:*BuzzTrack()::track*
+!ps2:dc::render::(anonymous_namespace)::g_made
+!ps2:dc::render::(anonymous_namespace)::g_sources
+!ps2:dc::game::(anonymous_namespace)::g_prop_boxes
+!ps2:dc::game::BackroomsTownScene()::script
+# test switches (BTW_*)
+!ps2:*EntityLevel()::test
+!ps2:*Stilt()::log
+!ps2:*BackroomsSkipFire()::pull_crates
+!ps2:*BackroomsSkipFire()::log
+!ps2:*BackroomsSkipFire()::pull_near
+!ps2:*BackroomsLevelSeed()::test
+!ps2:*BackroomsTownScene()::test
+!ps2:*BackroomsEnemyFloor()::only
+!ps2:*BackroomsMonsterLoaded(*)::test_life
