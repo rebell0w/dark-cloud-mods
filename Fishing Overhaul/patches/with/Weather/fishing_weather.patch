@@ -11,7 +11,7 @@
 --- a/port/src/render/weather.cpp
 +++ b/port/src/render/weather.cpp
 @@ -1710,4 +1710,16 @@
-     return w.cloud < 0.3f;
+     return sun_out;
  }
  
 +// Fishing Overhaul mod (its patches\with\Weather): the town's weather now, 0 clear, 1 rain, 2 storm, 3 snow, 4 sand.
