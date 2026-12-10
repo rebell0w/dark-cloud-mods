@@ -28,6 +28,11 @@
 #include "savedata.hpp"
 #include "snd.hpp"
 #include "texture.hpp"
+#include "textureanime.hpp"
+
+namespace dc::game {
+extern CTextureAnime TexAnime; // editloop.cpp: the town's texture animation
+}
 
 namespace dc::render {
 
@@ -260,6 +265,24 @@ gfx::TextureHandle Make(const std::string &name, const Source &source, int seaso
     return texture;
 }
 
+// The town's texture animation (texanime.cfg: Matataki's waterfall and streams, Norune's river) copies into these
+// every frame; a still season copy drawn in their place would freeze the water.
+bool Animated(std::string_view texture_name) {
+    std::string               name(texture_name);
+    const dc::game::CTexture *texture = dc::game::TexManager.GetTexture(name.data(), -1);
+    if (texture == nullptr) {
+        return false;
+    }
+    for (const dc::game::CTexAnimeData *record : dc::game::TexAnime.first) {
+        for (; record != nullptr; record = record->next) {
+            if ((record->second_texture.tex0 & 0x3FFF) == (texture->tex0 & 0x3FFF)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 int SeasonNow() {
@@ -313,7 +336,8 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
             gfx::DestroyTexture(made.texture);
         }
         const auto original = gfx::GetTextureInfo(binding.texture);
-        made.texture = original ? Make(name, source->second, season, *original) : gfx::kNullTexture;
+        made.texture = original && !Animated(texture_name) ? Make(name, source->second, season, *original)
+                                                           : gfx::kNullTexture;
         made.season = season;
     }
     if (made.texture != gfx::kNullTexture) {
