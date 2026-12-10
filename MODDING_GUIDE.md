@@ -103,7 +103,7 @@ lists each texture drawn once, with `relief` or `figure, none`.
 ### Grass, flowers and the air of a town – `data\grass.json`
 
 With the **Modern Grass & Relief** code mod on (the default), the PC port grows plants on the towns' ground and puts little things in the air: Norune has a meadow with
-wildflowers, pollen and butterflies; Matataki grass, ferns, bluebells and fireflies; Queens (a stone port) only
+wildflowers and butterflies; Matataki grass, ferns, bluebells and fireflies; Queens (a stone port) only
 butterflies; Muska Lacka dry tufts and blowing sand; Yellow Drops clusters of earthy mushrooms and rising spores. Grass reaches
 the horizon (fewer, wider blades far away), sways in the wind and parts around Toan. Which ground grows what is
 decided by the ground's texture name. A mod changes it with one file, `data\grass.json`:
@@ -232,6 +232,11 @@ By hand:
   face the water, and type `fish spot` in the Dev Tools console; it prints the place (the fish area a little ahead of
   him). The mod runs its own script for it (`Fishing Overhaul\data\gedit\fishing\spot.stb.dcs`), so it works in every
   town, and quitting and changing bait work there as at the towns' own spots.
+- **River spots** (v0.6) have `"place": {"town": 0, "river": true, "joins": [0, 5]}` and no angler: Cross on any
+  bank of that town's rivers (filled with water) fishes there, facing the nearest river piece. The mod's own are 6
+  Norune River and 7 Matataki Stream. `joins` names the pond spots the river's water runs into: in a town where a river
+  is dug right next to a pond (the mod lets the Georama do that; the bank opens and the water becomes one), the river
+  and those pond spots share all their fish.
 - The guide writes its hints (where, bait, when) from this data, so a new fish documents itself.
 - **Rods** (`"rods": [{"name", "price", "line", "reel", "sensitivity", "control", "magic", "evolves": [{"rod",
   "level", "fish"}]}]`, up to 12): bought on the guide's Tackle page with fishing points (`price` -1: never sold);
