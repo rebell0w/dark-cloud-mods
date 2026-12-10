@@ -132,18 +132,42 @@
  
 --- a/tools/kazarov/include/audio/mixer.hpp
 +++ b/tools/kazarov/include/audio/mixer.hpp
-@@ -64,4 +64,8 @@
- 
+@@ -65,4 +65,12 @@
      bool IsPlaying(int port) const;
-+
+ 
 +    // Instruments mod: where the sequence on port is, ticks played (loops included), ticks per beat and microseconds
 +    // per beat; false when it plays none.
 +    bool SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const;
- 
++
++    // Instruments mod: a gain over the port's volume, 0 to 1, that the game's own volume and fades never touch (the
++    // music fades away while the player plays).
++    void SetDuck(int port, float gain);
++
      // 0 to 256, 256 at full scale.
+     void SetVolume(int port, int volume);
+@@ -128,4 +136,5 @@
+         std::array<Channel, kChannels>                  channels;
+         int                                             volume = 0;
++        float                                           duck = 1.0f; // Instruments mod: SetDuck
+         int                                             attribute = 0;
+         int                                             effect_volume = 127;
 --- a/tools/kazarov/src/cpp/audio/mixer.cpp
 +++ b/tools/kazarov/src/cpp/audio/mixer.cpp
-@@ -749,3 +749,18 @@
+@@ -605,5 +605,5 @@
+         }
+         const Port &port = ports_[voice.port];
+-        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_;
++        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck;
+         double      pitch = voice.base_pitch;
+         int         pan = voice.base_pan;
+@@ -660,5 +660,5 @@
+         const std::int64_t loop_start = std::clamp<std::int64_t>(track.loop_start, 0, std::max<std::int64_t>(0, loop_end - 1));
+         const double       step = static_cast<double>(track.rate) / rate_;
+-        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * track.gain / 32768.0f;
++        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * track.gain / 32768.0f;
+         for (int i = 0; i < frames; ++i) {
+             if (port.stream_position >= loop_end) {
+@@ -749,3 +749,26 @@
  }
  
 +bool Mixer::SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const {
@@ -159,6 +183,14 @@
 +    division = sequencer.Division();
 +    tempo = sequencer.Tempo();
 +    return division > 0 && tempo > 0;
++}
++
++void Mixer::SetDuck(int port, float gain) {
++    if (!ValidPort(port)) {
++        return;
++    }
++    std::lock_guard lock(mutex_);
++    ports_[port].duck = std::clamp(gain, 0.0f, 1.0f);
 +}
 +
  } // namespace audio

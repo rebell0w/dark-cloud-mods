@@ -137,6 +137,8 @@ struct State {
     std::array<std::uint64_t, kSongs.size()> sung{}; // the floor each song was last sung on (FloorKey)
     int                          visit = 0;      // dungeon trips: a floor sung on stays sung until the next trip
     bool                         was_in_town = true;
+    float                        duck = 1.0f;    // the music's loudness under his playing: fades out and back in
+    int                          ducked_port = -1;
     int                          busk_notes = 0; // good notes towards the next tip
     int                          busk_total = 0; // Gilda tipped since the last dungeon trip
     std::vector<std::pair<int, int>> flourish;   // {frame, note}: on when positive, off when negative
@@ -881,6 +883,19 @@ int Matched(const Song &song) {
     return 0;
 }
 
+// While the instrument is out the music around him fades away (about a second), and comes back as he puts it away;
+// a new place's music (another port) takes over the fade.
+void DuckMusic() {
+    const float target = S.out ? 0.0f : 1.0f;
+    S.duck += std::clamp(target - S.duck, -1.0f / 50.0f, 1.0f / 70.0f);
+    const int port = InstrumentMusicPort();
+    if (S.ducked_port >= 0 && S.ducked_port != port) {
+        audio::DefaultMixer().SetDuck(S.ducked_port, 1.0f);
+    }
+    S.ducked_port = port;
+    audio::DefaultMixer().SetDuck(port, S.duck * S.duck); // squared: it sounds even to the ear
+}
+
 void StepSongs() {
     S.harmony = std::max(0.0f, S.harmony - 0.0015f); // fades if he stops
     if (S.beat_flash > 0) {
@@ -986,6 +1001,7 @@ void InstrumentFrame(bool town, bool dungeon) {
         }
     }
     StepSongs();
+    DuckMusic();
     if (!S.strum.empty()) { // a strum sounds string by string, a frame apart
         const int note = S.strum.front();
         S.strum.erase(S.strum.begin());
