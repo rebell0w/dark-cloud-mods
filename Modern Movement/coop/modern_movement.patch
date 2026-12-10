@@ -96,7 +96,7 @@ index 71e817e..efe717d 100644
  #include "texture.hpp"
  
  int CoopTownPartnerWall(float *pos, const float *velocity, dc::game::CCPoly *out); // coop-nopush (port/src/coop/coop_town.cpp)
-@@ -1388,6 +1393,488 @@ int foot = 0;
+@@ -1388,6 +1393,489 @@ int foot = 0;
  
  } // namespace
  
@@ -112,6 +112,7 @@ index 71e817e..efe717d 100644
 +constexpr float kTallWall = 10.0f;     // a model wall at least this tall blocks; steps and sills don't
 +constexpr int   kTownPolys = 1200;     // the retail buffer held 400
 +constexpr int   kTownPartPolys = 800;  // leaves room for event points, fishing and villagers
++constexpr int   kPickRoom = 4096;      // past kTownPartPolys: one part's pickup, which has no limit of its own
 +constexpr float kTownSized = 1000.0f;  // wider than any building: Norune's surroundings span 2400
 +constexpr float kRockWall = 40.0f;     // the wall at the foot of a rock slope the collision has a hole under
 +constexpr float kBodyRadius = 2.5f;    // Toan's body, for "does he fit there"
@@ -527,7 +528,7 @@ index 71e817e..efe717d 100644
 +            continue;
 +        }
 +        CFrame *collision = part.GetCollisionFrame();
-+        if (collision != nullptr && part.CheckBox(&box)) {
++        if (collision != nullptr && count < kTownPartPolys && part.CheckBox(&box)) { // (co-op crash: no pickup past the buffer)
 +            const int first = count;
 +            count += collision->PickUpNearPoly(&polys[count], box);
 +            count = UseModelWalls(part, polys, first, count, box, pos);
@@ -538,7 +539,7 @@ index 71e817e..efe717d 100644
 +            continue;
 +        }
 +        CFrame *collision = fixed.GetCollisionFrame();
-+        if (collision != nullptr && fixed.CheckBox2(&box)) {
++        if (collision != nullptr && count < kTownPartPolys && fixed.CheckBox2(&box)) {
 +            const int first = count;
 +            count += collision->PickUpNearPoly(&polys[count], box);
 +            // The town's own surroundings (cliffs, invisible edges) are one fixed part spanning the map: keep its walls,
@@ -552,7 +553,7 @@ index 71e817e..efe717d 100644
 +        }
 +    }
 +    for (CEditArea *area : ground->areas) {
-+        if (area != nullptr) {
++        if (area != nullptr && count < kTownPartPolys) {
 +            count += area->PickUpPoly(&polys[count], box);
 +        }
 +    }
@@ -624,7 +625,7 @@ index 71e817e..efe717d 100644
  
      if (interior == 0) {
 -        poly_count = ground->PickUpPoly(polys, pos[0], pos[1], pos[2]);
-+        static std::vector<CCPoly> town_polys(kTownPolys);
++        static std::vector<CCPoly> town_polys(kTownPolys + kPickRoom);
 +        polys = town_polys.data();
 +        poly_count = TownPickUpPoly(ground, polys, pos);
 +        poly_count = ModernWaterPolys(ground, polys, poly_count, kTownPolys, pos, velocity, EdMoveCharaInfo.fishing == 0);
