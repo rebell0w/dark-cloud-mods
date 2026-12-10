@@ -30,7 +30,7 @@ diff -ruN a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
              result = ModeLoop(skip_title);
              GameApplyLoopResult(old_main_mode, result);
              if (result == 0 && LocalizeLanguagePending() && !MenuOptionOpen() &&
-@@ -1184,6 +1192,25 @@
+@@ -1184,6 +1192,22 @@
                  break;
              }
  
@@ -46,10 +46,7 @@ diff -ruN a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
 +                MGScisioringForce(0);
 +                GamePad.KeyLock(0);
 +                MGSetBGColor(0.0f, 0.0f, 0.0f, 128.0f);
-+                if (warp >= DUNGEON_MAP_BASE) {
-+                    selectMapNo = warp - DUNGEON_MAP_BASE;
-+                }
-+                MapJump(warp, -1);
++                DevConsoleWarpTo(warp); // MapJump, or a mod's place
 +                break;
 +            }
 +

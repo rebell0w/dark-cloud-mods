@@ -1,7 +1,9 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dc::game {
 
@@ -60,9 +62,14 @@ void DevConsoleFlyPose(CCharacter *player);
 void DevConsolePoseMotion(CFrame *frame);
 
 /**
- * The map a warp command asked for (a town's map number, or 200 + a dungeon), taken once; -1 for none.
+ * The map a warp command asked for (a town's map number, or 200 + a dungeon, or a mod's place), taken once; -1 for none.
  */
 int DevConsoleTakeWarp();
+
+/**
+ * Leaves for what DevConsoleTakeWarp gave, once the map has been shut down: MapJump there, or a mod's place's go.
+ */
+void DevConsoleWarpTo(int warp);
 
 /**
  * Runs one command line as if typed and returns what it printed, lines joined by '\n'.
@@ -93,5 +100,35 @@ bool DevConsoleHidesText();
  * whether it did, in which case the game's own is left out.
  */
 bool DevConsoleDepthOfField();
+
+// ---------------------------------------------------------------- for other mods
+//
+// A mod adds to the console from a patch in its patches/with/Dev Tools/ folder (applied only while Dev Tools is on,
+// so the mod builds without it), most simply one that adds a source file registering at start-up:
+//
+//     #include "dev_console.hpp"
+//     namespace dc::game { namespace {
+//     const bool added = DevConsoleAddPlace("mydungeon", 20, [](int floor) { return ExtraDungeonEnter("mydungeon", floor - 1); }) &&
+//                        DevConsoleAddCommand("hello", "hello [name]: says hello", [](const auto &args) { DevConsolePrint("hi"); });
+//     } }
+//
+// Both show in help, Tab fills them in, and help <name> prints the usage. A name the console already has is refused.
+
+/** A mod's command: args[0] is the command as typed, the rest its words. */
+using DevConsoleCommand = std::function<void(const std::vector<std::string_view> &args)>;
+
+/** A mod's warp place: floor is warp's second word (1 up), 0 when none was given. Runs where the console's own warp
+ *  jumps (the map already shut down): it must leave (MapJump, ExtraDungeonEnter...) and return true, or false to be
+ *  sent to Norune instead. */
+using DevConsoleWarp = std::function<bool(int floor)>;
+
+/** Adds a command; it runs only with a game loaded (like give). False if the name is taken. */
+bool DevConsoleAddCommand(std::string_view name, std::string_view usage, DevConsoleCommand run);
+
+/** Adds a place to warp (and its Tab list). floors: the most the floor word may be, 0 for none. False if taken. */
+bool DevConsoleAddPlace(std::string_view name, int floors, DevConsoleWarp go);
+
+/** Prints a line to the console (and stdout), as its own commands do. */
+void DevConsolePrint(std::string_view text);
 
 } // namespace dc::game

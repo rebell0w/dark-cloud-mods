@@ -35,6 +35,7 @@
 #include "editloop.hpp"
 #include "editloop3.hpp"
 #include "effectmacro.hpp"
+#include "gamemode.hpp"
 #include "gamepad.hpp"
 #include "editmapscript.hpp"
 #include "itemdata.hpp"
@@ -75,6 +76,7 @@ struct Console {
     int                      exec_wait = 0; // frames left of its last "wait N"
     bool                     regen = false;
     int                      warp = -1;
+    int                      warp_floor = 0; // a mod place's floor word (0: none)
     int                      frames = 0;
     std::string              input;
     std::deque<std::string>  log;
@@ -278,12 +280,48 @@ constexpr std::array<Place, 11> kPlaces = {{
     {"gallery", DUNGEON_MAP_BASE + 5, 25},
 }};
 
+// What other mods added (DevConsoleAddCommand / DevConsoleAddPlace). Deques: entries never move once added.
+struct ModCommand {
+    std::string       name;
+    std::string       usage;
+    DevConsoleCommand run;
+};
+struct ModPlace {
+    std::string   name;
+    int           floors;
+    DevConsoleWarp go;
+};
+std::deque<ModCommand> &ModCommands() {
+    static std::deque<ModCommand> commands; // filled from other files' start-up code, so made on first use
+    return commands;
+}
+std::deque<ModPlace> &ModPlaces() {
+    static std::deque<ModPlace> places;
+    return places;
+}
+constexpr int kModWarp = 10000; // C.warp for mod place n: kModWarp + n
+
+const ModCommand *FindModCommand(std::string_view name) {
+    const std::string want = Lower(name);
+    for (const ModCommand &command : ModCommands()) {
+        if (command.name == want) {
+            return &command;
+        }
+    }
+    return nullptr;
+}
+
 std::string PlaceNames(bool dungeons_only) {
     std::string out;
     for (const Place &place : kPlaces) {
         if (!dungeons_only || place.floors > 0) {
             out += out.empty() ? "" : " ";
             out += place.name;
+        }
+    }
+    if (!dungeons_only) {
+        for (const ModPlace &place : ModPlaces()) {
+            out += " " + place.name;
         }
     }
     return out;
@@ -398,7 +436,10 @@ const Usage *FindUsage(std::string_view name) {
 void Help(const std::vector<std::string_view> &args) {
     if (args.size() > 1) {
         const Usage *usage = FindUsage(args[1]);
-        Print(usage != nullptr ? usage->text : std::format("no command \"{}\" - help alone lists them", args[1]));
+        const ModCommand *added = FindModCommand(args[1]);
+        Print(usage != nullptr   ? std::string(usage->text)
+              : added != nullptr ? added->usage
+                                 : std::format("no command \"{}\" - help alone lists them", args[1]));
         return;
     }
     Print("` or Esc closes.   Tab fills in names.   Up / Down: earlier commands.   help <command>: one in full.   help keys");
@@ -425,6 +466,9 @@ void Help(const std::vector<std::string_view> &args) {
     Print("exec <file>   run a file of commands (dev_autoexec.txt runs by itself at start)   echo <text>");
     Print("bind <key> <command>   the key runs it with the console shut (bind alone: list)   unbind <key>");
     Print("weather <kind|auto>   season <name|auto>   day [n]   spawn [count] [monster]   photo");
+    for (const ModCommand &command : ModCommands()) {
+        Print(command.usage); // other mods' commands
+    }
 }
 
 void Give(const std::vector<std::string_view> &args) {
@@ -522,7 +566,37 @@ void Gold(const std::vector<std::string_view> &args) {
 
 void Unlock(const std::vector<std::string_view> &args);
 
+// A mod's place by name start (after the game's own), or -1.
+int FindModPlace(std::string_view text) {
+    const std::string want = Squash(text);
+    const auto &places = ModPlaces();
+    for (std::size_t i = 0; i < places.size() && !want.empty(); ++i) {
+        if (places[i].name.starts_with(want)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
 void Warp(const std::vector<std::string_view> &args, bool in_play) {
+    if (const int n = args.size() == 2 || args.size() == 3 ? FindModPlace(args[1]) : -1;
+        n >= 0 && FindPlace(args[1]) == nullptr) {
+        const ModPlace &place = ModPlaces()[n];
+        int floor = 0;
+        if (args.size() == 3 && (place.floors == 0 || !ParseInt(args[2], floor) || floor < 1 || floor > place.floors)) {
+            Print(place.floors == 0 ? std::format("warp {}: it has no floors to pick", place.name)
+                                    : std::format("warp {} [1-{}]", place.name, place.floors));
+            return;
+        }
+        if (!in_play) {
+            Print("warp works from a town or a dungeon");
+            return;
+        }
+        C.warp = kModWarp + n;
+        C.warp_floor = floor;
+        Print(std::format("warping to {}{}", place.name, floor > 0 ? std::format(" floor {}", floor) : ""));
+        return;
+    }
     const Place *place = args.size() == 2 || args.size() == 3 ? FindPlace(args[1]) : nullptr;
     if (place == nullptr || (args.size() == 3 && place->floors == 0)) {
         Print("warp <place> [floor]: " + PlaceNames(false));
@@ -1947,6 +2021,8 @@ void Execute(std::string_view line, bool in_play) {
         Story(args);
     } else if (command == "atla") {
         Atla(args);
+    } else if (const ModCommand *added = FindModCommand(command); added != nullptr) {
+        added->run(args); // another mod's command (DevConsoleAddCommand)
     } else if (command == "flag") {
         Flag(args, false);
     } else if (command == "intflag") {
@@ -1991,6 +2067,9 @@ Fill Choices(const std::string &input) {
         fill.head = input.substr(0, start);
         fill.typed = input.substr(start);
         pool.assign(kCommands.begin(), kCommands.end());
+        for (const ModCommand &added : ModCommands()) {
+            pool.push_back(added.name);
+        }
     } else {
         const std::string command = Lower(std::string_view(input).substr(start, gap - start));
         const std::size_t arg = std::min(input.find_first_not_of(" \t", gap), input.size());
@@ -2006,6 +2085,9 @@ Fill Choices(const std::string &input) {
         } else if (command == "help" || command == "?") {
             for (const std::string_view name : kCommands) {
                 pool.push_back(name);
+            }
+            for (const ModCommand &added : ModCommands()) {
+                pool.push_back(added.name);
             }
             pool.push_back("keys");
         } else if (command == "weather") {
@@ -2023,6 +2105,11 @@ Fill Choices(const std::string &input) {
             const bool dungeons = command == "unlock" || command == "reach";
             for (const Place &place : kPlaces) {
                 if (!dungeons || place.floors > 0) {
+                    pool.push_back(place.name);
+                }
+            }
+            for (const ModPlace &place : ModPlaces()) {
+                if (!dungeons) {
                     pool.push_back(place.name);
                 }
             }
@@ -2519,6 +2606,46 @@ bool DevConsoleDepthOfField() {
 }
 
 int DevConsoleTakeWarp() { return std::exchange(C.warp, -1); }
+
+void DevConsoleWarpTo(int warp) {
+    if (warp >= kModWarp) {
+        const ModPlace &place = ModPlaces()[warp - kModWarp];
+        if (place.go(std::exchange(C.warp_floor, 0))) {
+            return;
+        }
+        std::println("console: {} would not take the party: to Norune instead", place.name);
+        warp = 0; // the map is already shut down, so it has to go somewhere
+    }
+    if (warp >= DUNGEON_MAP_BASE) {
+        selectMapNo = warp - DUNGEON_MAP_BASE;
+    }
+    MapJump(warp, -1);
+}
+
+bool DevConsoleAddCommand(std::string_view name, std::string_view usage, DevConsoleCommand run) {
+    const std::string key = Lower(name);
+    if (key.empty() || key.find_first_of(" \t") != std::string::npos || FindUsage(key) != nullptr ||
+        FindModCommand(key) != nullptr) {
+        std::println("console: a mod's command \"{}\" was not added: the name is taken or has a space", name);
+        return false;
+    }
+    ModCommands().push_back({key, std::string(usage), std::move(run)});
+    return true;
+}
+
+bool DevConsoleAddPlace(std::string_view name, int floors, DevConsoleWarp go) {
+    const std::string key = Squash(name);
+    const bool taken = std::ranges::any_of(kPlaces, [&](const Place &p) { return p.name == key; }) ||
+                       std::ranges::any_of(ModPlaces(), [&](const ModPlace &p) { return p.name == key; });
+    if (key.empty() || taken) {
+        std::println("console: a mod's warp place \"{}\" was not added: the name is taken", name);
+        return false;
+    }
+    ModPlaces().push_back({key, std::max(floors, 0), std::move(go)});
+    return true;
+}
+
+void DevConsolePrint(std::string_view text) { Print(text); }
 
 std::string DevConsoleRun(std::string_view line) {
     C.printed.clear();
