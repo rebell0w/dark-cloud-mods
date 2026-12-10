@@ -83,6 +83,12 @@ CCamera *DevConsoleCamera(CCamera *game, bool play);
 bool DevConsoleFrozen();
 
 /**
+ * Whether message windows (cutscene and event text) are left undrawn: the HUD hidden (hud, H, photo) with the free or
+ * orbit camera on. Their text still runs and pages as if shown.
+ */
+bool DevConsoleHidesText();
+
+/**
  * Draws the console camera's depth of field (dof) where the mode draws the game's, after the scenery; returns
  * whether it did, in which case the game's own is left out.
  */

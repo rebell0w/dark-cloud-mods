@@ -1,3 +1,35 @@
+diff -ruN a/port/src/game/clsmes.cpp b/port/src/game/clsmes.cpp
+--- a/port/src/game/clsmes.cpp	2026-12-09 18:41:12.312431700 -0600
++++ b/port/src/game/clsmes.cpp	2026-12-09 18:41:12.386618700 -0600
+@@ -21,6 +21,7 @@
+ #include <vector>
+ 
+ #include "character.hpp"
++#include "dev_console.hpp"
+ #include "editpartsdata.hpp"
+ #include "editpartsinfo.hpp"
+ #include "gameutil.hpp"
+@@ -2976,6 +2977,20 @@
+         return;
+     }
+ 
++    if (DevConsoleHidesText()) { // Dev Tools mod: the HUD hidden in freecam: the text goes on as drawn, unseen
++        if (this->fukidashi != 0 && this->fade_in != 0 && this->fade < 1.0f) {
++            return;
++        }
++        if (this->fukidashi == 0) {
++            this->fade = 1.0f;
++        }
++        this->MyTextureMake();
++        if (this->clut != nullptr) {
++            this->blink++; // its auto paging counts these
++        }
++        return;
++    }
++
+     TexManager.ReloadTexture(Vif1Packet, this->tex_block);
+ 
+     CTexture *texture = nullptr;
 diff -ruN a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
 --- a/port/src/game/editloop.cpp	2026-12-09 18:08:04.342506600 -0600
 +++ b/port/src/game/editloop.cpp	2026-12-09 18:08:10.865881100 -0600

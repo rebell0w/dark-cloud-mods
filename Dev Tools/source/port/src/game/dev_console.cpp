@@ -43,6 +43,7 @@
 #include "monstorunit.hpp"
 #include "weaponlevelup.hpp"
 #include "mglib.hpp"
+#include "platform/clock.hpp"
 #include "platform/input.hpp"
 #include "savedata.hpp"
 #include "text/gametext.hpp"
@@ -328,7 +329,7 @@ struct Usage {
     std::string_view text;
 };
 
-constexpr std::array<Usage, 47> kUsage = {{
+constexpr std::array<Usage, 48> kUsage = {{
     {"help ?", "help [command]: every command, or how one works"},
     {"where", "where: the map, mode, floor and where you stand (in a dungeon also the monsters left)"},
     {"items", "items <part of a name>: item numbers and names, e.g. items sword"},
@@ -348,6 +349,7 @@ constexpr std::array<Usage, 47> kUsage = {{
     {"orbit", "orbit [freeze|live|off]: circle the player; A/D turn, Space/C tilt, W/S distance"},
     {"freeze pause", "freeze: the world stands still / goes on ('.' steps one frame while frozen)"},
     {"slowmo slow", "slowmo [2-10]: the world runs one frame in that many; slowmo again: off"},
+    {"speed", "speed <n>: 2 to 10 runs the game (cutscenes too) n times as fast, -2 to -10 n times slower, 1 normal"},
     {"noclip", "noclip: walk through anything the way the camera looks, Space/C up and down, Shift fast"},
     {"fly", "fly: walk as ever without falling, Space/C rise and sink; walls and floors still stop you"},
     {"flypose", "flypose [joint x y z]: the floating pose's joint angles (degrees); alone: the whole pose"},
@@ -355,7 +357,7 @@ constexpr std::array<Usage, 47> kUsage = {{
     {"roll", "roll [degrees]: tilts the free camera (flying: Q/E, R resets)"},
     {"dof", "dof <near> [far] [1-4] | auto [s] | off: depth of field"},
     {"smooth", "smooth: the free camera eases in and out (for recording)"},
-    {"hud", "hud: hides or shows the HUD (flying: H)"},
+    {"hud", "hud: hides or shows the HUD (flying: H); with freecam / orbit on, cutscene text boxes too"},
     {"campos", "campos [x z height yaw pitch roll fov]: prints or sets the free camera"},
     {"photo", "photo: freecam with the world frozen and the HUD hidden, in one go; photo again or Esc: back"},
     {"kill killall", "kill: every monster on the floor falls (drops, ABS and kills count)"},
@@ -413,7 +415,7 @@ void Help(const std::vector<std::string_view> &args) {
     Print("pos <x> <z> [height] [facing]   stand there in this town      camera <angle> [distance] [height]   aim it");
     Print("freecam [freeze]      fly the camera; the world goes on or stands still   orbit [freeze]  circle");
     Print("freeze  stop / restart the world   noclip  through walls   fly  no falling   Esc (shut): all off");
-    Print("fov [deg]   roll [deg]   dof <dist> [far] [1-4] | auto | off   smooth   hud   slowmo [2-10]");
+    Print("fov [deg]   roll [deg]   dof <dist> [far] [1-4] | auto | off   smooth   hud   slowmo [2-10]   speed <-10..10>");
     Print("campos [x z height yaw pitch roll fov]   flying: Z/X fov, Q/E roll, R reset, H hud, . a frame");
     Print("Dungeon:  kill  every monster falls (drops, ABS)   key  this floor's key   map  floor map + monsters");
     Print("          ai  monsters stand still / move again");
@@ -763,6 +765,8 @@ struct View {
     int   place = -1;               // the map the look belongs to
     int   stepped = -1;             // the frame the camera last moved in
     int   slowmo = 1;               // the world runs one frame in this many
+    int   fast = 1;                 // speed: the game's clock runs this many times its own rate
+    double base_rate = 60.0;        // that own rate (the config's tick rate), kept while fast
     int   step_frame = -1;          // frozen: the frame "." lets run
     float eye[3] = {};
     float yaw = 0.0f;               // as the room editor's free camera: the look is (sin yaw, -sin pitch, cos yaw)
@@ -1733,10 +1737,22 @@ void Spawn(const std::vector<std::string_view> &args) {
                     : std::format("{} {} beside you{}", made, made == 1 ? "monster" : "monsters", made < count ? " (the floor is full: 16 at most)" : ""));
 }
 
+// speed n > 1: the game's clock (every mode's step, cutscenes and the console camera too) runs n times its rate.
+void SetSpeed(int n) {
+    if (n > 1 && V.fast <= 1) {
+        V.base_rate = ClockTickRate();
+    }
+    if (n > 1 || V.fast > 1) {
+        ClockSetTickRate(V.base_rate * std::max(n, 1));
+    }
+    V.fast = std::max(n, 1);
+}
+
 void AllOff() {
     V.camera = 0;
     V.frozen = V.frozen_by_camera = V.noclip = V.fly = false;
     V.slowmo = 1;
+    SetSpeed(1);
     ShowHud(true);
 }
 
@@ -1794,7 +1810,7 @@ void Execute(std::string_view line, bool in_play) {
     } else if (command == "season") {
         SeasonCommand(args);
     } else if ((command == "freecam" || command == "flycam" || command == "orbit" || command == "freeze" || command == "pause" ||
-                command == "slowmo" || command == "slow" || command == "photo") && !in_play && !InScene()) {
+                command == "slowmo" || command == "slow" || command == "photo" || command == "speed") && !in_play && !InScene()) {
         Print("start or load a game first: the cameras work in a town, a dungeon or the opening");
     } else if (command == "freecam" || command == "flycam") {
         CameraCommand(1, args);
@@ -1805,6 +1821,18 @@ void Execute(std::string_view line, bool in_play) {
         V.frozen_by_camera = false;
         Print(V.frozen ? "frozen: the town, dungeon or scene stands still (freeze again, or Esc with the console shut, to go on)"
                        : "unfrozen: the world goes on");
+    } else if (command == "speed") {
+        int n = V.fast > 1 ? V.fast : V.slowmo > 1 ? -V.slowmo : 1;
+        if (args.size() > 2 || (args.size() == 2 && (!ParseInt(args[1], n) || n < -10 || n > 10))) {
+            Print("speed <n>: 2 to 10 runs the game n times as fast, -2 to -10 n times slower, 1 (or 0, -1): normal");
+        } else {
+            n = n >= -1 && n <= 1 ? 1 : n;
+            SetSpeed(n);
+            V.slowmo = n < -1 ? -n : 1;
+            Print(n > 1    ? std::format("speed {}: the game runs {} times as fast (speed 1 or Esc: normal)", n, n)
+                  : n < -1 ? std::format("speed {}: the game runs {} times slower (speed 1 or Esc: normal)", n, -n)
+                           : std::string("speed 1: normal speed"));
+        }
     } else if (command == "slowmo" || command == "slow") {
         int n = 1;
         if (args.size() == 2 && !ParseInt(args[1], n)) {
@@ -1814,6 +1842,9 @@ void Execute(std::string_view line, bool in_play) {
             Print("slowmo [2-10]: the world runs one frame in that many; slowmo or slowmo 1: off");
         } else {
             V.slowmo = args.size() == 1 && V.slowmo > 1 ? 1 : args.size() == 1 ? 4 : n;
+            if (V.slowmo > 1) {
+                SetSpeed(1); // not fast and slow at once
+            }
             Print(V.slowmo > 1 ? std::format("slow motion: one frame in {}", V.slowmo) : std::string("slow motion off"));
         }
     } else if (command == "photo") {
@@ -1924,10 +1955,10 @@ void Execute(std::string_view line, bool in_play) {
 // ---------------------------------------------------------------- auto fill
 
 // The commands Tab offers: Execute's, without their second names.
-constexpr std::array<std::string_view, 45> kCommands = {
+constexpr std::array<std::string_view, 46> kCommands = {
     "help",   "where",  "items",  "give",  "gold",   "heal",   "regen", "warp",   "unlock", "story",
     "atla",   "flag",   "intflag", "pos",  "camera", "freecam", "orbit", "freeze", "noclip", "fly",   "flypose",
-    "fov",    "roll",   "dof",    "smooth", "hud",   "campos", "slowmo", "clear", "close",
+    "fov",    "roll",   "dof",    "smooth", "hud",   "campos", "slowmo", "speed", "clear", "close",
     "kill",   "key",    "map",    "ai",    "stat",   "weapon", "exec",  "echo",   "bind",   "unbind",
     "weather", "season", "day",   "spawn", "photo"};
 
@@ -2193,10 +2224,10 @@ void DevConsoleStep(bool in_play) {
     }
     const bool grave = Edge("Grave", C.grave_was);
     const bool escape = Edge("Escape", C.escape_was);
-    if (!C.open && escape && (V.camera != 0 || V.frozen || V.noclip || V.fly || V.slowmo > 1 || V.hud_hidden)) {
+    if (!C.open && escape && (V.camera != 0 || V.frozen || V.noclip || V.fly || V.slowmo > 1 || V.fast > 1 || V.hud_hidden)) {
         AllOff();
         C.hold_pad = true; // this Esc does not reach the game's pause menu
-        Print("back to the game: camera, freeze, slow motion, noclip and fly off, HUD shown");
+        Print("back to the game: camera, freeze, speed, noclip and fly off, HUD shown");
     }
     static bool h_was = false, dot_was = false;
     if (Edge("H", h_was) && !C.open && V.camera != 0) {
@@ -2297,8 +2328,11 @@ void DevConsoleStep(bool in_play) {
 
 void DevConsoleDraw() {
     if (!C.open) {
-        if ((V.camera != 0 || V.frozen || V.noclip || V.fly || V.slowmo > 1) && !V.hud_hidden) {
-            std::string state = V.frozen ? "FROZEN (. one frame)   " : V.slowmo > 1 ? std::format("SLOW 1/{}   ", V.slowmo) : "";
+        if ((V.camera != 0 || V.frozen || V.noclip || V.fly || V.slowmo > 1 || V.fast > 1) && !V.hud_hidden) {
+            std::string state = V.frozen       ? "FROZEN (. one frame)   "
+                                : V.slowmo > 1 ? std::format("SLOW 1/{}   ", V.slowmo)
+                                : V.fast > 1   ? std::format("SPEED x{}   ", V.fast)
+                                               : "";
             std::string keys;
             if (V.camera != 0) {
                 state += std::format("{}   {}   speed {:.1f}   roll {:.0f}   {}{}", V.camera == 1 ? "Free camera" : "Orbit",
@@ -2432,6 +2466,8 @@ bool DevConsoleFrozen() {
     }
     return V.slowmo > 1 && C.frames % V.slowmo != 0;
 }
+
+bool DevConsoleHidesText() { return V.hud_hidden && V.camera != 0; }
 
 bool DevConsoleDepthOfField() {
     if (V.camera == 0 || V.dof_near == 0.0f) {
