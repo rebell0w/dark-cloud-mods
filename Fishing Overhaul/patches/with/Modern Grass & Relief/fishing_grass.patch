@@ -1,0 +1,34 @@
+--- a/port/src/game/fishing_overhaul.cpp
++++ b/port/src/game/fishing_overhaul.cpp
+@@ -34,6 +34,7 @@
+ #include "collision.hpp"
+ #include "editarea.hpp"
+ #include "editground.hpp"
++#include "render/grass.hpp"
+ #include "frame.hpp"
+ #include "framevu1.hpp"
+ #include "mapparts.hpp"
+@@ -5021,7 +5022,22 @@
+ // over its rim and none at or under the water (with `world`, its transform; nullptr: as built, all of it). Nothing
+ // without the Modern Grass & Relief mod: patches\with\Modern Grass & Relief fills it in.
+ void RegrowPondGrass(render::Draw3DVisual &built, std::vector<uint32_t> triangles, const float (*world)[4]) {
+-    (void)built, (void)triangles, (void)world;
++    constexpr float kBare = -11.0f; // world height: a corner below it is at or under the pond's water (-13), so no plants
++    for (const render::Draw3DStrip &strip : built.strips) {
++        for (uint32_t i = strip.first_index; i + 2 < strip.first_index + strip.index_count && i + 2 < triangles.size(); i += 3) {
++            bool bare = strip.ground_transition; // the dirt laid over the rim: the rim under it grows them already
++            for (int k = 0; k < 3 && !bare && world != nullptr; k++) {
++                const float *p = built.vertices[triangles[i + k]].position;
++                bare = p[0] * world[0][1] + p[1] * world[1][1] + p[2] * world[2][1] + world[3][1] < kBare;
++            }
++            if (bare) {
++                triangles[i + 1] = triangles[i + 2] = triangles[i]; // no area: nothing grows on it
++            }
++        }
++    }
++    built.indices = std::move(triangles);
++    render::GrassCapture(built);
++    built.indices = {};
+ }
+ 
+ // Carves one model of the pond along its channels, as if it had been made that way: its ground near a channel is cut

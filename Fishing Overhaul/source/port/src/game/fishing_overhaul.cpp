@@ -4858,6 +4858,9 @@ void EachFrame(CFrame *frame, F &f) {
     }
 }
 
+std::vector<uint32_t> StripTriangles(const render::Draw3DVisual &visual);
+void RegrowPondGrass(render::Draw3DVisual &built, std::vector<uint32_t> triangles, const float (*world)[4]);
+
 // The pond's models as built, before any cut: put back before cutting again. Keyed by the built block or the
 // collision, each checked to be still the pond's before it is written to (a town loaded again has new ones).
 struct BuiltCopy {
@@ -4965,11 +4968,13 @@ void PutBack(CEditGround *ground) {
             now->strips = copy.strips;
             now->vertices = copy.vertices;
             render::Draw3DInvalidateStripRuns(*now);
+            RegrowPondGrass(*now, copy.indices, nullptr);
         } else if (now->vertices.size() == copy.vertices.size()) {
             now->vertices = copy.vertices;
             if (now->mesh != gfx::kNullMesh) {
                 gfx::UpdateMeshVertices(now->mesh, 0, now->vertices);
             }
+            RegrowPondGrass(*now, StripTriangles(*now), nullptr);
         }
     }
     for (auto &[collision, copy] : g_pond_collision) {
@@ -5010,6 +5015,13 @@ std::vector<uint32_t> StripTriangles(const render::Draw3DVisual &visual) {
         return {};
     }
     return it->second;
+}
+
+// Grows a pond model's grass again from its shape now (`triangles`: its triangle list), none on the dirt strips laid
+// over its rim and none at or under the water (with `world`, its transform; nullptr: as built, all of it). Nothing
+// without the Modern Grass & Relief mod: patches\with\Modern Grass & Relief fills it in.
+void RegrowPondGrass(render::Draw3DVisual &built, std::vector<uint32_t> triangles, const float (*world)[4]) {
+    (void)built, (void)triangles, (void)world;
 }
 
 // Carves one model of the pond along its channels, as if it had been made that way: its ground near a channel is cut
@@ -5271,6 +5283,7 @@ bool CarveModel(render::Draw3DVisual &built, sceVu0FMATRIX world, const std::vec
     built.vertices = std::move(vertices);
     built.strips = std::move(strips);
     render::Draw3DInvalidateStripRuns(built);
+    RegrowPondGrass(built, std::move(carved), world);
     return true;
 }
 
@@ -5298,6 +5311,7 @@ void CutPond(CMapParts &pond, const std::vector<Channel> &channels) {
                     if (built->mesh != gfx::kNullMesh) {
                         gfx::UpdateMeshVertices(built->mesh, 0, built->vertices);
                     }
+                    RegrowPondGrass(*built, StripTriangles(*built), world);
                 }
                 if (std::getenv("KZ_FISHING_LOG") != nullptr) {
                     std::fprintf(stderr, "fishing:   pond model %.32s: %s, %zu vertices\n", frame->name,
