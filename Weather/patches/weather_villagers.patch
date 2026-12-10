@@ -1,0 +1,57 @@
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -810,6 +810,17 @@
+ 
+ } // namespace
+ 
++bool WeatherKeepsIndoors(int town); // Weather mod, render/weather.cpp: rain or a blizzard keeps the townsfolk at home
++
++// Weather mod: whether villager slot `slot` is out on the town's daily schedule, not put there by an event.
++bool EdVillagerOnSchedule(int slot) {
++    if (slot < 0 || slot >= 10 || select_table[slot] < 0) {
++        return false;
++    }
++
++    return appear[select_table[slot]].action == VillagerAppearAction::Default;
++}
++
+ /**
+  * Chooses the villagers on the map for the given time and fills the villager table.
+  *
+@@ -835,7 +846,11 @@
+         }
+     }
+ 
+-    for (i = 0; i < 10 && selected_count < 6; i++) {
++    // Weather mod: in the rain nobody goes out on the daily round, so they all count as home (EdCheckVillagerIn)
++    // and their houses show them; those an event puts out still come.
++    const bool indoors = WeatherKeepsIndoors(MapNo);
++
++    for (i = 0; i < 10 && selected_count < 6 && !indoors; i++) {
+         int j = 0;
+         int duplicate = 0;
+         int index = appear_table[i];
+@@ -3894,6 +3909,7 @@
+     CDataAlloc2<1> *first = get_buffer();
+     CDataAlloc2<1> *second = get_buffer();
+     npc->LoadPackData2(pack, name, first, EdEventInfo.npc_texture_block + index, second, 0);
++    CopyString(npc->resource_name, name); // Weather mod: who this is, so the rain's guests aren't seated twice
+     npc->texture_block = EdEventInfo.npc_texture_block + index;
+     npc->initialized = true;
+     npc->draw_enabled = true;
+@@ -4069,6 +4085,7 @@
+ 
+     npc->texture_block = index + 54;
+     EdLoadVillager(name, npc, &EdVillagerBuffer);
++    CopyString(npc->resource_name, name); // Weather mod: loading clears it; the rain's guests are told apart by it
+ 
+     if (villager == nullptr) {
+         npc->map_parts_no = -1;
+@@ -4122,6 +4139,7 @@
+ 
+     npc->texture_block = index + 54;
+     EdLoadVillager(name, npc, &EdVillagerBuffer);
++    CopyString(npc->resource_name, name); // Weather mod: loading clears it; the rain's guests are told apart by it
+     npc->map_parts_no = -1;
+     npc->villager_id = -1;
+ 

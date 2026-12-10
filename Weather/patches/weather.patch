@@ -1,15 +1,24 @@
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -95,6 +95,9 @@
+@@ -95,6 +95,10 @@
  using namespace dc::dialog;
  using namespace dc::input;
  using namespace dc::render;
 +
 +bool WeatherDraw(int town); // Weather mod, render/weather.cpp: rain, storms, sand; false while the sun is hidden
 +void WeatherSky(int town);  // Weather mod: clouds over the painted sky, overcast, lightning
++void WeatherFigures(int town); // Weather mod: Toan and the townsfolk darken with the soaked town
  
  // The bodies are retail's, which pass string literals as char *.
  #pragma clang diagnostic ignored "-Wwritable-strings"
+@@ -2300,6 +2304,7 @@
+             if (drawn) {
+                 const auto character_start = draw_trace.Start();
+                 int        shadow_on = GameMode != ED_MODE_TALK && EdSystemMesCheck() == 0;
++                WeatherFigures(NowEditMap); // Weather mod: the far pass draws them before the sky
+                 EdDrawCharacter(Chara, 0, 10, EdVillager, far_marks, shadow_on, nullptr);
+                 draw_trace.Finish(GameDrawPhase::FarCharacter, character_start);
+             }
 @@ -2363,6 +2366,7 @@
              const auto sky_base_start = draw_trace.Start();
              if (draw_sky != 0) {
@@ -28,3 +37,21 @@
                  EdDrawLensFlare(NowTime, SunFrame);
              }
              draw_trace.Finish(GameDrawPhase::Effects, effects_start);
+--- a/port/src/game/edit_in.cpp
++++ b/port/src/game/edit_in.cpp
+@@ -544,3 +544,6 @@
+ int EditInLoop() {
+     sceVu0FMATRIX view;
+     sceVu0FVECTOR position;
++    void  WeatherIndoors(int town); // Weather mod, render/weather.cpp: rain on the roof, the townsfolk home out of it
++    char *WeatherEventProgram(int event_no, char *house); // Weather mod: a talk to one of them runs the town's script
++    WeatherIndoors(NowEditMap);
+@@ -871,7 +874,7 @@
+                 EdInitMesParam();
+                 GameMode = EdInMode::EVENT;
+             }
+-        } else if (EdEventInit(start_event_no, &EdNPCBuffer, EdEventData) != 0) {
++        } else if (EdEventInit(start_event_no, &EdNPCBuffer, WeatherEventProgram(start_event_no, EdEventData)) != 0) {
+             EdInitMesParam();
+             GameMode = EdInMode::EVENT;
+         } else if (EdEventInfo.return_code == ED_EVENT_RETURN_TALK) {

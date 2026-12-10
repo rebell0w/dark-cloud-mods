@@ -20,26 +20,41 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <random>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "audio/mixer.hpp"
 #include "audio/pcm.hpp"
 #include "audio/stream.hpp"
 #include "character.hpp"
+#include "collision.hpp"
 #include "editarea.hpp"
 #include "editground.hpp"
 #include "editloop.hpp"
+#include "editmapscript.hpp"
+#include "clsmes.hpp"
+#include "data/data_read.hpp"
+#include "dataalloc.hpp"
+#include "dataread.hpp"
+#include "edit.hpp"
+#include "edit_in.hpp"
+#include "editloop3.hpp"
+#include "mainselect.hpp"
 #include "gfx/gfx.hpp"
 #include "mapparts.hpp"
 #include "mglib.hpp"
+#include "npcharacter.hpp"
 #include "render/draw3d.hpp"
 #include "render/gs_state.hpp"
+#include "render/texture_registry.hpp"
 #include "savedata.hpp"
 #include "snd.hpp"
 #include "sound_effect.h"
@@ -195,11 +210,11 @@ struct Weather {
 };
 
 // Rain over the last twelve minutes, older rain counting less (and snow not at all): about a minute of downpour
-// soaks the ground, and it takes a few minutes to dry.
+// soaks the ground, and once it stops the ground dries in about four minutes, its puddles in one or two (DrawPuddles).
 float Soaked(int town, double frame, const Odds &odds, float snow) {
     constexpr int    kSamples = 72;
     constexpr double kStep = 600.0;                 // ten seconds
-    constexpr double kDry = 60.0 * 60 * 3;          // rain three minutes ago counts a third
+    constexpr double kDry = 60.0 * 90;              // rain a minute and a half ago counts a third
     constexpr double kFill = 60.0 * 60;             // a minute of full rain soaks it
     double           sum = 0.0;
     for (int k = 0; k < kSamples && frame - k * kStep >= 0.0; k++) {
@@ -363,8 +378,10 @@ void Advance(const Weather &w) {
 }
 
 // Lightning in a storm: a five-second window may hold a strike (likelier the stormier), a double flicker then a
-// fade. Its thunder follows by how far off it struck: the game's own clap and rumble at once when close, a rumble
-// up to three seconds later when far. `bolt` gets where in the sky it struck (radians around).
+// fade. Its thunder follows by how far off it struck: a crack and boom at once when close, a softer rumble up to
+// three seconds later when far (made by the mod: see Thunder). `bolt` gets where in the sky it struck (radians around).
+void Thunder(float far, int which);
+
 float Lightning(std::int64_t tick, float storm, float *bolt = nullptr) {
     constexpr int       kWindow = 300;
     static std::int64_t sounded = -1;
@@ -383,10 +400,7 @@ float Lightning(std::int64_t tick, float storm, float *bolt = nullptr) {
     const int   local = static_cast<int>(tick % kWindow) - start;
     if (sounded != window && local >= static_cast<int>(far * 180.0f)) {
         sounded = window;
-        SndSePlay(rumble + SE_THUNDER_RUMBLE, -1, 0);
-        if (far < 0.2f) {
-            SndSePlay(SE_THUNDER_CLAP, -1, 0);
-        }
+        Thunder(far, rumble);
     }
     if (local < 0 || local >= 40) {
         return 0.0f;
@@ -484,6 +498,8 @@ struct Textures {
     gfx::TextureHandle dust = gfx::kNullTexture;
     gfx::TextureHandle flake = gfx::kNullTexture;
     gfx::TextureHandle puddle = gfx::kNullTexture; // four shapes, one to a quarter
+    gfx::TextureHandle print = gfx::kNullTexture;  // a boot print, toe up (v 0)
+    gfx::TextureHandle streak = gfx::kNullTexture; // a falling drop's blur: soft across (u), tail (v 0) to head (v 1)
 };
 
 const Textures &Make() {
@@ -566,6 +582,41 @@ const Textures &Make() {
             }
         }
         t.puddle = MakeTexture(std::move(px), kSize);
+    }
+    // A boot print, toe at the top: a broad sole and a smaller heel apart from it, soft at the edges, deepest in the
+    // middle of each.
+    {
+        constexpr int             kPrint = 64;
+        std::vector<std::uint8_t> px(kPrint * kPrint * 4);
+        auto oval = [](float x, float y, float cy, float rx, float ry) {
+            const float r = std::sqrt((x / rx) * (x / rx) + ((y - cy) / ry) * ((y - cy) / ry));
+            return (1.0f - Smooth(0.55f, 1.0f, r)) * (0.75f + 0.25f * (1.0f - Smooth(0.0f, 0.8f, r)));
+        };
+        for (int y = 0; y < kPrint; y++) {
+            for (int x = 0; x < kPrint; x++) {
+                const float dx = (x + 0.5f) / kPrint * 2.0f - 1.0f, dy = (y + 0.5f) / kPrint * 2.0f - 1.0f;
+                const std::size_t i = (static_cast<std::size_t>(y) * kPrint + x) * 4;
+                px[i] = px[i + 1] = px[i + 2] = 255;
+                px[i + 3] = Byte(255.0f * std::max(oval(dx, dy, -0.3f, 0.9f, 0.66f), oval(dx, dy, 0.64f, 0.72f, 0.33f)));
+            }
+        }
+        t.print = MakeTexture(std::move(px), kPrint);
+    }
+    // A drop's streak as the eye sees it: soft-edged across, faint at its tail, brightest just behind its rounded head.
+    {
+        constexpr int             kStreak = 32;
+        std::vector<std::uint8_t> px(kStreak * kStreak * 4);
+        for (int y = 0; y < kStreak; y++) {
+            for (int x = 0; x < kStreak; x++) {
+                const float across = (x + 0.5f) / kStreak * 2.0f - 1.0f, along = (y + 0.5f) / kStreak;
+                const float body = std::exp(-across * across * 5.0f);
+                const float run = Smooth(0.0f, 0.8f, along) * (1.0f - Smooth(0.9f, 1.0f, along));
+                const std::size_t i = (static_cast<std::size_t>(y) * kStreak + x) * 4;
+                px[i] = px[i + 1] = px[i + 2] = 255;
+                px[i + 3] = Byte(255.0f * body * run);
+            }
+        }
+        t.streak = MakeTexture(std::move(px), kStreak);
     }
     return t;
 }
@@ -764,9 +815,9 @@ View ViewNow() {
     if (std::getenv("KZ_WEATHER_LOG") != nullptr && SaveData != nullptr && SaveData->GetPlayTime() % 120 == 0) {
         Cell        cell;
         const bool  grid = GridCell(v.feet[0], v.feet[1], cell);
-        std::fprintf(stderr, "weather: cam %.1f %.1f %.1f  feet y %.1f xz %.1f %.1f  grid %s y %.1f built %d  fwd %.2f %.2f  clock %.2f\n",
+        std::fprintf(stderr, "weather: cam %.1f %.1f %.1f  feet y %.1f xz %.1f %.1f  grid %s y %.1f built %d  fwd %.2f %.2f  clock %.2f  mode %d\n",
                      v.cam[0], v.cam[1], v.cam[2], v.ground, v.feet[0], v.feet[1], grid ? "on" : "off", cell.y, cell.built,
-                     v.forward[0], v.forward[2], EdGetClock());
+                     v.forward[0], v.forward[2], EdGetClock(), GameMode);
         static const CEditGround *dumped = nullptr;
         if (pEditGround != nullptr && pEditGround != dumped) {
             dumped = pEditGround;
@@ -790,6 +841,151 @@ View ViewNow() {
         }
     }
     return v;
+}
+
+// ---- What's overhead ----------------------------------------------------------------------------
+
+// Rain stops under an arch, a porch, an overhang: per 3-unit column of the town, the height of the highest of its
+// collision triangles there (what Toan walks on and bumps into; the drawn models have no lookup). Rain below that
+// is under cover. Worked out a few hundred columns a frame, nearest Toan first, and kept for the town.
+constexpr float kCoverCell = 3.0f;
+
+struct CoverMap {
+    int                                     town = -1;
+    std::unordered_map<std::int64_t, float> top; // column -> highest surface (-1e9: none)
+};
+CoverMap g_cover;
+
+std::int64_t CoverKey(int cx, int cz) {
+    return (static_cast<std::int64_t>(cx) << 32) ^ static_cast<std::uint32_t>(cz);
+}
+
+// The highest collision triangle over (x, z), from y - 400 to y + 600; false where there is none.
+bool HighestSurface(float x, float y, float z, float &out) {
+    static std::vector<CCPoly> polys(4096);
+    if (pEditGround == nullptr) {
+        return false;
+    }
+    CBoxVu0 box;
+    box.min[0] = x - 0.5f, box.min[1] = y - 400.0f, box.min[2] = z - 0.5f, box.min[3] = 1.0f;
+    box.max[0] = x + 0.5f, box.max[1] = y + 600.0f, box.max[2] = z + 0.5f, box.max[3] = 1.0f;
+    const int count = std::min(pEditGround->PickUpPoly(polys.data(), box, 0), static_cast<int>(polys.size()));
+    bool      found = false;
+    for (int i = 0; i < count; ++i) {
+        if (polys[i].attr.ignore_mask != 0) {
+            continue; // an invisible limit some checks pass through (Norune has a ceiling at 70 over open ground)
+        }
+        const float *a = polys[i].vertex[0], *b = polys[i].vertex[1], *c = polys[i].vertex[2];
+        const float  d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        if (std::abs(d) < 1e-4f) {
+            continue; // a wall, edge on from above
+        }
+        const float u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+        const float v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+        if (u < -0.001f || v < -0.001f || u + v > 1.001f) {
+            continue;
+        }
+        const float h = u * a[1] + v * b[1] + (1.0f - u - v) * c[1];
+        if (!found || h > out) {
+            out = h;
+            found = true;
+        }
+    }
+    return found;
+}
+
+// Fill in the columns around Toan, nearest first, `budget` new ones a frame. Forgotten on a new town and while the
+// Georama is being edited (parts move).
+void UpdateCover(int town, const View &view, int budget) {
+    if (g_cover.town != town || GameMode != ED_MODE_WALK || g_cover.top.size() > 400000) {
+        g_cover.top.clear();
+        g_cover.town = town;
+        if (GameMode != ED_MODE_WALK) {
+            return;
+        }
+    }
+    static std::vector<std::pair<int, int>> order; // column offsets out to the rain's reach, nearest first
+    if (order.empty()) {
+        constexpr int kR = 34; // 100 units
+        for (int dz = -kR; dz <= kR; dz++) {
+            for (int dx = -kR; dx <= kR; dx++) {
+                if (dx * dx + dz * dz <= kR * kR) {
+                    order.emplace_back(dx, dz);
+                }
+            }
+        }
+        std::ranges::sort(order, {}, [](const auto &o) { return o.first * o.first + o.second * o.second; });
+    }
+    const int fx = static_cast<int>(std::floor(view.feet[0] / kCoverCell)), fz = static_cast<int>(std::floor(view.feet[1] / kCoverCell));
+    for (const auto &[dx, dz] : order) {
+        if (budget <= 0) {
+            break;
+        }
+        const std::int64_t key = CoverKey(fx + dx, fz + dz);
+        if (g_cover.top.contains(key)) {
+            continue;
+        }
+        float h = -1e9f;
+        HighestSurface((static_cast<float>(fx + dx) + 0.5f) * kCoverCell, view.ground, (static_cast<float>(fz + dz) + 0.5f) * kCoverCell, h);
+        g_cover.top.emplace(key, h);
+        budget--;
+    }
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr && SaveData != nullptr && SaveData->GetPlayTime() % 120 == 0) {
+        const auto it = g_cover.top.find(CoverKey(fx, fz));
+        std::fprintf(stderr, "weather: cover over Toan %.1f (feet %.1f), %zu columns known\n", it == g_cover.top.end() ? -1e9f : it->second,
+                     view.ground, g_cover.top.size());
+    }
+}
+
+// Is (x, y, z) under something, `margin` units or more below its top? Unknown columns count as open sky.
+bool Covered(float x, float y, float z, float margin) {
+    const auto it = g_cover.top.find(CoverKey(static_cast<int>(std::floor(x / kCoverCell)), static_cast<int>(std::floor(z / kCoverCell))));
+    return it != g_cover.top.end() && y + margin < it->second;
+}
+
+// KZ_WEATHER_COVERSCAN: once in each town, list where its collision has something over the ground with room to
+// stand under it (arches, overhangs, porches), to find them for testing.
+void CoverScan(int town, const View &view) {
+    static int scanned = -1;
+    if (scanned == town || std::getenv("KZ_WEATHER_COVERSCAN") == nullptr || pEditGround == nullptr || SaveData == nullptr) {
+        return;
+    }
+    scanned = town;
+    static std::vector<CCPoly> polys(4096);
+    int                        found = 0;
+    for (float z = -1500.0f; z <= 1500.0f; z += 10.0f) {
+        for (float x = -1500.0f; x <= 1500.0f; x += 10.0f) {
+            CBoxVu0 box;
+            box.min[0] = x - 0.5f, box.min[1] = view.ground - 400.0f, box.min[2] = z - 0.5f, box.min[3] = 1.0f;
+            box.max[0] = x + 0.5f, box.max[1] = view.ground + 600.0f, box.max[2] = z + 0.5f, box.max[3] = 1.0f;
+            const int          count = std::min(pEditGround->PickUpPoly(polys.data(), box, 0), static_cast<int>(polys.size()));
+            std::vector<float> hs;
+            std::string        kinds;
+            for (int i = 0; i < count; ++i) {
+                const float *a = polys[i].vertex[0], *b = polys[i].vertex[1], *c = polys[i].vertex[2];
+                const float  d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+                if (std::abs(d) < 1e-4f || polys[i].attr.ignore_mask != 0) {
+                    continue;
+                }
+                const float u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+                const float v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+                if (u >= -0.001f && v >= -0.001f && u + v <= 1.001f) {
+                    hs.push_back(u * a[1] + v * b[1] + (1.0f - u - v) * c[1]);
+                    kinds += std::format(" [{:.1f} g{} f{} a{} m{} n{:.2f}]", hs.back(), polys[i].attr.ground_kind, polys[i].attr.foot_sound,
+                                         polys[i].attr.area_kind, polys[i].attr.ignore_mask, polys[i].normal[1]);
+                }
+            }
+            std::ranges::sort(hs);
+            for (std::size_t k = 1; k < hs.size(); k++) {
+                if (hs[k] - hs[k - 1] > 18.0f && found < 400) { // room for Toan (~15) between two surfaces
+                    std::fprintf(stderr, "weather: cover at %.0f %.0f: floor %.1f roof %.1f (%zu surfaces)%s\n", x, z, hs[k - 1], hs[k], hs.size(), kinds.c_str());
+                    found++;
+                    break;
+                }
+            }
+        }
+    }
+    std::fprintf(stderr, "weather: cover scan of town %d: %d columns with room under\n", town, found);
 }
 
 // ---- The sky ------------------------------------------------------------------------------------
@@ -850,7 +1046,8 @@ void DrawBolt(const float cam[3], float azimuth, float flash, std::int64_t tick)
 // show the overcast sky, brighter where the view grazes them, grow and fade with the wet, and ring with drops while
 // it rains.
 void DrawPuddles(const View &view, const Weather &w, float rain, const float light[3], const Textures &tex) {
-    const float wet = Smooth(0.2f, 0.85f, w.soaked);
+    // Only on well-soaked ground: they are the first thing to go when the rain stops, the dark ground lasts longer.
+    const float wet = Smooth(0.45f, 0.95f, w.soaked);
     if (wet <= 0.0f) {
         return;
     }
@@ -895,6 +1092,9 @@ void DrawPuddles(const View &view, const Weather &w, float rain, const float lig
             }
             const float at[3] = {x, centre.y, z};
             const float y = centre.y + Raised(centre, at) + 0.06f;
+            if (Covered(x, y, z, 4.0f)) {
+                continue; // dry under an arch or a roof
+            }
             const float dx = x - view.cam[0], dy = y - view.cam[1], dz = z - view.cam[2];
             const float graze = 1.0f - std::abs(dy) / std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1e-3f);
             const float fresnel = graze * graze * graze;
@@ -940,38 +1140,229 @@ void DrawPuddles(const View &view, const Weather &w, float rain, const float lig
     DrawWorld(rings, gfx::kNullTexture, true, true);
 }
 
-void DrawRain(const View &view, const Weather &w, float amount, const float light[3]) {
-    const float  storm = w.storm;
-    const double tick = static_cast<double>(g_motion.tick);
-    // The camera sits 70-100 units behind Toan (~15 tall): the drops fill a box around him, not the lens.
-    const int   count = static_cast<int>((5000.0f + 4000.0f * storm) * amount);
-    const float half = 75.0f, span = 80.0f;
-    const float centre[2] = {view.feet[0] + view.forward[0] * 25.0f, view.feet[1] + view.forward[2] * 25.0f};
-    const float top = std::max(view.ground, view.cam[1]) + 45.0f;
-    const float slant = RainSlant(w);
-    const float rgb[3] = {205.0f * light[0], 215.0f * light[1], 230.0f * light[2]};
-    Mesh        m;
-    m.v.reserve(static_cast<std::size_t>(count) * 4);
-    m.i.reserve(static_cast<std::size_t>(count) * 6);
-    for (int i = 0; i < count; i++) {
-        std::uint32_t s = static_cast<std::uint32_t>(i) * 0x85ebca6bu + 0x3a11u;
-        const float   x0 = Unit(s) * 2.0f * half, z0 = Unit(s) * 2.0f * half, y0 = Unit(s) * span;
-        const float   speed = (1.6f + 0.5f * storm) * (0.85f + 0.3f * Unit(s)); // world units a frame
-        const double  fall = y0 + speed * tick;
-        const double  ax = x0 + speed * g_motion.rain[0] - (centre[0] - half), az = z0 + speed * g_motion.rain[1] - (centre[1] - half);
-        const float   a[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), top - static_cast<float>(WrapD(fall, span)),
-                              centre[1] - half + static_cast<float>(WrapD(az, 2.0f * half))};
-        const float   len = speed * (1.4f + 0.3f * storm);
-        const float   b[3] = {a[0] + w.wind[0] * slant * len, a[1] - len, a[2] + w.wind[1] * slant * len};
-        const float   dx = a[0] - view.cam[0], dy = a[1] - view.cam[1], dz = a[2] - view.cam[2];
-        const float   dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-        const float   fade = Smooth(12.0f, 30.0f, dist) * (1.0f - Smooth(140.0f, 190.0f, dist));
-        if (fade <= 0.0f) {
+// ---- Footprints ------------------------------------------------------------------------------------
+
+// Toan and the townsfolk leave prints as they walk, gone within twenty seconds: clearer on soaked ground, sand and
+// snow; none on water or bridges, none from a jump. The game keeps no foot positions to read, so a print goes
+// down each stride of travel, left and right in turn either side of the path.
+struct Footprint {
+    float x, y, z;
+    float dir[2]; // the way the walker went, xz
+    int   born;   // play-time frame
+};
+
+struct Walker {
+    bool  seen = false;
+    float at[3] = {};
+    float travelled = 0.0f;
+    bool  left = false;
+};
+
+constexpr int   kPrintLife = 60 * 20;
+constexpr float kStride = 5.5f;     // world units between prints (Toan is about 15 tall)
+constexpr float kFootApart = 0.85f; // either side of the path
+constexpr int   kWalkers = 1 + 10;  // Toan, EdVillager[10]
+
+std::vector<Footprint> g_prints;
+Walker                 g_walkers[kWalkers];
+
+void Walk(Walker &walker, const float at[3], int frame) {
+    const float dx = at[0] - walker.at[0], dz = at[2] - walker.at[2];
+    const float moved = std::hypot(dx, dz);
+    if (!walker.seen || moved > 20.0f) { // new, or carried off (an event, a warp): no trail across
+        walker = Walker{};
+        walker.seen = true;
+        std::copy(at, at + 3, walker.at);
+        return;
+    }
+    if (moved < 1e-3f) {
+        return;
+    }
+    std::copy(at, at + 3, walker.at);
+    walker.travelled += moved;
+    if (walker.travelled < kStride) {
+        return;
+    }
+    walker.travelled = std::fmod(walker.travelled, kStride);
+    const float d[2] = {dx / moved, dz / moved};
+    const float side = walker.left ? -kFootApart : kFootApart;
+    walker.left = !walker.left;
+    const Footprint print{at[0] + d[1] * side, at[1], at[2] - d[0] * side, {d[0], d[1]}, frame};
+    if (Cell cell; GridCell(print.x, print.z, cell)) {
+        const bool open = cell.built == -1 || cell.built == MAP_PARTS_SUBTYPE_ROAD;
+        if (Watery(cell.built) || (open && print.y > cell.y + 2.5f)) { // on water, or in the air over open ground
+            return;
+        }
+    }
+    g_prints.push_back(print);
+}
+
+// KZ_WEATHER_CHECK: a straight walk lays a print each stride, left and right in turn, and a jump across lays none.
+// Far off any town grid, so the ground doesn't matter.
+void FootprintCheck() {
+    g_prints.clear();
+    Walker      walker;
+    const float start[3] = {5000.0f, 0.0f, 5000.0f};
+    Walk(walker, start, 0);
+    for (int k = 1; k <= 55; k++) {
+        const float at[3] = {5000.0f + static_cast<float>(k), 0.0f, 5000.0f};
+        Walk(walker, at, k);
+    }
+    bool ok = g_prints.size() == 10;
+    for (std::size_t i = 0; ok && i < g_prints.size(); i++) {
+        ok = std::abs(std::abs(g_prints[i].z - 5000.0f) - kFootApart) < 1e-2f && g_prints[i].dir[0] > 0.99f &&
+             (i == 0 || (g_prints[i].z > 5000.0f) != (g_prints[i - 1].z > 5000.0f));
+    }
+    const float far[3] = {5100.0f, 0.0f, 5000.0f};
+    Walk(walker, far, 56);
+    ok = ok && g_prints.size() == 10;
+    g_prints.clear();
+    std::fprintf(stderr, "weather check: footprints %s\n", ok ? "ok" : "FAIL");
+}
+
+void DrawFootprints(int town, const Weather &w, const View &view, const float light[3], const Textures &tex) {
+    static int last_town = -1, last_frame = -1;
+    static const bool check = std::getenv("KZ_WEATHER_CHECK") != nullptr;
+    if (check) {
+        static const bool done = (FootprintCheck(), true);
+        (void)done;
+    }
+    const int frame = w.frame;
+    if (town != last_town || frame < last_frame || frame - last_frame > 120) { // another town, or a save loaded
+        g_prints.clear();
+        for (Walker &walker : g_walkers) {
+            walker = Walker{};
+        }
+    }
+    last_town = town;
+    last_frame = frame;
+    if (Chara != nullptr) {
+        float at[4] = {};
+        Chara->GetPosition(at);
+        Walk(g_walkers[0], at, frame);
+    }
+    for (int i = 0; i < kWalkers - 1; i++) {
+        CNPCharacter &villager = EdVillager[i];
+        if (villager.initialized == 0 || villager.draw_enabled == 0) {
+            g_walkers[1 + i].seen = false;
             continue;
         }
-        const float alpha = (34.0f + 40.0f * Unit(s)) * std::min(1.0f, 0.4f + amount) * fade;
-        Ribbon(m, a, b, 0.03f + dist * 0.0011f, view.cam, rgb, alpha * 0.1f, alpha); // about a pixel wide at any distance
+        float at[4] = {};
+        villager.GetPosition(at);
+        Walk(g_walkers[1 + i], at, frame);
     }
+    std::erase_if(g_prints, [frame](const Footprint &p) { return frame - p.born >= kPrintLife; });
+    // Earth brown, a cold blue-grey in snow; plain ground shows them faintly, soft ground more.
+    const float soft = std::max({w.soaked, w.snow, town == TOWN_MUSKA_LACKA ? 0.7f : 0.0f});
+    const float strength = 0.45f + 0.25f * soft;
+    float       rgb[3];
+    const float earth[3] = {62.0f, 52.0f, 42.0f}, snow[3] = {118.0f, 128.0f, 150.0f};
+    for (int c = 0; c < 3; c++) {
+        rgb[c] = (earth[c] + (snow[c] - earth[c]) * w.snow) * light[c] * 128.0f / 255.0f;
+    }
+    Mesh m;
+    for (const Footprint &p : g_prints) {
+        const float dist = std::hypot(p.x - view.cam[0], p.z - view.cam[2]);
+        const float age = static_cast<float>(frame - p.born) / kPrintLife;
+        const float alpha = 128.0f * strength * (1.0f - Smooth(0.3f, 1.0f, age)) * (1.0f - Smooth(130.0f, 170.0f, dist));
+        if (alpha <= 0.0f) {
+            continue;
+        }
+        float y = p.y + 0.1f; // just over the ground and a road part's surface
+        if (Cell cell; GridCell(p.x, p.z, cell) && cell.built == MAP_PARTS_SUBTYPE_ROAD) {
+            const float at[3] = {p.x, p.y, p.z};
+            y += Raised(cell, at);
+        }
+        constexpr float kHalfLength = 1.25f, kHalfWidth = 0.5f;
+        const float     fx = p.dir[0] * kHalfLength, fz = p.dir[1] * kHalfLength; // towards the toe
+        const float     sx = p.dir[1] * kHalfWidth, sz = -p.dir[0] * kHalfWidth;
+        const float     q[4][3] = {{p.x + fx - sx, y, p.z + fz - sz}, {p.x + fx + sx, y, p.z + fz + sz},
+                                   {p.x - fx + sx, y, p.z - fz + sz}, {p.x - fx - sx, y, p.z - fz - sz}};
+        Vert(m, q[0], 0.0f, 0.0f, rgb, alpha);
+        Vert(m, q[1], 1.0f, 0.0f, rgb, alpha);
+        Vert(m, q[2], 1.0f, 1.0f, rgb, alpha);
+        Vert(m, q[3], 0.0f, 1.0f, rgb, alpha);
+        QuadIndices(m);
+    }
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr && frame % 60 == 0) {
+        std::fprintf(stderr, "weather: %zu footprints, %zu drawn\n", g_prints.size(), m.v.size() / 4);
+    }
+    DrawWorld(m, tex.print, true, true);
+}
+
+void DrawRain(const View &view, const Weather &w, float amount, const float light[3], const Textures &tex) {
+    const float  storm = w.storm;
+    const double tick = static_cast<double>(g_motion.tick);
+    const float  slant = RainSlant(w);
+    const float  rgb[3] = {205.0f * light[0], 215.0f * light[1], 230.0f * light[2]};
+    // Sheets: bands of heavier rain that the wind carries through, so it never falls evenly.
+    const float wlen = std::max(std::hypot(w.wind[0], w.wind[1]), 1e-3f);
+    const float wx = w.wind[0] / wlen, wz = w.wind[1] / wlen;
+    auto        sheets = [&](float x, float z) {
+        const float along = (x * wx + z * wz) - static_cast<float>(tick) * (0.5f + 1.2f * storm);
+        const float across = -x * wz + z * wx;
+        const float n = 0.5f + 0.5f * std::sin(0.035f * along + 1.7f * std::sin(0.013f * across + 0.002f * static_cast<float>(tick)));
+        return 0.6f + 0.6f * n * n;
+    };
+    // Gusts turn the slant: slow, and a little different from place to place.
+    auto gust = [&](float x, float z) {
+        return 1.0f + 0.35f * std::sin(0.011f * x + 0.017f * z + 0.021f * static_cast<float>(tick)) * (0.4f + w.gust);
+    };
+    Mesh m;
+    // Three layers, each a box of drops falling and drifting with the wind, wrapped around a centre that follows
+    // Toan (the camera sits 70-100 behind him, ~15 tall):
+    //   near: few, big and blurred, passing right by the lens; main: around him; far: fine, out to the haze, where
+    //   the hills hide them.
+    struct Layer {
+        float          count, half, span, around, len, width, widen, alpha, from, to, fade_in, fade_out;
+        std::uint32_t  seed;
+    };
+    const Layer layers[3] = {
+        {260.0f, 22.0f, 40.0f, 0.0f, 2.4f, 0.10f, 0.0f, 16.0f, 2.0f, 6.0f, 22.0f, 30.0f, 0x51edu},          // near the lens
+        {5200.0f, 75.0f, 80.0f, 25.0f, 1.0f, 0.05f, 0.0014f, 52.0f, 12.0f, 30.0f, 140.0f, 190.0f, 0x3a11u}, // around Toan
+        {3200.0f, 230.0f, 160.0f, 60.0f, 2.6f, 0.05f, 0.0016f, 26.0f, 150.0f, 185.0f, 300.0f, 360.0f, 0x9f3u}, // far
+    };
+    for (int l = 0; l < 3; l++) {
+        const Layer &L = layers[l];
+        const int    count = static_cast<int>(L.count * (0.95f + 0.45f * storm) * amount);
+        const float  half = L.half, span = L.span;
+        const bool   lens = l == 0;
+        const float  centre[2] = {lens ? view.cam[0] + view.forward[0] * 14.0f : view.feet[0] + view.forward[0] * L.around,
+                                  lens ? view.cam[2] + view.forward[2] * 14.0f : view.feet[1] + view.forward[2] * L.around};
+        const float  top = (lens ? view.cam[1] : std::max(view.ground, view.cam[1])) + span * 0.55f;
+        for (int i = 0; i < count; i++) {
+            std::uint32_t s = static_cast<std::uint32_t>(i) * 0x85ebca6bu + L.seed;
+            const float   x0 = Unit(s) * 2.0f * half, z0 = Unit(s) * 2.0f * half, y0 = Unit(s) * span;
+            const float   size = Unit(s);                       // most drops small, a few big
+            const float   big = size * size * size;
+            const float   speed = (1.6f + 0.5f * storm) * (0.75f + 0.25f * Unit(s) + 0.4f * big); // world units a frame
+            const float   drift = 0.8f + 0.4f * Unit(s);       // each drop takes the wind a little differently
+            const double  fall = y0 + speed * tick;
+            const double  ax = x0 + speed * drift * g_motion.rain[0] - (centre[0] - half), az = z0 + speed * drift * g_motion.rain[1] - (centre[1] - half);
+            const float   a[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), top - static_cast<float>(WrapD(fall, span)),
+                                  centre[1] - half + static_cast<float>(WrapD(az, 2.0f * half))};
+            if (Covered(a[0], a[1], a[2], 0.5f)) {
+                continue; // under the arch, the porch, the eaves
+            }
+            const float dx = a[0] - view.cam[0], dy = a[1] - view.cam[1], dz = a[2] - view.cam[2];
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const float fade = Smooth(L.from, L.to, dist) * (1.0f - Smooth(L.fade_in, L.fade_out, dist));
+            if (fade <= 0.0f) {
+                continue;
+            }
+            const float len = speed * (1.3f + 0.3f * storm) * L.len * (0.6f + 0.8f * Unit(s) + 0.6f * big);
+            const float tilt = slant * drift * gust(a[0], a[2]);
+            const float b[3] = {a[0] + w.wind[0] * tilt * len, a[1] - len, a[2] + w.wind[1] * tilt * len};
+            // Mostly faint, a few catching the light.
+            const float bright = 0.35f + 0.65f * std::pow(Unit(s), 2.2f);
+            const float alpha = L.alpha * bright * (1.0f + 0.6f * big) * std::min(1.0f, 0.4f + amount) * fade * sheets(a[0], a[2]);
+            const float width = (L.width + dist * L.widen) * (0.75f + 0.7f * big) * 2.2f; // the soft edge eats about half
+            Ribbon(m, a, b, width, view.cam, rgb, alpha, alpha);
+        }
+    }
+    DrawWorld(m, tex.streak, true, true);
+    m.v.clear();
+    m.i.clear();
     // Splashes: as each drop lands, a few droplets spray out a few centimetres (Toan is ~15 units, so 1 unit is about
     // 10 cm) and fall back within about six frames, and a faint thin ring spreads and is gone in a fifth of a second.
     // Tinted like the rain and see-through. On the Georama grid they sit on its ground (none on water); off it, at
@@ -1001,7 +1392,7 @@ void DrawRain(const View &view, const Weather &w, float amount, const float ligh
             }
         }
         const float age = phase * period; // frames since this drop landed
-        if (age >= kRingLife) {
+        if (age >= kRingLife || Covered(cx, y, cz, 4.0f)) {
             continue;
         }
         const float dx = cx - view.cam[0], dy = y - view.cam[1], dz = cz - view.cam[2];
@@ -1175,28 +1566,6 @@ void Fill(std::vector<gfx::Vertex2D> &out, const float rgb_in[3], float top, flo
     const std::uint8_t ab = Byte(std::clamp(bottom, 0.0f, 1.0f) * 128.0f);
     const std::uint8_t as[4] = {at, at, ab, ab};
     Quad2D(out, x, y, rgb, as);
-}
-
-// The far rain: fine streaks on the screen, under the 3D drops.
-void AddFarRain(std::vector<gfx::Vertex2D> &out, float storm, float amount, const float light[3]) {
-    const int          count = static_cast<int>((120.0f + 100.0f * storm) * amount);
-    const float        slant = 0.1f + 0.2f * storm;
-    const double       t = static_cast<double>(g_motion.tick);
-    const std::uint8_t rgb[3] = {Byte(200 * light[0]), Byte(210 * light[1]), Byte(228 * light[2])};
-    for (int i = 0; i < count; i++) {
-        std::uint32_t s = static_cast<std::uint32_t>(i) * 0x85ebca6bu + 0xa11u;
-        const float   x0 = Unit(s) * (kWidth + 200.0f), y0 = Unit(s) * kHeight;
-        const float   speed = 10.0f + 3.0f * storm + Unit(s) * 5.0f;
-        const float   len = 11.0f + 5.0f * storm + Unit(s) * 10.0f;
-        const double  fall = y0 + speed * t;
-        const float   y = static_cast<float>(WrapD(fall, kHeight + len)) - len;
-        const float   x = static_cast<float>(WrapD(x0 + slant * fall, kWidth + 200.0f)) - 100.0f;
-        const float   xs[4] = {x, x + 0.8f, x + 0.8f + slant * len, x + slant * len};
-        const float   ys[4] = {y, y, y + len, y + len};
-        const std::uint8_t a = Byte((14.0f + Unit(s) * 18.0f) * std::min(1.0f, 0.4f + amount));
-        const std::uint8_t as[4] = {static_cast<std::uint8_t>(a / 5), static_cast<std::uint8_t>(a / 5), a, a};
-        Quad2D(out, xs, ys, rgb, as);
-    }
 }
 
 void DrawScreen(const std::vector<gfx::Vertex2D> &quads) {
@@ -1388,8 +1757,83 @@ std::shared_ptr<const audio::PcmTrack> Loop(const Stereo &raw, std::size_t fade,
     return track;
 }
 
-enum Loops { kLightRain, kHeavyRain, kWindLoop, kLoops };
-constexpr const char *kLoopNames[kLoops] = {"rain_light", "rain_heavy", "wind"};
+// Thunder. The game's own thunder sounds live in a sound set it loads only for its storm scenes, so in a town they
+// play nothing: the mod makes its own. Deep noise rolls in swells that fade one after another; a near strike opens
+// with a crack and a boom.
+Stereo Rumble(std::size_t n, std::mt19937 &rng, bool near) {
+    std::uniform_real_distribution<float> u(0.0f, 1.0f), white(-1.0f, 1.0f);
+    Stereo                                out(n);
+    const float                           seconds = static_cast<float>(n) / kRate;
+    const float                           onset = near ? 0.05f : 0.35f + 0.3f * u(rng);
+    const int                             rolls = 4 + static_cast<int>(u(rng) * 4.0f);
+    std::vector<float>                    at(rolls), size(rolls), width(rolls);
+    for (int k = 0; k < rolls; k++) {
+        at[k] = k == 0 ? onset : onset + u(rng) * seconds * 0.55f;
+        size[k] = k == 0 ? 1.0f : 0.35f + 0.6f * u(rng);
+        width[k] = (near && k == 0 ? 0.6f : 0.35f) + 0.7f * u(rng);
+    }
+    for (int side = 0; side < 2; side++) {
+        std::vector<float> &o = side == 0 ? out.l : out.r;
+        Biquad              low1 = Filter(kLowPass, near ? 170.0f : 110.0f, 0.7f), low2 = low1;
+        Biquad              grit = Filter(kBandPass, near ? 650.0f : 380.0f, 0.8f);
+        float               brown = 0.0f;
+        for (std::size_t i = 0; i < n; i++) {
+            const float t = static_cast<float>(i) / kRate;
+            float       env = 0.0f;
+            for (int k = 0; k < rolls; k++) {
+                const float d = (t - at[k]) / width[k];
+                env += size[k] * (d < 0.0f ? std::exp(-d * d * 6.0f) : std::exp(-d * 1.3f));
+            }
+            env *= 1.0f - Smooth(seconds * 0.7f, seconds, t); // gone by the end
+            const float x = white(rng);
+            brown = brown * 0.985f + x * 0.12f;
+            o[i] = (low2.Run(low1.Run(brown)) * 6.0f + (near ? 0.35f : 0.15f) * grit.Run(x)) * env;
+        }
+    }
+    if (near) { // the crack, then the boom under it
+        Stereo crack(n), boom(n);
+        for (int side = 0; side < 2; side++) {
+            Biquad high = Filter(kHighPass, 1600.0f, 0.7f), low = Filter(kLowPass, 80.0f, 0.7f), low2 = low;
+            float  brown = 0.0f;
+            for (std::size_t i = 0; i < static_cast<std::size_t>(kRate) * 2 && i < n; i++) {
+                const float t = static_cast<float>(i) / kRate;
+                const float x = white(rng);
+                (side == 0 ? crack.l : crack.r)[i] = high.Run(x) * std::exp(-t / 0.035f) * (0.7f + 0.3f * u(rng));
+                brown = brown * 0.99f + x * 0.1f;
+                const float b = t < 0.02f ? 0.0f : std::min(1.0f, (t - 0.02f) / 0.012f) * std::exp(-(t - 0.02f) / 0.45f);
+                (side == 0 ? boom.l : boom.r)[i] = low2.Run(low.Run(brown)) * b;
+            }
+        }
+        Mix(out, crack, 0.9f * Rms(out));
+        Mix(out, boom, 1.4f * Rms(out));
+    }
+    return out;
+}
+
+// A sound played once at `rms` loudness, its peaks rounded off like the loops' and its last 50 ms faded to nothing.
+std::shared_ptr<const audio::PcmTrack> Once(const Stereo &raw, float rms) {
+    const std::size_t n = raw.l.size();
+    auto              track = std::make_shared<audio::PcmTrack>();
+    track->rate = kRate;
+    track->loop = false;
+    track->samples.resize(n * 2);
+    const float       scale = rms / std::max(Rms(raw), 1e-9f);
+    const std::size_t tail = kRate / 20;
+    for (std::size_t i = 0; i < n; i++) {
+        const float fade = i + tail > n ? static_cast<float>(n - i) / static_cast<float>(tail) : 1.0f;
+        for (int side = 0; side < 2; side++) {
+            const float v = (side == 0 ? raw.l[i] : raw.r[i]) * scale * fade, a = std::abs(v);
+            const float limited = a <= 0.6f ? v : std::copysign(0.6f + 0.3f * std::tanh((a - 0.6f) / 0.3f), v);
+            track->samples[i * 2 + side] = static_cast<std::int16_t>(limited * 32767.0f);
+        }
+    }
+    return track;
+}
+
+enum Loops { kLightRain, kHeavyRain, kWindLoop, kIndoorRain, kLoops };
+constexpr const char *kLoopNames[kLoops] = {"rain_light", "rain_heavy", "wind", "rain_indoors"};
+enum Thunders { kFarThunders = 3, kThunders = 5 }; // three far rumbles, then two near strikes
+constexpr const char *kThunderNames[kThunders] = {"thunder_far_1", "thunder_far_2", "thunder_far_3", "thunder_near_1", "thunder_near_2"};
 
 // KZ_WEATHER_SOUND_DUMP=<folder>: the three loops written there as WAVs, to listen to.
 void Dump(const audio::PcmTrack &track, const char *name) {
@@ -1444,8 +1888,26 @@ void MakeLoops(std::shared_ptr<const audio::PcmTrack> out[kLoops]) {
         const std::size_t n = kRate * 12 + fade;
         out[kWindLoop] = Loop(Wind(n, rng), fade, 0.08f);
     }
+    {   // Rain on the roof, heard from inside a house: a dull, muffled patter, now and then a soft tap close by.
+        const std::size_t n = kRate * 8 + fade;
+        Stereo            mix(n);
+        Mix(mix, Hiss(n, rng, 80.0f, 900.0f, true), 0.6f);
+        Mix(mix, Drops(n, rng, 220.0f, 300.0f, 1100.0f, 6.0f, 22.0f), 0.8f);
+        Mix(mix, Drops(n, rng, 3.0f, 700.0f, 1600.0f, 10.0f, 30.0f), 0.35f);
+        out[kIndoorRain] = Loop(mix, fade, 0.05f);
+    }
     for (int k = 0; k < kLoops; k++) {
         Dump(*out[k], kLoopNames[k]);
+    }
+}
+
+void MakeThunder(std::shared_ptr<const audio::PcmTrack> out[kThunders]) {
+    std::mt19937 rng(0x7d0e5u);
+    for (int k = 0; k < kThunders; k++) {
+        const bool        near = k >= kFarThunders;
+        const std::size_t n = static_cast<std::size_t>(kRate) * (near ? 7 : 6);
+        out[k] = Once(Rumble(n, rng, near), near ? 0.2f : 0.15f);
+        Dump(*out[k], kThunderNames[k]);
     }
 }
 
@@ -1454,6 +1916,9 @@ struct Audio {
     std::shared_ptr<const audio::PcmTrack> track[kLoops];
     audio::StreamChannel                  *channel[kLoops] = {};
     float                                  volume[kLoops] = {};
+    std::shared_ptr<const audio::PcmTrack> thunder[kThunders];
+    audio::StreamChannel                  *strike[kThunders] = {}; // one each, so a strike never cuts off another
+    float                                  strike_volume[kThunders] = {};
     bool                                   ready = false;
     std::chrono::steady_clock::time_point  beat{};
 };
@@ -1467,12 +1932,16 @@ Audio &Sound() {
 // The watcher, on its own thread: makes the loops (so the town doesn't stall), then fades them out whenever the
 // town stops drawing (a door, a dungeon, the title, a load), which no call of ours would see.
 void Watch(Audio &a) {
-    std::shared_ptr<const audio::PcmTrack> made[kLoops];
+    std::shared_ptr<const audio::PcmTrack> made[kLoops], thunder[kThunders];
     MakeLoops(made);
+    MakeThunder(thunder);
     {
         std::lock_guard lock(a.mutex);
         for (int k = 0; k < kLoops; k++) {
             a.track[k] = made[k];
+        }
+        for (int k = 0; k < kThunders; k++) {
+            a.thunder[k] = thunder[k];
         }
         a.ready = true;
     }
@@ -1497,6 +1966,46 @@ void Watch(Audio &a) {
                 a.channel[k]->SetVolume(a.volume[k], a.volume[k]);
             }
         }
+        for (int k = 0; k < kThunders; k++) { // a roll of thunder going on fades with the rest
+            if (a.strike[k] == nullptr || a.strike[k]->State() != audio::StreamState::Playing) {
+                continue;
+            }
+            a.strike_volume[k] *= 0.6f;
+            if (a.strike_volume[k] <= 0.002f) {
+                a.strike[k]->Stop();
+            } else {
+                a.strike[k]->SetVolume(a.strike_volume[k], a.strike_volume[k]);
+            }
+        }
+    }
+}
+
+// A strike's thunder (Lightning picks when): far ones rumble softer, near ones crack and boom. `which` picks among
+// the made sounds, and a little of where it sits left to right.
+void Thunder(float far, int which) {
+    Audio          &a = Sound();
+    std::lock_guard lock(a.mutex);
+    if (!a.ready) {
+        return;
+    }
+    const bool  near = far < 0.2f;
+    const int   k = near ? kFarThunders + which % (kThunders - kFarThunders) : which % kFarThunders;
+    const float level = near ? 1.0f : 0.95f - 0.45f * far;
+    const float pan = kPi / 4.0f + (static_cast<float>(which % 3) - 1.0f) * 0.25f;
+    if (a.strike[k] == nullptr) {
+        a.strike[k] = new audio::StreamChannel; // shortcut: leaked with the rest, as above
+        a.strike[k]->Open(a.thunder[k]);
+        a.strike[k]->SetLoop(false);
+        audio::DefaultMixer().AddStreamChannel(a.strike[k]);
+    }
+    audio::StreamChannel &c = *a.strike[k];
+    c.Stop();
+    c.Seek(0);
+    a.strike_volume[k] = level;
+    c.SetVolume(level * std::cos(pan) * 1.4142f, level * std::sin(pan) * 1.4142f);
+    c.Play();
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+        std::fprintf(stderr, "weather: thunder %s, level %.2f\n", kThunderNames[k], level);
     }
 }
 
@@ -1547,6 +2056,7 @@ void WeatherSound(const Weather &w) {
     want[kLightRain] = Smooth(0.0f, 0.12f, rain) * (0.5f + 0.5f * Smooth(0.0f, 0.5f, rain)) * (1.0f - 0.6f * heavy);
     want[kHeavyRain] = Smooth(0.0f, 0.15f, rain) * heavy * (0.8f + 0.2f * w.storm);
     want[kWindLoop] = std::max({w.sand * 0.85f, w.storm * w.wet * (0.3f + 0.6f * w.snow), w.snow * w.wet * 0.18f, w.cloud * w.gust * 0.1f});
+    want[kIndoorRain] = 0.0f;
     SoundStep(want);
 }
 
@@ -1554,9 +2064,22 @@ bool InTown(int town) {
     return SaveData != nullptr && town >= TOWN_NORUNE && town <= TOWN_MUSKA_LACKA;
 }
 
+// How soaked the town being drawn is, from WeatherSky (before its world) to WeatherDraw (after it); 0 elsewhere,
+// so figures in houses, dungeons and menus keep their look.
+float g_figures_soaked = 0.0f;
+
 // Soaked ground and walls darken (render/draw3d_visual.cpp asks for each town surface it draws): the ground, e0Nb..,
-// by up to 30%, houses, roofs and trees, e0Nt.., by 13%. Muska Lacka never gets rain.
+// by up to 30%, houses, roofs and trees, e0Nt.., by 13%. Muska Lacka never gets rain. Toan and the townsfolk out in
+// it darken by 22%: left bright, they glowed against the dark ground once the near grass gave way to it.
 void WetShade(std::string_view name, gfx::MeshConstants &constants) {
+    if (g_figures_soaked > 0.0f && dc::render::PortTextureIsFigure(name)) {
+        const float keep = 1.0f - g_figures_soaked * 0.22f;
+        for (int c = 0; c < 3; c++) {
+            constants.diffuse[c] *= keep;
+            constants.ambient_material[c] *= keep;
+        }
+        return;
+    }
     if (name.size() < 4 || (name[0] | 0x20) != 'e' || name[1] != '0' || name[2] < '1' || name[2] > '3') {
         return;
     }
@@ -1583,11 +2106,19 @@ void WetShade(std::string_view name, gfx::MeshConstants &constants) {
 
 // The sky over the game's painted one: drifting clouds lit by the hour, an overcast in bad weather (pale before
 // snow), lightning bolts in storms.
+// Before the town's far pass (editloop.cpp), which draws Toan and the townsfolk far from the camera before the sky:
+// WeatherSky would be too late for them.
+void WeatherFigures(int town) {
+    g_figures_soaked = InTown(town) ? Current(town).soaked : 0.0f;
+}
+
 void WeatherSky(int town) {
+    g_figures_soaked = 0.0f;
     if (!InTown(town)) {
         return;
     }
     const Weather   w = Current(town);
+    g_figures_soaked = w.soaked;
     const Textures &tex = Make();
     const View      view = ViewNow();
     float           light[3];
@@ -1655,22 +2186,385 @@ void WeatherSky(int town) {
     }
 }
 
+bool EdVillagerOnSchedule(int slot); // game/editloop3.cpp (weather_villagers.patch)
+
+// Whether the weather keeps the townsfolk at home: steady rain or a blizzard, not a drizzle or a gentle snowfall.
+// The game's own villager schedule asks (EdSelectVillager, through weather_villagers.patch): nobody goes out on the
+// daily round, so everyone whose house stands counts as home, and the houses show them as they always do.
+bool WeatherKeepsIndoors(int town) {
+    if (!InTown(town) || town == TOWN_MUSKA_LACKA) {
+        return false;
+    }
+    const Weather w = Current(town);
+    return w.wet * (1.0f - w.snow) >= 0.3f || w.snow * w.storm >= 0.5f;
+}
+
+// The spot outside the door of villager slot `slot`'s house, where Toan stands to go in: the house's door event
+// point, placed with the house as EdSearchEvent places it.
+bool HouseDoor(int slot, float out[4]) {
+    const VILLAGER_INFO &info = EdVillagerInfo[slot];
+    if (info.character_no < 0 || EditMapInfo == nullptr || pEditGround == nullptr) {
+        return false;
+    }
+    CMapObject *house = pEditGround->GetPartsObject(info.character_no);
+    if (house == nullptr) {
+        return false;
+    }
+    ED_EVENT_POINT *point = EditMapInfo->work.events.points;
+    for (int k = 0; k < 256; k++, point++) {
+        if (point->enabled == 0 || point->event_type != ED_EVENT_POINT_DOOR || point->parts_no != info.character_no) {
+            continue;
+        }
+        sceVu0FVECTOR position, rotation;
+        sceVu0CopyVector(position, point->position);
+        sceVu0CopyVector(rotation, point->rotation);
+        GetPosRot(house, position, rotation);
+        sceVu0CopyVector(out, position);
+        return true;
+    }
+    return false;
+}
+
+// Villagers running home out of the rain, by slot.
+struct Homeward {
+    bool  going = false, arrived = false;
+    float door[4] = {};
+    int   frames = 0;
+};
+Homeward g_homeward[10];
+
+// Fades villager `villager` a step toward gone (the game's own fade gives back 8 a frame: gone in about 16 frames),
+// then drops it as the game drops villagers it no longer draws (editloop.cpp, time change).
+void FadeAway(int slot, CNPCharacter &villager) {
+    villager.ambient_offset[3] -= 16.0f;
+    if (villager.ambient_offset[3] > 0.0f) {
+        return;
+    }
+    villager.ambient_offset[3] = 0.0f;
+    villager.initialized = false;
+    g_homeward[slot] = Homeward{};
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+        std::fprintf(stderr, "weather: villager %d (%s) went home out of the rain\n", slot, EdVillagerInfo[slot].name);
+    }
+}
+
+// When the rain sets in while Toan is out, those out on their daily round run for their own front door and go in
+// (they are home now, and the house shows them when Toan visits); one whose house has no door near fades where they
+// stand. Those an event put out stay, and nobody goes in the middle of a talk or a scene. They come out again the
+// next time the game picks who is out (a house visit, the time of day) once it has stopped.
+void SendHome(int town) {
+    static int listed = -1, in_town = 0;
+    in_town = listed == town ? in_town : in_town + 1;
+    if (in_town == 200 && listed != town && EditMapInfo != nullptr && pEditGround != nullptr && std::getenv("KZ_WEATHER_LOG") != nullptr) {
+        listed = town; // the doors, to test with (pos x y z)
+        ED_EVENT_POINT *point = EditMapInfo->work.events.points;
+        for (int k = 0; k < 256; k++, point++) {
+            CMapObject *house = point->parts_no >= 0 ? pEditGround->GetPartsObject(point->parts_no) : nullptr;
+            if (point->enabled == 0 || point->event_type != ED_EVENT_POINT_DOOR || house == nullptr) {
+                continue;
+            }
+            sceVu0FVECTOR position, rotation;
+            sceVu0CopyVector(position, point->position);
+            sceVu0CopyVector(rotation, point->rotation);
+            GetPosRot(house, position, rotation);
+            std::fprintf(stderr, "weather: door %s (house %d) at %.0f %.0f %.0f turned %.2f\n", point->destination, point->parts_no,
+                         position[0], position[1], position[2], rotation[1]);
+        }
+        for (int i = 0; i < 10; i++) {
+            if (EdVillager[i].initialized) {
+                std::fprintf(stderr, "weather: villager %d %s house %d schedule %d\n", i, EdVillagerInfo[i].name, EdVillagerInfo[i].character_no,
+                             EdVillagerOnSchedule(i) ? 1 : 0);
+            }
+        }
+    }
+    const bool rain = GameMode == ED_MODE_WALK && WeatherKeepsIndoors(town);
+    for (int i = 0; i < 10; i++) {
+        CNPCharacter &villager = EdVillager[i];
+        Homeward     &home = g_homeward[i];
+        if (!villager.initialized || villager.frame == nullptr) {
+            home = Homeward{};
+            continue;
+        }
+        if (!rain || !EdVillagerOnSchedule(i)) {
+            continue;
+        }
+        sceVu0FVECTOR at;
+        villager.GetPosition(at);
+        if (!home.going) {
+            int             index = -1, set = 0;
+            tagMOTION_TYPE *walk = villager.GetMotionParam(1, &index, nullptr, nullptr, &set);
+            if (walk == nullptr || walk->motion_info == nullptr || !HouseDoor(i, home.door) ||
+                std::hypot(home.door[0] - at[0], home.door[2] - at[2]) > 450.0f) {
+                FadeAway(i, villager); // no walk, no door, or too far to see them get there
+                continue;
+            }
+            while (villager.CheckSeq() != 0) { // drop their stroll
+                villager.NextSeq();
+            }
+            const float speed = std::max(EdVillagerInfo[i].move_speed, 0.5f) * 2.2f;
+            villager.SetSeq(home.door, speed);
+            villager.SetWait(60 * 60); // and stay put there, so the game sends them nowhere else while they go in
+            EdVillagerInfo[i].initial_motion = 1; // a standing villager walks too (the game pins those to their spot)
+            home.going = true;
+            home.frames = 0;
+            if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+                std::fprintf(stderr, "weather: villager %d (%s) runs home, %.0f away\n", i, EdVillagerInfo[i].name,
+                             std::hypot(home.door[0] - at[0], home.door[2] - at[2]));
+            }
+        }
+        home.frames++;
+        villager.sequence_enabled = 1;
+        int             index = -1, set = 0;
+        tagMOTION_TYPE *walk = villager.GetMotionParam(1, &index, nullptr, nullptr, &set);
+        if (walk != nullptr && walk->motion_info != nullptr && villager.motion_no == 1) {
+            villager.SetMotionSpeed(walk->motion_info[index].speed * 1.8f); // the walk, quickened to a run
+        }
+        // At the door (or stuck on the way for twelve seconds): in they go.
+        const float left = std::hypot(home.door[0] - at[0], home.door[2] - at[2]);
+        if (left < 4.0f || home.frames > 60 * 12) {
+            if (!home.arrived && std::getenv("KZ_WEATHER_LOG") != nullptr) {
+                std::fprintf(stderr, "weather: villager %d at the door after %d frames, %.0f short\n", i, home.frames, left);
+            }
+            home.arrived = true;
+            FadeAway(i, villager);
+        }
+    }
+}
+
+// ---- The townsfolk at home in the rain ----------------------------------------------------------------------
+// The game's houses don't seat their residents by themselves, so when Toan steps into a house while the rain keeps
+// its people in, the mod seats them in the room (SeatResidents). A house runs its own script, not the town's, so a
+// talk to one of them runs the town's (WeatherEventProgram): their own lines, their requests, as out in the street.
+
+// A copy of the town's event script and its message file, kept for talks indoors. 64-byte blocks: the script
+// machine and the message window read them in place, as they read the game's own copies.
+struct alignas(64) Block {
+    std::uint8_t bytes[64];
+};
+struct TownScript {
+    std::string        key; // which town's (data folder + map name + language)
+    std::vector<Block> program, messages;
+};
+TownScript g_town_script;
+bool       g_seated[10] = {};         // villager slots the mod seated in this room
+
+// The seated people's models and motions live here, not in the room's villager memory: the house runs its events
+// in scratch memory that starts where that ends, and the first one would write over them.
+CDataAlloc2<1> &SeatArena() {
+    constexpr int kQuads = 16 * 1024 * 1024 / 16; // 16 MiB: a villager takes a few hundred KiB
+    static auto  *storage = new Block[kQuads * 16 / sizeof(Block)]; // shortcut: kept for the whole run
+    static auto  *arena = new CDataAlloc2<1>(kQuads);
+    arena->base = reinterpret_cast<u_char *>(storage);
+    arena->limit = kQuads;
+    return *arena;
+}
+short     *g_house_messages = nullptr; // the house's message file while the town's stands in for a talk
+
+// Reads a data file whole into blocks, with room for the language layer's rewrite (it fits the sectors read).
+bool ReadBlocks(const std::string &path, std::vector<Block> &out) {
+    std::vector<std::uint8_t> raw;
+    if (!dc::data::DataReadReadFile(path, raw) || raw.empty()) {
+        return false;
+    }
+    const std::size_t bytes = (raw.size() + 2047) / 2048 * 2048 + 2048;
+    out.assign(bytes / sizeof(Block), Block{});
+    int size = 0;
+    return LoadFile2(const_cast<char *>(path.c_str()), out.data(), &size, 0) != 0 && size > 0 &&
+           static_cast<std::size_t>(size) <= bytes;
+}
+
+const TownScript *TownScriptNow() {
+    const std::string key = std::string(EditDataDir) + "|" + EditMapName + "|" + std::to_string(LanguageCode);
+    if (g_town_script.key != key) { // the same files the town's LoadScript (editloop.cpp) reads
+        g_town_script = TownScript{};
+        const std::string program = std::string(EditDataDir) + "event.stb";
+        const std::string messages = std::format("{}{}_{}.mes", EditDataDir, EditMapName, LanguageCode);
+        if (!ReadBlocks(program, g_town_script.program)) {
+            return nullptr;
+        }
+        ReadBlocks(messages, g_town_script.messages);
+        g_town_script.key = key;
+    }
+    return g_town_script.program.empty() ? nullptr : &g_town_script;
+}
+
+// The house the room belongs to: the town door whose room this is.
+int HouseOfRoom() {
+    if (EdInInfo == nullptr || EditMapInfo == nullptr) {
+        return -1;
+    }
+    const std::string_view room = EdInInfo->name;
+    ED_EVENT_POINT        *point = EditMapInfo->work.events.points;
+    for (int k = 0; k < 256; k++, point++) {
+        if (point->enabled == 0 || point->event_type != ED_EVENT_POINT_DOOR || point->parts_no < 0 || point->destination[0] == '\0') {
+            continue;
+        }
+        const std::string folder = "/" + std::string(point->destination, strnlen(point->destination, sizeof(point->destination))) + "/";
+        if (room.find(folder) != std::string_view::npos) {
+            return point->parts_no;
+        }
+    }
+    return -1;
+}
+
+// Seats the house's people who are home out of the rain (the game's own test, EdCheckVillagerIn: their house stands,
+// their Atla is in it, no scene has them out), a few steps into the room facing Toan as he comes in; up to three,
+// and only while the room's character memory has plenty of room for them (running out would stop the game).
+void SeatResidents(int town) {
+    for (bool &seated : g_seated) {
+        seated = false;
+    }
+    if (!WeatherKeepsIndoors(town) || EditMapInfo == nullptr || EdExchangeInfo.player == nullptr) {
+        return;
+    }
+    const int house = HouseOfRoom();
+    if (house < 0) {
+        return;
+    }
+    SeatArena().used = 0; // this room's people only: the last room's are gone with it
+    sceVu0FVECTOR at;
+    EdExchangeInfo.player->GetPosition(at);
+    const float facing = EdExchangeInfo.player->GetRotation()->y;
+    const float ahead[2] = {std::sin(facing), std::cos(facing)}, side[2] = {ahead[1], -ahead[0]};
+    int         placed = 0;
+    for (int k = 0; k < 16 && placed < 3; k++) {
+        VILLAGER_INFO &info = EditMapInfo->villagers[k];
+        if (info.name[0] == '\0' || info.character_no != house || EdCheckVillagerIn(k, &info) == 0) {
+            continue;
+        }
+        int slot = -1;
+        bool here = false;
+        for (int s = 0; s < 10; s++) {
+            // already in the room: most houses seat their family themselves, from the house's character pack
+            // ("e08p04a.cfg" is p04a), under names the Weather patch keeps (editloop3.cpp)
+            here = here || (EdVillager[s].initialized && std::string_view(EdVillager[s].resource_name).find(info.name) != std::string_view::npos);
+            if (slot < 0 && !EdVillager[s].initialized) {
+                slot = s;
+            }
+        }
+        std::vector<std::uint8_t> chr;
+        char directory[64];
+        GetEditDataDir(directory);
+        if (here || slot < 0 || !dc::data::DataReadReadFile(std::format("{}chara/{}.chr", directory, info.name), chr)) {
+            continue;
+        }
+        CDataAlloc2<1> &arena = SeatArena();
+        const long      need = static_cast<long>(chr.size() / 16) * 2 + 4096; // quadwords, with a wide margin
+        if (arena.limit - arena.used < need) {
+            if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+                std::fprintf(stderr, "weather: no room to seat %s in the house (%d quads free)\n", info.name, arena.limit - arena.used);
+            }
+            break;
+        }
+        CNPCharacter &villager = EdVillager[slot];
+        villager.texture_block = slot + 54; // as the game's _LOAD_IN_VILLAGER (editloop3.cpp)
+        EdLoadVillager(info.name, &villager, &arena);
+        if (!villager.initialized || villager.frame == nullptr) {
+            continue;
+        }
+        std::snprintf(villager.resource_name, sizeof(villager.resource_name), "%s", info.name); // loading clears it
+        EdVillagerInfo[slot] = info;
+        villager.map_parts_no = info.character_no;
+        villager.villager_id = info.index;
+        villager.near_camera = true;
+        villager.draw_enabled = true;
+        villager.event_status = 1;
+        villager.ambient_offset[3] = 128.0f;
+        const float across = placed == 0 ? 0.0f : (placed == 1 ? 14.0f : -14.0f);
+        villager.SetPosition(at[0] + ahead[0] * 30.0f + side[0] * across, at[1], at[2] + ahead[1] * 30.0f + side[1] * across);
+        villager.SetRotation(0.0f, facing + kPi, 0.0f);
+        villager.SetMotion(0, 0);
+        g_seated[slot] = true;
+        placed++;
+        if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+            std::fprintf(stderr, "weather: %s is home out of the rain, in slot %d\n", info.name, slot);
+        }
+    }
+}
+
+// The program for each event the house starts (game/edit_in.cpp): a talk to one of the people the mod seated runs
+// in the town's script, with the town's messages in the event window; anything else in the house's own.
+char *WeatherEventProgram(int event_no, char *house) {
+    if (g_house_messages != nullptr) { // a talk of theirs before: the house's messages back
+        EditEventMes1.SetBuff(g_house_messages);
+        g_house_messages = nullptr;
+    }
+    CNPCharacter *talker = EdNowTalkChara();
+    const long    slot = talker == nullptr ? -1 : talker - EdVillager;
+    if (slot < 0 || slot >= 10 || !g_seated[slot] || !talker->initialized ||
+        (event_no != 0x100 && event_no != EdVillagerInfo[slot].talk_event_no)) {
+        return house;
+    }
+    const TownScript *town = TownScriptNow();
+    if (town == nullptr) {
+        return house;
+    }
+    if (!town->messages.empty()) {
+        g_house_messages = EditEventMes1.buff;
+        EditEventMes1.SetBuff(reinterpret_cast<short *>(const_cast<Block *>(town->messages.data())));
+    }
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr) {
+        std::fprintf(stderr, "weather: talk %d with %s runs the town's script\n", event_no, EdVillagerInfo[slot].name);
+    }
+    return reinterpret_cast<char *>(const_cast<Block *>(town->program.data()));
+}
+
+// Inside a house in a town (each frame of the house loop, game/edit_in.cpp): while it rains outside you hear it on
+// the roof, quieter and duller than out in it, louder in a downpour. The town's loops glide out as you come in.
+void WeatherIndoors(int town) {
+    if (!InTown(town)) {
+        return;
+    }
+    const Weather w = Current(town);
+    const float   rain = w.wet * (1.0f - w.snow);
+    const float   heavy = std::max(Smooth(0.45f, 1.0f, w.wet), w.storm);
+    float         want[kLoops] = {};
+    want[kIndoorRain] = Smooth(0.0f, 0.12f, rain) * (0.5f + 0.5f * heavy) * 0.6f;
+    SoundStep(want);
+    static int seen = -1000, since = 0;
+    since = w.frame - seen > 60 ? 0 : since + 1; // frames in this room
+    seen = w.frame;
+    if (since == 0) {
+        g_house_messages = nullptr; // a new room: its own script and messages are in
+        for (bool &seated : g_seated) {
+            seated = false;
+        }
+    }
+    if (since == 20) { // the house's own start-up has seated its people by now
+        SeatResidents(town);
+    }
+    if (since == 150 && std::getenv("KZ_WEATHER_LOG") != nullptr) { // once a room: who is home
+        std::fprintf(stderr, "weather: indoors, keeps indoors %d, home:", WeatherKeepsIndoors(town) ? 1 : 0);
+        for (int i = 0; i < 10; i++) {
+            if (EdVillager[i].CheckDraw() != 0) {
+                std::fprintf(stderr, " %d:%s(house %d, model %s, id %d)", i, EdVillagerInfo[i].name, EdVillagerInfo[i].character_no, EdVillager[i].resource_name, EdVillager[i].villager_id);
+            }
+        }
+        std::fprintf(stderr, "\n");
+    }
+}
+
 // The weather in the town, drawn after it and its effects, before the HUD; false while it hides the sun (no lens
 // flare then).
 bool WeatherDraw(int town) {
+    g_figures_soaked = 0.0f; // the town's world is drawn: the HUD's figures stay as they are
     if (!InTown(town)) {
         return true;
     }
     const Weather w = Current(town);
     Advance(w);
     WeatherSound(w);
-    if (w.wet <= 0.0f && w.sand <= 0.0f && w.cloud <= 0.0f && w.soaked <= 0.0f) {
-        return true;
-    }
+    SendHome(town);
     const Textures &tex = Make();
     const View      view = ViewNow();
     float           light[3];
     SkyLight(light);
+    DrawFootprints(town, w, view, light, tex);
+    UpdateCover(town, view, 300);
+    CoverScan(town, view);
+    if (w.wet <= 0.0f && w.sand <= 0.0f && w.cloud <= 0.0f && w.soaked <= 0.0f) {
+        return true;
+    }
     std::vector<gfx::Vertex2D> quads;
     if (town == TOWN_MUSKA_LACKA) {
         DrawSand(view, w, light, tex);
@@ -1694,8 +2588,7 @@ bool WeatherDraw(int town) {
     DrawScreen(quads);
     quads.clear();
     if (rain > 0.0f) {
-        DrawRain(view, w, rain, light);
-        AddFarRain(quads, w.storm, rain, light);
+        DrawRain(view, w, rain, light, tex);
     }
     if (snow > 0.0f) {
         DrawSnow(view, w, snow, light, tex);
