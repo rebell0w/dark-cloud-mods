@@ -1,0 +1,63 @@
+diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+index b236924..36708a5 100644
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -138,6 +138,10 @@ using namespace dc::dialog;
+ using namespace dc::input;
+ using namespace dc::render;
+ 
++bool WeatherDraw(int town); // Weather mod, render/weather.cpp: rain, storms, sand; false while the sun is hidden
++void WeatherSky(int town);  // Weather mod: clouds over the painted sky, overcast, lightning
++void WeatherFigures(int town); // Weather mod: Toan and the townsfolk darken with the soaked town
++
+ // The bodies are retail's, which pass string literals as char *.
+ #pragma clang diagnostic ignored "-Wwritable-strings"
+ 
+@@ -3210,6 +3214,7 @@ bool EdDrawBeyondRetailReach(int *far_marks, const GameDrawTrace &draw_trace) {
+             if (drawn) {
+                 const auto character_start = draw_trace.Start();
+                 int        shadow_on = GameMode != ED_MODE_TALK && EdSystemMesCheck() == 0;
++                WeatherFigures(NowEditMap); // Weather mod: the far pass draws them before the sky
+                 EdDrawCharacter(Chara, 0, 10, EdVillager, far_marks, shadow_on, nullptr);
+                 draw_trace.Finish(GameDrawPhase::FarCharacter, character_start);
+             }
+@@ -3275,6 +3280,7 @@ void EditMainDraw() {
+             const auto sky_base_start = draw_trace.Start();
+             if (draw_sky != 0) {
+                 EdDrawSky(NowTime, SkyFrame, SunFrame, SkyBackFrame, CoopTownSkyCamera(NowCamera), EditMapInfo->sky_follow); // coop-town: her sky round her eye
++                WeatherSky(NowEditMap); // Weather mod
+             }
+ 
+             TexManager.ReloadTexture(Vif1Packet, 1);
+@@ -3658,7 +3664,8 @@ void EditMainDraw() {
+                     break;
+             }
+ 
+-            if (edit_mode_draw == 0) {
++            const bool sun_out = WeatherDraw(NowEditMap); // Weather mod: drawn over the town, under the HUD
++            if (edit_mode_draw == 0 && sun_out) {
+                 EdDrawLensFlare(NowTime, SunFrame);
+             }
+             draw_trace.Finish(GameDrawPhase::Effects, effects_start);
+diff --git a/port/src/render/weather.cpp b/port/src/render/weather.cpp
+index 483281a..d834e84 100644
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -2186,7 +2186,7 @@ void WeatherSky(int town) {
+     }
+ }
+ 
+-bool EdVillagerOnSchedule(int slot); // game/editloop3.cpp (weather_villagers.patch)
++bool EdVillagerOnSchedule(int) { return false; } // co-op build: weather_villagers.patch is left out (nobody is sent home)
+ 
+ // Whether the weather keeps the townsfolk at home: steady rain or a blizzard, not a drizzle or a gentle snowfall.
+ // The game's own villager schedule asks (EdSelectVillager, through weather_villagers.patch): nobody goes out on the
+@@ -2554,7 +2554,7 @@ bool WeatherDraw(int town) {
+     const Weather w = Current(town);
+     Advance(w);
+     WeatherSound(w);
+-    SendHome(town);
++    // Co-op build: townsfolk stay on their round in the rain (SendHome moves them, from the draw, on one copy only).
+     const Textures &tex = Make();
+     const View      view = ViewNow();
+     float           light[3];
