@@ -172,3 +172,86 @@
 +        FishingOverhaulDraw(); // Fishing Overhaul mod: the fish guide and the fight
  
          if (GameMode == ED_MODE_WALK) {
+--- a/port/src/game/editarea.cpp
++++ b/port/src/game/editarea.cpp
+@@ -374,5 +374,6 @@
+     const auto connects = [](int extra) {
+         return extra == MAP_PARTS_SUBTYPE_RIVER || extra == MAP_PARTS_SUBTYPE_BRIDGE ||
+-               extra == MAP_PARTS_SUBTYPE_ON_RIVER;
++               extra == MAP_PARTS_SUBTYPE_ON_RIVER ||
++               extra == MAP_PARTS_SUBTYPE_LAKE; // Fishing Overhaul mod: a river opens into a pond beside it
+     };
+ 
+@@ -599,7 +600,6 @@
+         };
+ 
+-        const bool blocked = std::ranges::any_of(neighbors, [](int extra) {
+-            return extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_LAKE ||
+-                   extra == MAP_PARTS_SUBTYPE_ON_RIVER;
++        const bool blocked = std::ranges::any_of(neighbors, [](int extra) { // Fishing Overhaul mod: a river may meet a pond
++            return extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_ON_RIVER;
+         });
+ 
+@@ -618,6 +618,5 @@
+                 const int extra = GetPartsExtra(i + left, j + top);
+ 
+-                if (extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_RIVER ||
+-                    extra == MAP_PARTS_SUBTYPE_ON_RIVER) {
++                if (extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_ON_RIVER) { // Fishing Overhaul mod: or a river
+                     return 0;
+                 }
+--- a/port/src/game/editground.cpp
++++ b/port/src/game/editground.cpp
+@@ -185,4 +185,9 @@
+     }
+ 
++    if (target->subtype == MAP_PARTS_SUBTYPE_LAKE) {
++        void FishingRiversRound(CEditGround *ground, float x, float y, float z, int width, int height); // Fishing Overhaul mod
++        FishingRiversRound(this, x, y, z, width, height);
++    }
++
+     if (target->subtype == MAP_PARTS_SUBTYPE_ROAD) {
+         SetRoadParts(x, y, z, 0, 0);
+@@ -405,4 +410,9 @@
+         SetRoadParts(position[0], position[1], position[2], -1, 0);
+         SetRoadParts(position[0], position[1], position[2], 0, -1);
++    }
++
++    if (parts[parts_id].subtype == MAP_PARTS_SUBTYPE_LAKE) {
++        void FishingRiversRound(CEditGround *ground, float x, float y, float z, int width, int height); // Fishing Overhaul mod
++        FishingRiversRound(this, 1.0f + position[0], position[1], 1.0f + position[2], parts[parts_id].GetWidth(), parts[parts_id].GetHeight());
+     }
+ 
+@@ -950,4 +960,7 @@
+         distance = std::max(distance, detail);
+     }
++
++    void FishingJoinWater(CEditGround *ground); // Fishing Overhaul mod: a river that reaches a pond runs into it
++    FishingJoinWater(this);
+ 
+     for (CMapParts &fixed : fixed_parts) {
+--- a/port/src/game/edit.cpp
++++ b/port/src/game/edit.cpp
+@@ -2271,4 +2271,7 @@
+     setbilinear(0);
+     EditSystemMes.DrawMesWin();
++
++    void FishingHelpMesDrawn(int mes_no); // Fishing Overhaul mod: the Fish Guide line in the fishing help window
++    FishingHelpMesDrawn(HelpMesNo);
+ }
+ 
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -121,4 +121,6 @@
+ }
+ 
++void FishingVisualBuilt(const Draw3DVisual &visual); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++
+ void Draw3DFinishVisual(Draw3DVisual &visual) {
+     const dc::platform::load_profile::Span profile(dc::platform::load_profile::Kind::Mesh);
+@@ -126,4 +128,5 @@
+         return;
+     }
++    FishingVisualBuilt(visual); // Fishing Overhaul mod: keeps the triangles of the ground a river may carve
+     if (visual.cache_strip_runs_on_finish) {
+         BuildStripRuns(visual);

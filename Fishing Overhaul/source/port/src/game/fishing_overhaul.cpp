@@ -17,6 +17,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <map>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,15 @@
 #include "editloop3.hpp"
 #include "dataalloc.hpp"
 #include "editloop.hpp"
+#include "collision.hpp"
+#include "editarea.hpp"
+#include "editground.hpp"
+#include "frame.hpp"
+#include "framevu1.hpp"
+#include "mapparts.hpp"
+#include "mathutil.hpp"
+#include "vector3.hpp"
+#include "render/draw3d.hpp"
 #include "fish.hpp"
 #include "fishing.hpp"
 #include "fishing_race.hpp"
@@ -103,6 +114,9 @@ struct Place {
     std::array<float, 4> fish_area{};            // where the fish swim: min x, min z, max x, max z
     std::array<float, 2> water{-13.0f, -45.0f}; // the water's level near and far, below the angler (the towns': -13, -30 to -45)
     float                radius = 30.0f;         // how near his place Cross starts fishing
+    bool                 river = false;          // anywhere on the bank of this town's Georama rivers: angler, fish_area and
+                                                 // water are found where he stands
+    std::vector<int>     joins;                  // spots in a pond (Georama lake) a river reaching it shares its fish with
 };
 
 struct Spot {
@@ -519,6 +533,20 @@ Data Defaults() {
                        {Sp(23, 30), Sp(24, 30, {1, 1.5f, 1, 1}), Sp(25, 25), Sp(26, 25, {1, 1, 1, 1.5f}), Sp(7, 15, {1, 1, 2, 1}),
                         Sp(27, 6, {0, .5f, 1.5f, 0})}});
     d.spots.back().place = {0, {105, 0, 380, 1.571f}, {155, 320, 275, 440}};
+    // spot 6: Norune's Georama river, from any bank (Cross there); where it runs into the pond, the pond's fish come too
+    constexpr std::array<float, 4> kNight = {0, .5f, 1.5f, 0};
+    d.spots.push_back({"Norune River", 4, 1,
+                       {Sp(26, 30), Sp(1, 25), Sp(28, 20, {1.5f, 1, 1, 1.2f}), Sp(7, 15, {1, 1, 2, 1}), Sp(30, 15),
+                        Sp(25, 10, kAny, {1, 2, 2, 1, 1}), Sp(27, 4, kNight)}});
+    d.spots.back().place.town = 0;
+    d.spots.back().place.river = true;
+    d.spots.back().place.joins = {0, 5};
+    // spot 7: Matataki's Georama river, from any bank
+    d.spots.push_back({"Matataki Stream", 5, 1,
+                       {Sp(28, 30, {1.5f, 1, 1, 1.2f}), Sp(30, 25), Sp(4, 25), Sp(10, 15, {1, 2, 1, 1}), Sp(29, 15),
+                        Sp(31, 8, kNight), Sp(9, 6, kAny, {1, 2.5f, 2.5f, 1, 1})}});
+    d.spots.back().place.town = 1;
+    d.spots.back().place.river = true;
 
     // Tackle: rods are bought with fishing points at the guide; lures come from prizes.
     d.rods = Rods();
@@ -914,6 +942,14 @@ Place ReadPlace(const Json &j) {
     }
     p.water = Floats(j, "water", p.water);
     p.radius = std::clamp(Num(j, "radius", p.radius), 5.0f, 200.0f);
+    p.river = j.value("river", false);
+    if (j.contains("joins") && j["joins"].is_array()) {
+        for (const Json &s : j["joins"]) {
+            if (s.is_number_integer()) {
+                p.joins.push_back(s.get<int>());
+            }
+        }
+    }
     return p;
 }
 
@@ -954,8 +990,13 @@ Json ToJson(const Data &d) {
         doc["spots"][std::to_string(n)] = {{"name", spot.name}, {"count", spot.count}, {"rain_bonus", spot.rain_bonus}, {"fish", fish}};
         if (const Place &p = spot.place; p.town >= 0) {
             auto r = [](auto a) { Json out = Json::array(); for (float v : a) { out.push_back(Round(v)); } return out; };
-            doc["spots"][std::to_string(n)]["place"] = {{"town", p.town}, {"angler", r(p.angler)}, {"fish_area", r(p.fish_area)},
-                                                        {"water", r(p.water)}, {"radius", Round(p.radius)}};
+            Json &out = doc["spots"][std::to_string(n)]["place"];
+            out = p.river ? Json{{"town", p.town}, {"river", true}}
+                          : Json{{"town", p.town}, {"angler", r(p.angler)}, {"fish_area", r(p.fish_area)}, {"water", r(p.water)},
+                                 {"radius", Round(p.radius)}};
+            if (!p.joins.empty()) {
+                out["joins"] = p.joins;
+            }
         }
     }
     doc["rods"] = Json::array();
@@ -3588,8 +3629,124 @@ int NearVillager(float range) {
     return -1;
 }
 
+// ---------------------------------------------------------------- v0.6: the rivers, and rivers that reach a pond
+
+// A Georama cell: its area and column, row.
+struct Cell {
+    int area = -1, x = 0, z = 0;
+};
+
+bool RiverKind(int extra) {
+    return extra == MAP_PARTS_SUBTYPE_RIVER || extra == MAP_PARTS_SUBTYPE_BRIDGE || extra == MAP_PARTS_SUBTYPE_ON_RIVER;
+}
+
+// The water under the Georama's dug rivers and ponds: the sheet that follows the camera. Its level, and whether the
+// story has filled it (a river not yet filled is a dry trench).
+bool RiverWater(float &level) {
+    if (pEditGround == nullptr) {
+        return false;
+    }
+    for (const CGroundWater &surface : pEditGround->water_surfaces) {
+        if (surface.water.rows > 0 && surface.parts_no < 0 && (surface.follow[0] != 0 || surface.follow[2] != 0)) {
+            level = surface.offset[1];
+            return surface.draw != 0 && pEditGround->suppress_water == 0;
+        }
+    }
+    return false;
+}
+
+// The river cells joined to `from` (rivers, bridges and what stands on them), and whether they reach a pond.
+bool ReachesPond(const Cell &from) {
+    CEditArea *area = from.area >= 0 && from.area < 4 && pEditGround != nullptr ? pEditGround->areas[from.area] : nullptr;
+    if (area == nullptr) {
+        return false;
+    }
+    std::vector<std::uint8_t> seen(static_cast<std::size_t>(std::max(area->width * area->height, 0)), 0);
+    std::vector<Cell>         todo{from};
+    while (!todo.empty()) {
+        const Cell c = todo.back();
+        todo.pop_back();
+        if (c.x < 0 || c.z < 0 || c.x >= area->width || c.z >= area->height || seen[c.x + c.z * area->width]++ != 0) {
+            continue;
+        }
+        for (const auto [dx, dz] : std::array<std::pair<int, int>, 4>{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}}) {
+            const int extra = area->GetPartsExtra(c.x + dx, c.z + dz);
+            if (extra == MAP_PARTS_SUBTYPE_LAKE) {
+                return true;
+            }
+            if (RiverKind(extra)) {
+                todo.push_back({c.area, c.x + dx, c.z + dz});
+            }
+        }
+    }
+    return false;
+}
+
+// Whether any river in this town runs into a pond.
+bool AnyRiverInPond() {
+    if (pEditGround == nullptr) {
+        return false;
+    }
+    for (int a = 0; a < 4; a++) {
+        CEditArea *area = pEditGround->areas[a];
+        for (int x = 0; area != nullptr && x < area->width; x++) {
+            for (int z = 0; z < area->height; z++) {
+                if (area->GetPartsExtra(x, z) == MAP_PARTS_SUBTYPE_LAKE &&
+                    std::ranges::any_of(std::array<std::pair<int, int>, 4>{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}},
+                                        [&](auto d) { return RiverKind(area->GetPartsExtra(x + d.first, z + d.second)); })) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// The river bank the player stands on: the river piece nearest him whose water he faces, as a Place (angler where he
+// stands, facing it; the fish in its middle). He must stand on the bank, not in the water.
+bool RiverBank(Place &place, Cell &cell) {
+    float level = 0.0f;
+    if (Chara == nullptr || !RiverWater(level)) {
+        return false;
+    }
+    float pos[4] = {};
+    Chara->GetPosition(pos);
+    if (pos[1] < level + 8.0f) {
+        return false; // in the river (swimming, with Modern Movement)
+    }
+    constexpr float kNear = 33.0f, kFar = 85.0f; // the trench's walls are 32 from a piece's middle
+    float           best = kFar;
+    for (CMapParts &part : pEditGround->parts) {
+        if (part.handle < 0 || (part.subtype != MAP_PARTS_SUBTYPE_RIVER && part.subtype != MAP_PARTS_SUBTYPE_ON_RIVER) || part.area < 0 ||
+            part.area >= 4 || pEditGround->areas[part.area] == nullptr) {
+            continue;
+        }
+        float at[4];
+        part.GetPosition(at);
+        const float d = std::hypot(at[0] - pos[0], at[2] - pos[2]);
+        if (d < kNear || d >= best) {
+            continue;
+        }
+        best = d;
+        CVector3_i_ c{};
+        pEditGround->areas[part.area]->GetPos(&c, at[0], at[1], at[2]);
+        cell = {part.area, c.x, c.z};
+        constexpr float kSwim = 25.0f; // the fish keep to the middle of the piece
+        place.town = MapNo;
+        place.river = true;
+        place.angler = {pos[0], pos[1], pos[2], std::atan2(at[0] - pos[0], at[2] - pos[2])};
+        place.fish_area = {at[0] - kSwim, at[2] - kSwim, at[0] + kSwim, at[2] + kSwim};
+        place.water = {level - pos[1], level - 17.0f - pos[1]};
+    }
+    return best < kFar;
+}
+
+// Where the player is about to fish (NearPlace) and where he is fishing (from the start): a river spot's own.
+Place g_near_place, g_placed_place;
+Cell  g_near_cell, g_placed_cell;
+
 // The placed spot (Spot::place) the player stands at in this town, or -1; none with a villager close, whom Circle
-// talks to.
+// talks to. g_near_place is where.
 int NearPlace() {
     const Data &d = FishData();
     if (Chara == nullptr || NearVillager(40.0f) >= 0) {
@@ -3599,18 +3756,69 @@ int NearPlace() {
     Chara->GetPosition(pos);
     for (int s = 0; s < static_cast<int>(d.spots.size()); s++) {
         const Place &p = d.spots[s].place;
-        if (p.town >= 0 && p.town == MapNo && !d.spots[s].fish.empty() &&
+        if (p.town >= 0 && p.town == MapNo && !p.river && !d.spots[s].fish.empty() &&
             std::hypot(pos[0] - p.angler[0], pos[2] - p.angler[2]) <= p.radius) {
+            g_near_place = p;
+            return s;
+        }
+    }
+    for (int s = 0; s < static_cast<int>(d.spots.size()); s++) {
+        const Place &p = d.spots[s].place;
+        if (p.town >= 0 && p.town == MapNo && p.river && !d.spots[s].fish.empty() && RiverBank(g_near_place, g_near_cell)) {
+            g_near_place.joins = p.joins;
             return s;
         }
     }
     return -1;
 }
 
+// The fish of a river that reaches a pond swim in both: a spot's list with the other's added (FishingSpotCount picks).
+std::vector<Spawn> g_joined_fish;
+int                g_joined_spot = -1;
+
+void JoinFish(int spot) {
+    const Data &d = FishData();
+    g_joined_spot = -1;
+    if (spot < 0 || spot >= static_cast<int>(d.spots.size())) {
+        return;
+    }
+    std::vector<int> with;
+    const Place     &own = d.spots[spot].place;
+    if (own.river && spot == g_placed && ReachesPond(g_placed_cell)) {
+        with = own.joins; // fishing the river where it reaches the pond
+    } else if (!own.river && AnyRiverInPond()) {
+        for (int r = 0; r < static_cast<int>(d.spots.size()); r++) {
+            const Place &p = d.spots[r].place;
+            if (p.river && p.town == MapNo && std::ranges::contains(p.joins, spot)) {
+                with.push_back(r); // fishing the pond a river runs into
+            }
+        }
+    }
+    g_joined_fish = d.spots[spot].fish;
+    for (const int w : with) {
+        for (const Spawn &s : w >= 0 && w < static_cast<int>(d.spots.size()) ? d.spots[w].fish : std::vector<Spawn>{}) {
+            if (std::ranges::none_of(g_joined_fish, [&](const Spawn &e) { return e.fish == s.fish; })) {
+                g_joined_fish.push_back(s);
+            }
+        }
+    }
+    if (g_joined_fish.size() > d.spots[spot].fish.size()) {
+        g_joined_spot = spot;
+        if (std::getenv("KZ_FISHING_LOG") != nullptr) {
+            std::fprintf(stderr, "fishing: spot %d's water is joined: %zu kinds of fish swim\n", spot, g_joined_fish.size());
+        }
+    }
+}
+
+// The fish that swim at a spot now.
+const std::vector<Spawn> &SpotFish(int spot) {
+    return spot == g_joined_spot ? g_joined_fish : FishData().spots[spot].fish;
+}
+
 // gedit/fishing/spot.stb with spot s's numbers written over its 91xx stand-ins (see that script).
 std::vector<std::uint8_t> g_spot_script, g_spot_run;
 
-bool FillSpot(int s) {
+bool FillSpot(int s, const Place &p) {
     const Data &d = FishData();
     if (s < 0 || s >= static_cast<int>(d.spots.size()) || d.spots[s].place.town < 0) {
         return false;
@@ -3619,7 +3827,6 @@ bool FillSpot(int s) {
         std::fprintf(stderr, "fishing: no gedit/fishing/spot.stb, so no placed spots\n");
         return false;
     }
-    const Place &p = d.spots[s].place;
     const auto  &a = p.angler;
     const auto  &f = p.fish_area;
     g_spot_run = g_spot_script;
@@ -3951,6 +4158,7 @@ int FishingSpotCount(int spot, int count) {
     if (spot < 0 || spot >= static_cast<int>(d.spots.size()) || d.spots[spot].fish.empty()) {
         return count;
     }
+    JoinFish(spot);
     const Spot &s = d.spots[spot];
     return std::clamp(s.count + (Wet() ? s.rain_bonus : 0), 1, kSlots);
 }
@@ -3969,9 +4177,9 @@ int FishingPickFish(int spot, int slot, int kind) {
     if (spot < 0 || spot >= static_cast<int>(d.spots.size()) || d.spots[spot].fish.empty()) {
         return kind;
     }
-    const Spot &s = d.spots[spot];
-    float       total = 0.0f;
-    for (const Spawn &e : s.fish) {
+    const std::vector<Spawn> &fish = SpotFish(spot);
+    float                     total = 0.0f;
+    for (const Spawn &e : fish) {
         total += Odds(e);
     }
     if (total <= 0.0f) {
@@ -3980,8 +4188,8 @@ int FishingPickFish(int spot, int slot, int kind) {
     }
     // The game's rand() is the PS2's (up to 2^31 - 1), not the host's RAND_MAX: so take the low 15 bits, right on both.
     float roll = total * static_cast<float>(std::rand() % 32768) / 32768.0f;
-    int   id = s.fish.back().fish;
-    for (const Spawn &e : s.fish) {
+    int   id = fish.back().fish;
+    for (const Spawn &e : fish) {
         roll -= Odds(e);
         if (roll < 0.0f) {
             id = e.fish;
@@ -4348,7 +4556,7 @@ void ClearCatchOverlay() {
 // pending: the event the game is about to start (0x85 quit and 0x86 change bait at a placed spot are the mod's own).
 char *FishingSpotScene(int pending, int *program) {
     if ((pending == 0x85 || pending == 0x86) && g_placed >= 0) {
-        if (!FillSpot(g_placed)) {
+        if (!FillSpot(g_placed, g_placed_place)) {
             return nullptr;
         }
         *program = pending;
@@ -4358,10 +4566,12 @@ char *FishingSpotScene(int pending, int *program) {
         return nullptr;
     }
     const int s = NearPlace();
-    if (s < 0 || !FillSpot(s)) {
+    if (s < 0 || !FillSpot(s, g_near_place)) {
         return nullptr;
     }
     g_placed = s;
+    g_placed_place = g_near_place;
+    g_placed_cell = g_near_cell;
     *program = 1;
     std::fprintf(stderr, "fishing: fishing at placed spot %d (%s)\n", s, FishData().spots[s].name.c_str());
     return reinterpret_cast<char *>(g_spot_run.data());
@@ -4418,6 +4628,26 @@ bool FishingKeepStep() {
 }
 
 // editloop.cpp, the town's 2D pass: the guide, the fight, and what just happened.
+namespace {
+int g_help_mes = -1, g_help_frame = -100; // the help message the game last drew, and when
+
+// The angler stands ready with the game's fishing help showing (messages 200/201: Cast, Change Bait, Quit, bait).
+bool StandGuideHint() {
+    return chara_fishing == ED_FISHING_STAND && g_frame - g_stand_frame <= 2 && g_frame - g_help_frame <= 2 &&
+           (g_help_mes == 200 || g_help_mes == 201) && !GuideList().empty();
+}
+} // namespace
+
+// edit.cpp EdSystemMesDraw, after the help window: the Fish Guide line, in the row the bait line left (FishingOverhaulDraw).
+void FishingHelpMesDrawn(int mes_no) {
+    g_help_mes = mes_no;
+    g_help_frame = g_frame;
+    if (StandGuideHint()) {
+        ui::Label(LocalizeText("fishing.guide.hint", "{triangle} Fish Guide"), ui::ColorWhite, ui::Alignment::Left, false, 0.95f)
+            .Draw(EditSystemMes.text_x, EditSystemMes.text_y + EditSystemMes.char_height * (EditSystemMes.text_rows - 1), 0x80);
+    }
+}
+
 void FishingOverhaulDraw() {
     g_frame++;
     SetUpOnce();
@@ -4514,10 +4744,774 @@ void FishingOverhaulDraw() {
                 24, 14, ui::ColorYellow, 0.6f, 0x78);
     }
     DrawToasts();
-    if (chara_fishing == ED_FISHING_STAND && g_frame - g_stand_frame <= 2 && !GuideList().empty()) {
-        ui::Label(LocalizeText("fishing.guide.hint", "{triangle} Fish Guide"), ui::ColorWhite, ui::Alignment::Right, true, 0.62f)
-            .Draw(622, 422, 0x70);
+    if (StandGuideHint()) { // one more row in the game's help window, for the Fish Guide line (FishingHelpMesDrawn)
+        ClsMes &mes = EditSystemMes;
+        mes.stay_height = mes.char_height * (mes.text_rows + 1) + 0x1C;
+        // The bait line goes down a row (the buttons stay together, Fish Guide under Quit); a line moved already is past it.
+        int top = 0x7FFF;
+        for (int i = 0; i < mes.win_line_num && i < MES_WIN_LINE_MAX; i++) {
+            top = std::min<int>(top, mes.win_line[i].y);
+        }
+        for (int i = 0; i < mes.win_line_num && i < MES_WIN_LINE_MAX && mes.char_height > 0; i++) {
+            if ((mes.win_line[i].y - top + mes.char_height / 2) / mes.char_height == mes.text_rows - 1) {
+                mes.win_line[i].y = static_cast<s16>(mes.win_line[i].y + mes.char_height);
+            }
+        }
+    }
+}
+
+
+// ---------------------------------------------------------------- v0.6: a river that reaches a pond runs into it
+const void *FishingFrameBlock(CFrame *frame); // fishing_visual.cpp
+// The game would not let a river touch a pond (editarea.cpp CheckParts; the patch lets it). A river piece beside a
+// pond now opens toward it (SetRiverParts), and the pond's dug bank is cut through where the river meets it: its
+// drawn and collision vertices there are lowered to the river's own cross-section, so the two are one water (both
+// show the same water sheet under the dug ground).
+
+namespace {
+
+constexpr float kOverlap = 20.0f; // a pond's rim reaches this far into the cells round it
+constexpr float kInto = 45.0f;    // how far into the pond the trench goes (by then it is as deep as the pond's floor)
+constexpr float kDeepen = 30.0f;  // over this far into the pond the trench deepens from the river's floor to the pond's
+constexpr float kFine = 4.0f;     // the pond's ground along a channel is cut into triangles this small before it is carved
+constexpr float kEdge = 40.0f;    // Norune's pond rim fades from the ground's plain dirt at its edge to its own over this far
+
+// The river's cross-section where it meets the pond: height by distance across (from its middle), as its model has it.
+struct Channel {
+    float edge[2]; // its middle where river and pond meet
+    float in[2];   // into the pond
+    float side[2]; // across the river
+    float ground;  // the bank's top
+    float half;    // half the river's square across
+    std::vector<std::pair<float, float>> section;
+    // The river's ground this far across (its floor, its banks, its top), or false past its square.
+    bool Floor(float u, float &y) const {
+        if (section.size() < 2 || u < section.front().first || u > section.back().first) {
+            return false;
+        }
+        auto hi = std::ranges::lower_bound(section, u, {}, &std::pair<float, float>::first);
+        if (hi == section.begin()) {
+            y = hi->second;
+        } else {
+            const auto  lo = hi - 1;
+            const float k = hi->first > lo->first ? (u - lo->first) / (hi->first - lo->first) : 0.0f;
+            y = lo->second + (hi->second - lo->second) * k;
+        }
+        return true;
+    }
+
+    float Along(float x, float z) const { return (x - edge[0]) * in[0] + (z - edge[1]) * in[1]; }
+    float Across(float x, float z) const { return (x - edge[0]) * side[0] + (z - edge[1]) * side[1]; }
+
+    // Where a point of the pond at (x, y, z) (as it was built) goes down to; y if nowhere. The river's trench carries on
+    // into the pond, deepening to its floor; where the pond's rim reaches into the river's own square it lies just under
+    // the river's ground, so the river's model shows there as it does along its whole length.
+    float Cut(float x, float y, float z) const {
+        const float t = Along(x, z);
+        float       floor = 0.0f;
+        if (t < -kOverlap - 1.0f || t > kInto || !Floor(Across(x, z), floor)) {
+            return y;
+        }
+        if (t < 0.0f) {
+            return std::min(y, floor - 0.6f);
+        }
+        const float k = std::clamp(t / kDeepen, 0.0f, 1.0f);
+        const float deep = floor - ground; // how deep the river is here (0 on its banks)
+        return std::min(y, ground + deep * (1.0f + 0.4f * k * k * (3.0f - 2.0f * k)));
+    }
+
+    // Whether the point lies over the trench itself (not its banks): what stood there (the pond's fence) is gone.
+    bool InTrench(float x, float z, float margin = 0.0f) const {
+        const float t = Along(x, z), a = Across(x, z);
+        float       floor = 0.0f;
+        if (t <= -kOverlap - 1.0f || t >= kInto) {
+            return false;
+        }
+        for (const float u : {a, a - margin, a + margin}) {
+            if (Floor(u, floor) && floor < ground - 1.0f) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+// A part's frame placed where that part is (parts of one kind share their frames, placed again for each draw).
+void PlaceFrame(CFrame *frame, CMapParts &part) {
+    frame->SetPosition(part.pos);
+    frame->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
+    frame->SetScale(part.scale);
+}
+
+const void *BuiltBlock(CFrame *frame) {
+    return FishingFrameBlock(frame);
+}
+
+// Each frame of a tree, with its world matrix.
+template <class F>
+void EachFrame(CFrame *frame, F &f) {
+    for (; frame != nullptr; frame = frame->brother) {
+        sceVu0FMATRIX world;
+        frame->GetLWMatrix(world);
+        f(frame, world);
+        EachFrame(frame->child, f);
+    }
+}
+
+// The pond's models as built, before any cut: put back before cutting again. Keyed by the built block or the
+// collision, each checked to be still the pond's before it is written to (a town loaded again has new ones).
+struct BuiltCopy {
+    render::Draw3DVisual            *visual = nullptr;
+    std::vector<gfx::Vertex3D>       vertices;
+    std::vector<render::Draw3DStrip> strips;
+    std::vector<uint32_t>            indices;                // its triangles as built, when it was carved anew
+    gfx::MeshHandle                  carved = gfx::kNullMesh; // the carved mesh it draws instead of its own (freed then)
+    float                            cut = 0.0f;             // SumY of the vertices once cut: a town built again has them as built
+};
+struct CollisionCopy {
+    std::vector<CCPolyBox>            polys;
+    std::vector<std::array<float, 4>> vertices;
+};
+std::unordered_map<const void *, BuiltCopy>        g_pond_built;
+std::unordered_map<CCollisionMDT *, CollisionCopy> g_pond_collision;
+std::string                                        g_pond_key = "none";
+
+float SumY(const std::vector<gfx::Vertex3D> &vertices) {
+    float sum = 0.0f;
+    for (const gfx::Vertex3D &vertex : vertices) {
+        sum += vertex.position[1];
+    }
+    return sum;
+}
+
+// Whether a cut pond was built again since (the town loaded again): its vertices are as built, not as cut.
+bool PondsBuiltAgain() {
+    return std::ranges::any_of(g_pond_built, [](const auto &entry) {
+        const render::Draw3DVisual *now = render::Draw3DFindVisual(entry.first);
+        return now != entry.second.visual || SumY(now->vertices) != entry.second.cut;
+    });
+}
+
+// Every frame of a pond whose vertices a cut changes: its models and collisions; or its water sheet (ripple model).
+template <class F>
+void EachPondFrame(CMapParts &pond, F f, bool water = false) {
+    const std::array<CFrame *, 6> banks = {pond.frame[0], pond.frame[1], pond.frame[2], pond.frame[3], pond.collision_frame, pond.camera_frame};
+    for (CFrame *top : water ? std::array<CFrame *, 6>{pond.ripple_frame} : banks) {
+        if (top != nullptr) {
+            PlaceFrame(top, pond);
+            EachFrame(top, f);
+        }
+    }
+}
+
+// A river piece's cross-section at the edge it shares with the pond.
+Channel Section(CMapParts &river, Channel c) {
+    std::map<float, float> lowest;
+    if (river.frame[0] != nullptr) { // its finest model
+        PlaceFrame(river.frame[0], river);
+        auto take = [&](CFrame *frame, sceVu0FMATRIX world) {
+            const render::Draw3DVisual *built = BuiltBlock(frame) != nullptr ? render::Draw3DFindVisual(BuiltBlock(frame)) : nullptr;
+            for (std::size_t i = 0; built != nullptr && i < built->vertices.size(); i++) {
+                const float  *p = built->vertices[i].position;
+                sceVu0FVECTOR at = {p[0], p[1], p[2], 1.0f};
+                sceVu0ApplyMatrix(at, world, at);
+                const float t = (at[0] - c.edge[0]) * c.in[0] + (at[2] - c.edge[1]) * c.in[1];
+                if (t >= -6.0f && t <= 2.0f) {
+                    const float u = std::round(2.0f * ((at[0] - c.edge[0]) * c.side[0] + (at[2] - c.edge[1]) * c.side[1])) * 0.5f;
+                    auto [it, fresh] = lowest.try_emplace(u, at[1]);
+                    it->second = std::min(it->second, at[1]);
+                }
+            }
+        };
+        EachFrame(static_cast<CFrame *>(river.frame[0]), take);
+    }
+    c.section.assign(lowest.begin(), lowest.end());
+    return c;
+}
+
+void PutBack(CEditGround *ground) {
+    std::vector<const void *>    built_still;
+    std::vector<CCollisionMDT *> collision_still;
+    for (CMapParts &part : ground->parts) {
+        if (part.handle >= 0 && part.subtype == MAP_PARTS_SUBTYPE_LAKE) {
+            auto still = [&](CFrame *frame, sceVu0FMATRIX) {
+                if (const void *block = BuiltBlock(frame); block != nullptr) {
+                    built_still.push_back(block);
+                }
+                int count = 0;
+                if (frame->collision != nullptr && frame->collision->GetVertexAddress(&count) != nullptr) {
+                    collision_still.push_back(static_cast<CCollisionMDT *>(frame->collision));
+                }
+            };
+            EachPondFrame(part, still);
+            EachPondFrame(part, still, true);
+        }
+    }
+    for (auto &[block, copy] : g_pond_built) {
+        render::Draw3DVisual *now = render::Draw3DFindVisual(block);
+        if (now == nullptr || now != copy.visual || !std::ranges::contains(built_still, block) || SumY(now->vertices) != copy.cut) {
+            continue; // built again: the engine has let go of what was cut (a carved mesh with it; its slot may be another's now)
+        }
+        if (copy.carved != gfx::kNullMesh) {
+            if (now->mesh != copy.carved) {
+                continue;
+            }
+            const gfx::MeshHandle own = gfx::CreateMesh(copy.vertices, copy.indices);
+            if (own == gfx::kNullMesh) {
+                continue; // keeps the carved one rather than none
+            }
+            gfx::DestroyMesh(copy.carved);
+            now->mesh = own;
+            now->strips = copy.strips;
+            now->vertices = copy.vertices;
+            render::Draw3DInvalidateStripRuns(*now);
+        } else if (now->vertices.size() == copy.vertices.size()) {
+            now->vertices = copy.vertices;
+            if (now->mesh != gfx::kNullMesh) {
+                gfx::UpdateMeshVertices(now->mesh, 0, now->vertices);
+            }
+        }
+    }
+    for (auto &[collision, copy] : g_pond_collision) {
+        int count = 0;
+        if (std::ranges::contains(collision_still, collision) && collision->mesh_count == static_cast<int>(copy.polys.size())) {
+            std::ranges::copy(copy.polys, collision->mesh);
+            sceVu0FVECTOR *vertex = collision->GetVertexAddress(&count);
+            for (int i = 0; i < count && i < static_cast<int>(copy.vertices.size()); i++) {
+                std::ranges::copy(copy.vertices[i], vertex[i]);
+            }
+            collision->CreateBBox();
+        }
+    }
+    g_pond_built.clear();
+    g_pond_collision.clear();
+}
+
+// How much brighter Norune's pond dirt is drawn at this height of the pond's own (rim 0, water -13, floor -42, its
+// fence above 3): the ground's dirt at the top, its own darker wet earth toward the water. At least 129 of 128, which
+// marks a model as done (BlendPonds).
+std::uint8_t PondColour(float y, int channel) {
+    constexpr float kTop[3] = {1.45f, 1.47f, 1.53f}; // the ground's dirt over the pond's, as measured on screen
+    const float     t = y > 3.0f ? 0.0f : std::clamp((y + 14.0f) / 12.0f, 0.0f, 1.0f);
+    const float     gain = std::max(1.01f, 1.0f + t * t * (3.0f - 2.0f * t) * (kTop[channel] - 1.0f));
+    return static_cast<std::uint8_t>(std::min(255.0f, std::round(128.0f * gain)));
+}
+
+// The triangles of Norune's dug ground models as they were built (the engine lets go of them once they are on the
+// GPU): kept by FishingVisualBuilt, keyed by the visual (built again in the same place, it is kept again).
+std::unordered_map<const render::Draw3DVisual *, std::vector<uint32_t>> g_ground_triangles;
+
+// A built model's triangles; empty when they were not kept or no longer fit it.
+std::vector<uint32_t> StripTriangles(const render::Draw3DVisual &visual) {
+    const auto it = g_ground_triangles.find(&visual);
+    if (it == g_ground_triangles.end() || it->second.size() % 3 != 0 || visual.strips.empty() ||
+        visual.strips.back().first_index + visual.strips.back().index_count != it->second.size() ||
+        std::ranges::any_of(it->second, [&](uint32_t i) { return i >= visual.vertices.size(); })) {
+        return {};
+    }
+    return it->second;
+}
+
+// Carves one model of the pond along its channels, as if it had been made that way: its ground near a channel is cut
+// into small triangles and lowered into the trench, those lowered are lit for their new slope, and what stood over the
+// trench (the fence) is taken away. The carved mesh replaces the model's own; PutBack builds that again. False when the
+// model's triangles cannot be known (then only its vertices are moved).
+bool CarveModel(render::Draw3DVisual &built, sceVu0FMATRIX world, const std::vector<Channel> &channels, BuiltCopy &copy) {
+    std::vector<uint32_t> indices = StripTriangles(built);
+    if (indices.empty() || std::fabs(world[1][1]) < 1e-4f) {
+        return false;
+    }
+    auto to_world = [&](const float *p, sceVu0FVECTOR at) {
+        sceVu0FVECTOR local = {p[0], p[1], p[2], 1.0f};
+        sceVu0ApplyMatrix(at, world, local);
+    };
+    // The pond's ground square (world): its middle and half its width, for the fade at its edge (below).
+    float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
+    for (const render::Draw3DStrip &strip : built.strips) {
+        for (uint32_t i = strip.first_index; strip.texture_name == "e01b15" && i < strip.first_index + strip.index_count; i++) {
+            sceVu0FVECTOR at;
+            to_world(built.vertices[indices[i]].position, at);
+            lo[0] = std::min(lo[0], at[0]), lo[1] = std::min(lo[1], at[2]), hi[0] = std::max(hi[0], at[0]), hi[1] = std::max(hi[1], at[2]);
+        }
+    }
+    const float centre[2] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f}, outer = std::max(hi[0] - lo[0], hi[1] - lo[1]) * 0.5f;
+    auto        in_from_edge = [&](const float *at) { return outer - std::max(std::fabs(at[0] - centre[0]), std::fabs(at[2] - centre[1])); };
+    // Whether a triangle (world corners) needs cutting small: near a channel (its trench, banks and the rim the river's
+    // square holds), or in the band along the pond's edge where its dirt fades into the ground's.
+    auto near = [&](const std::array<std::array<float, 4>, 3> &w) {
+        if (std::min({in_from_edge(w[0].data()), in_from_edge(w[1].data()), in_from_edge(w[2].data())}) < kEdge) {
+            return true;
+        }
+        for (const Channel &c : channels) {
+            const float half = std::max(std::fabs(c.section.front().first), std::fabs(c.section.back().first)) + 4.0f;
+            float       t[3], u[3];
+            for (int k = 0; k < 3; k++) {
+                t[k] = c.Along(w[k][0], w[k][2]);
+                u[k] = c.Across(w[k][0], w[k][2]);
+            }
+            if (std::max({t[0], t[1], t[2]}) >= -kOverlap - 4.0f && std::min({t[0], t[1], t[2]}) <= kInto + 4.0f &&
+                std::max({u[0], u[1], u[2]}) >= -half && std::min({u[0], u[1], u[2]}) <= half) {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto corners = [&](uint32_t a, uint32_t b, uint32_t c) {
+        std::array<std::array<float, 4>, 3> w{};
+        to_world(built.vertices[a].position, w[0].data());
+        to_world(built.vertices[b].position, w[1].data());
+        to_world(built.vertices[c].position, w[2].data());
+        return w;
+    };
+    // One number of pieces per edge for every triangle cut, so two triangles sharing an edge cut it alike (no cracks).
+    float longest = 0.0f;
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        if (const auto w = corners(indices[i], indices[i + 1], indices[i + 2]); near(w)) {
+            for (int k = 0; k < 3; k++) {
+                const auto &p = w[k], &q = w[(k + 1) % 3];
+                longest = std::max(longest, std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+            }
+        }
+    }
+    const int pieces = std::clamp(static_cast<int>(std::ceil(longest / kFine)), 1, 12);
+
+    std::vector<gfx::Vertex3D>       vertices = built.vertices;
+    std::vector<render::Draw3DStrip> strips = built.strips;
+    std::vector<uint32_t>            carved;
+    std::vector<char>                moved(vertices.size(), 0); // 1: in a carved triangle, so it may go down
+    std::map<std::tuple<std::size_t, int, int, int, int, int>, uint32_t> made;
+    auto mix = [&](std::size_t strip, uint32_t a, uint32_t b, uint32_t c, int i, int j) -> uint32_t { // grid point (i, j) of pieces
+        const int k = pieces - i - j;
+        if (i == pieces) return a;
+        if (j == pieces) return b;
+        if (k == pieces) return c;
+        const float  fa = static_cast<float>(i) / pieces, fb = static_cast<float>(j) / pieces, fc = static_cast<float>(k) / pieces;
+        gfx::Vertex3D v = {};
+        const gfx::Vertex3D &va = vertices[a], &vb = vertices[b], &vc = vertices[c];
+        for (int n = 0; n < 3; n++) {
+            v.position[n] = va.position[n] * fa + vb.position[n] * fb + vc.position[n] * fc;
+            v.normal[n] = va.normal[n] * fa + vb.normal[n] * fb + vc.normal[n] * fc;
+        }
+        for (int n = 0; n < 2; n++) {
+            v.uv[n] = va.uv[n] * fa + vb.uv[n] * fb + vc.uv[n] * fc;
+        }
+        for (int n = 0; n < 4; n++) {
+            v.color[n] = static_cast<std::uint8_t>(std::lround(va.color[n] * fa + vb.color[n] * fb + vc.color[n] * fc));
+        }
+        const auto key = std::make_tuple(strip, static_cast<int>(std::lround(v.position[0] * 64.0f)), static_cast<int>(std::lround(v.position[1] * 64.0f)),
+                                         static_cast<int>(std::lround(v.position[2] * 64.0f)), static_cast<int>(std::lround(v.uv[0] * 4096.0f)),
+                                         static_cast<int>(std::lround(v.uv[1] * 4096.0f)));
+        if (auto it = made.find(key); it != made.end()) {
+            return it->second;
+        }
+        vertices.push_back(v);
+        moved.push_back(1);
+        return made[key] = static_cast<uint32_t>(vertices.size() - 1);
+    };
+    for (std::size_t s = 0; s < strips.size(); s++) {
+        render::Draw3DStrip &strip = strips[s];
+        const uint32_t       from = strip.first_index, to = strip.first_index + strip.index_count;
+        const bool           ground = strip.texture_name == "e01b15";
+        strip.first_index = static_cast<uint32_t>(carved.size());
+        for (uint32_t i = from; i + 2 < to; i += 3) {
+            const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
+            const auto     w = corners(a, b, c);
+            if (!ground) { // the fence: gone over the trench
+                const float x = (w[0][0] + w[1][0] + w[2][0]) / 3.0f, z = (w[0][2] + w[1][2] + w[2][2]) / 3.0f;
+                if (std::ranges::none_of(channels, [&](const Channel &ch) { return ch.InTrench(x, z, 14.0f); })) {
+                    carved.insert(carved.end(), {a, b, c});
+                }
+                continue;
+            }
+            if (!near(w)) {
+                carved.insert(carved.end(), {a, b, c});
+                continue;
+            }
+            moved[a] = moved[b] = moved[c] = 1;
+            // Rows of the triangle's grid, each pair of rows a strip of small triangles wound as the big one.
+            for (int i0 = 0; i0 < pieces; i0++) {
+                for (int j0 = 0; j0 < pieces - i0; j0++) {
+                    const uint32_t p = mix(s, a, b, c, pieces - i0 - j0, j0), q = mix(s, a, b, c, pieces - i0 - j0 - 1, j0 + 1),
+                                   r = mix(s, a, b, c, pieces - i0 - j0 - 1, j0);
+                    carved.insert(carved.end(), {p, q, r});
+                    if (j0 + 1 < pieces - i0) {
+                        const uint32_t t = mix(s, a, b, c, pieces - i0 - j0 - 2, j0 + 1);
+                        carved.insert(carved.end(), {q, t, r});
+                    }
+                }
+            }
+        }
+        strip.index_count = static_cast<uint32_t>(carved.size()) - strip.first_index;
+    }
+    // Down into the trench, in the model's own units.
+    std::vector<char>  lowered(vertices.size(), 0);
+    std::vector<float> drop(vertices.size(), 0.0f); // how far down it went, in world units
+    for (std::size_t v = 0; v < vertices.size(); v++) {
+        if (!moved[v]) {
+            continue;
+        }
+        sceVu0FVECTOR at;
+        to_world(vertices[v].position, at);
+        float y = at[1];
+        for (const Channel &c : channels) {
+            y = std::min(y, c.Cut(at[0], at[1], at[2]));
+        }
+        if (y < at[1] - 1e-3f) {
+            vertices[v].position[1] += (y - at[1]) / world[1][1];
+            lowered[v] = 1;
+            drop[v] = at[1] - y;
+        }
+    }
+    // Lit for the slope it has now: the faces round each lowered vertex, turned the way its old light faced.
+    std::vector<std::array<float, 3>> facing(vertices.size(), {0.0f, 0.0f, 0.0f});
+    for (std::size_t i = 0; i + 2 < carved.size(); i += 3) {
+        const uint32_t a = carved[i], b = carved[i + 1], c = carved[i + 2];
+        if (!lowered[a] && !lowered[b] && !lowered[c]) {
+            continue;
+        }
+        const float *pa = vertices[a].position, *pb = vertices[b].position, *pc = vertices[c].position;
+        const float  e1[3] = {pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]}, e2[3] = {pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]};
+        float        n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+        const float *old = vertices[a].normal;
+        if (n[0] * (old[0] + vertices[b].normal[0] + vertices[c].normal[0]) + n[1] * (old[1] + vertices[b].normal[1] + vertices[c].normal[1]) +
+                n[2] * (old[2] + vertices[b].normal[2] + vertices[c].normal[2]) <
+            0.0f) {
+            n[0] = -n[0], n[1] = -n[1], n[2] = -n[2];
+        }
+        for (const uint32_t v : {a, b, c}) {
+            for (int k = 0; k < 3; k++) {
+                facing[v][k] += n[k];
+            }
+        }
+    }
+    for (std::size_t v = 0; v < vertices.size(); v++) {
+        const auto &n = facing[v];
+        if (const float length = std::hypot(n[0], n[1], n[2]); lowered[v] && length > 1e-6f) {
+            for (int k = 0; k < 3; k++) {
+                vertices[v].normal[k] = n[k] / length;
+            }
+        }
+        if (lowered[v]) { // BlendPonds' colour for the height it has now; dry dirt taken under the water darkens as wet earth
+            const float y = vertices[v].position[1];
+            const float wet = 1.0f - 0.5f * std::clamp((drop[v] - 4.0f) / 20.0f, 0.0f, 1.0f) * std::clamp((-13.0f - y) / 6.0f, 0.0f, 1.0f);
+            for (int k = 0; k < 3; k++) {
+                const float dry = built.vertex_colour ? PondColour(y, k) : 128.0f;
+                vertices[v].color[k] = static_cast<std::uint8_t>(std::lround(dry * wet));
+            }
+        }
+    }
+    built.vertex_colour = true;
+    // The ground's plain dirt laid over the pond's rim at its outer edge, fading into the pond's own rocky dirt kEdge in
+    // (as the engine blends forest soils: a ground transition strip, drawn over the ground by its vertices' alpha), so the
+    // pond sits in the ground rather than on a square of other dirt. The plain dirt is a smooth spot of the dirt picture
+    // the colour of a river's flat bank, which is the ground's dirt colour (the bank's own spot is see-through, alpha 0).
+    const std::size_t ground_strips = strips.size();
+    for (std::size_t s = 0; s < ground_strips && outer > kEdge; s++) {
+        if (strips[s].texture_name != "e01b15") {
+            continue;
+        }
+        render::Draw3DStrip over = strips[s];
+        over.first_index = static_cast<uint32_t>(carved.size());
+        over.ground_transition = true;
+        for (uint32_t i = strips[s].first_index; i + 2 < strips[s].first_index + strips[s].index_count; i += 3) {
+            std::array<gfx::Vertex3D, 3> corner;
+            bool                         shows = false;
+            for (int k = 0; k < 3; k++) {
+                corner[k] = vertices[carved[i + k]];
+                sceVu0FVECTOR at;
+                to_world(corner[k].position, at);
+                float edge = in_from_edge(at);
+                for (const Channel &c : channels) { // along a river the pond shows from under the river's square on
+                    if (std::fabs(c.Across(at[0], at[2])) < c.half && c.Along(at[0], at[2]) > -kOverlap) {
+                        edge = std::min(edge, std::max(0.0f, c.Along(at[0], at[2])));
+                    }
+                }
+                // Plain dirt, lit flat as the ground is, right at the edge; further in only on the rim's top (its slope
+                // keeps its rock), fading out kEdge in.
+                const float k1 = std::clamp(edge / kEdge, 0.0f, 1.0f), out = 1.0f - k1 * k1 * (3.0f - 2.0f * k1);
+                const float top = std::clamp((corner[k].position[1] + 4.0f) / 3.0f, 0.0f, 1.0f) *
+                                  std::clamp((corner[k].normal[1] - 0.6f) / 0.25f, 0.0f, 1.0f);
+                const float blend = out * std::max(top, std::clamp(1.0f - edge / 12.0f, 0.0f, 1.0f) * std::clamp((corner[k].position[1] + 8.0f) / 3.0f, 0.0f, 1.0f)); // not down a river's trench
+                corner[k].uv[0] = 0.3105f, corner[k].uv[1] = 0.1543f;
+                corner[k].position[1] += 0.02f / world[1][1];
+                corner[k].color[0] = corner[k].color[1] = corner[k].color[2] = 0x80;
+                corner[k].color[3] = static_cast<std::uint8_t>(std::lround(0x80 * blend));
+                for (int n = 0; n < 3; n++) {
+                    corner[k].normal[n] *= k1;
+                }
+                corner[k].normal[1] += 1.0f - k1;
+                if (const float length = std::hypot(corner[k].normal[0], corner[k].normal[1], corner[k].normal[2]); length > 1e-6f) {
+                    for (int n = 0; n < 3; n++) {
+                        corner[k].normal[n] /= length;
+                    }
+                }
+                shows = shows || blend > 0.0f;
+            }
+            if (shows) {
+                const auto first = static_cast<uint32_t>(vertices.size());
+                vertices.insert(vertices.end(), corner.begin(), corner.end());
+                carved.insert(carved.end(), {first, first + 1, first + 2});
+            }
+        }
+        over.index_count = static_cast<uint32_t>(carved.size()) - over.first_index;
+        if (over.index_count > 0) {
+            strips.push_back(over);
+        }
+    }
+    const gfx::MeshHandle mesh = gfx::CreateMesh(vertices, carved);
+    if (mesh == gfx::kNullMesh) {
+        return false;
+    }
+    copy.indices = std::move(indices);
+    copy.carved = mesh;
+    if (built.mesh != gfx::kNullMesh) {
+        gfx::DestroyMesh(built.mesh);
+    }
+    built.mesh = mesh;
+    built.vertices = std::move(vertices);
+    built.strips = std::move(strips);
+    render::Draw3DInvalidateStripRuns(built);
+    return true;
+}
+
+// Lowers one pond's models and collisions along its channels.
+void CutPond(CMapParts &pond, const std::vector<Channel> &channels) {
+    auto cut = [&](sceVu0FMATRIX world, float *p) { // a local point, lowered in place
+        sceVu0FVECTOR at = {p[0], p[1], p[2], 1.0f};
+        sceVu0ApplyMatrix(at, world, at);
+        float y = at[1];
+        for (const Channel &c : channels) {
+            y = std::min(y, c.Cut(at[0], at[1], at[2]));
+        }
+        if (y < at[1] && std::fabs(world[1][1]) > 1e-4f) {
+            p[1] += (y - at[1]) / world[1][1];
+        }
+    };
+    EachPondFrame(pond, [&](CFrame *frame, sceVu0FMATRIX world) {
+        if (const void *block = BuiltBlock(frame); block != nullptr && !g_pond_built.contains(block)) {
+            if (render::Draw3DVisual *built = render::Draw3DFindVisual(block); built != nullptr) {
+                BuiltCopy &copy = g_pond_built[block] = {built, built->vertices, built->strips};
+                if (!CarveModel(*built, world, channels, copy)) {
+                    for (gfx::Vertex3D &vertex : built->vertices) {
+                        cut(world, vertex.position);
+                    }
+                    if (built->mesh != gfx::kNullMesh) {
+                        gfx::UpdateMeshVertices(built->mesh, 0, built->vertices);
+                    }
+                }
+                if (std::getenv("KZ_FISHING_LOG") != nullptr) {
+                    std::fprintf(stderr, "fishing:   pond model %.32s: %s, %zu vertices\n", frame->name,
+                                 copy.carved != gfx::kNullMesh ? "carved" : "moved", built->vertices.size());
+                }
+            }
+        }
+        int            count = 0;
+        sceVu0FVECTOR *vertex = frame->collision != nullptr ? frame->collision->GetVertexAddress(&count) : nullptr;
+        auto          *collision = static_cast<CCollisionMDT *>(frame->collision);
+        if (vertex == nullptr || g_pond_collision.contains(collision) || channels.empty()) {
+            return; // GetVertexAddress: only an MDT collision has vertices
+        }
+        CollisionCopy &copy = g_pond_collision[collision];
+        copy.polys.assign(collision->mesh, collision->mesh + collision->mesh_count);
+        for (int i = 0; i < count; i++) {
+            copy.vertices.push_back({vertex[i][0], vertex[i][1], vertex[i][2], vertex[i][3]});
+            cut(world, vertex[i]);
+        }
+        for (int i = 0; i < collision->mesh_count; i++) {
+            CCPolyBox &box = collision->mesh[i];
+            for (auto &corner : box.poly.vertex) {
+                cut(world, corner);
+            }
+            for (int k = 0; k < 3; k++) {
+                box.box.min[k] = std::min({box.poly.vertex[0][k], box.poly.vertex[1][k], box.poly.vertex[2][k]});
+                box.box.max[k] = std::max({box.poly.vertex[0][k], box.poly.vertex[1][k], box.poly.vertex[2][k]});
+            }
+            PlaneNormal(box.poly.normal, box.poly.vertex[0], box.poly.vertex[1], box.poly.vertex[2]);
+        }
+        collision->CreateBBox();
+    });
+    // The pond's own ripple sheet lies above the water the river shares with it and shows a raised edge across the
+    // channel: it goes down out of sight (the shared water below still ripples).
+    EachPondFrame(
+        pond,
+        [&](CFrame *frame, sceVu0FMATRIX world) {
+            const void           *block = BuiltBlock(frame);
+            if (channels.empty()) {
+                return; // no river: its water stays as it is
+            }
+            render::Draw3DVisual *built = block != nullptr && !g_pond_built.contains(block) ? render::Draw3DFindVisual(block) : nullptr;
+            if (built == nullptr || std::fabs(world[1][1]) < 1e-4f) {
+                return;
+            }
+            g_pond_built[block] = {built, built->vertices, built->strips};
+            for (gfx::Vertex3D &vertex : built->vertices) {
+                vertex.position[1] -= 200.0f / world[1][1];
+            }
+            if (built->mesh != gfx::kNullMesh) {
+                gfx::UpdateMeshVertices(built->mesh, 0, built->vertices);
+            }
+        },
+        true);
+    for (auto &[block, copy] : g_pond_built) {
+        copy.cut = SumY(copy.visual->vertices);
+    }
+}
+
+// Norune's pond is drawn from a darker, rockier corner of the dirt picture (e01b15) than its rivers, roads and ground:
+// brightened to the ground's dirt at the top, fading back to its own darker wet earth toward the water, in each pond
+// model as built (once: a model done already has its colour off 128).
+void BlendPonds(CEditGround *ground) {
+    if (MapNo != 0) {
+        return;
+    }
+    auto blend = [](CFrame *frame, sceVu0FMATRIX) {
+        const void           *block = BuiltBlock(frame);
+        render::Draw3DVisual *built = block != nullptr ? render::Draw3DFindVisual(block) : nullptr;
+        if (built == nullptr || built->vertices.empty() || built->vertices[0].color[0] != 128 ||
+            std::ranges::none_of(built->strips, [](const render::Draw3DStrip &strip) { return strip.texture_name == "e01b15"; })) {
+            return;
+        }
+        for (gfx::Vertex3D &vertex : built->vertices) {
+            for (int c = 0; c < 3; c++) {
+                vertex.color[c] = PondColour(vertex.position[1], c);
+            }
+        }
+        built->vertex_colour = true;
+        if (built->mesh != gfx::kNullMesh) {
+            gfx::UpdateMeshVertices(built->mesh, 0, built->vertices);
+        }
+    };
+    for (CMapParts &part : ground->parts) {
+        if (part.handle >= 0 && part.subtype == MAP_PARTS_SUBTYPE_LAKE) {
+            for (CFrame *top : part.frame) {
+                if (top != nullptr) {
+                    EachFrame(top, blend);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+// editground.cpp: a pond placed or taken away. The river pieces round it take their shape again: they open into a
+// pond beside them (bridges and what stands on a river keep theirs: reshaping takes those off).
+void FishingRiversRound(CEditGround *ground, float x, float y, float z, int width, int height) {
+    const int area_no = ground->GetAreaCode(x, y, z);
+    if (area_no < 0 || area_no >= 4 || ground->areas[area_no] == nullptr) {
+        return;
+    }
+    CEditArea  *area = ground->areas[area_no];
+    CVector3_i_ cell{};
+    area->GetPos(&cell, x, y, z);
+    for (int i = -1; i <= width; i++) {
+        for (int j = -1; j <= height; j++) {
+            const int dx = i - (width >> 1), dz = j - (height >> 1);
+            if ((i < 0 || i >= width) != (j < 0 || j >= height) && area->GetPartsExtra(cell.x + dx, cell.z + dz) == MAP_PARTS_SUBTYPE_RIVER) {
+                ground->SetRiverParts(x, y, z, dx, dz);
+            }
+        }
+    }
+}
+
+// editground.cpp, each draw of the Georama ground: the ponds are cut where rivers meet them (again when that changes).
+void FishingJoinWater(CEditGround *ground) {
+    struct Meet {
+        CMapParts *pond;
+        CMapParts *river;
+        Channel    channel;
+    };
+    std::string       key;
+    std::vector<Meet> meets;
+    for (CMapParts &pond : ground->parts) {
+        if (pond.handle < 0 || pond.subtype != MAP_PARTS_SUBTYPE_LAKE || pond.area < 0 || pond.area >= 4 || ground->areas[pond.area] == nullptr) {
+            continue;
+        }
+        CEditArea  *area = ground->areas[pond.area];
+        const float unit = area->GetUnitSize();
+        float       at[4];
+        pond.GetPosition(at);
+        CVector3_i_ centre{};
+        area->GetPos(&centre, at[0] + 1.0f, at[1], at[2] + 1.0f);
+        const int width = pond.GetWidth(), height = pond.GetHeight();
+        const int left = centre.x - (width >> 1), top = centre.z - (height >> 1);
+        key += std::format("p{}:{}:{}:{}:{}:{};", &pond - ground->parts, left, top, width, height, pond.rot_y);
+        for (int i = -1; i <= width; i++) {
+            for (int j = -1; j <= height; j++) {
+                if ((i < 0 || i >= width) == (j < 0 || j >= height) || !RiverKind(area->GetPartsExtra(left + i, top + j))) {
+                    continue;
+                }
+                const int id = area->GetPartsID(left + i, top + j);
+                if (id < 0 || id >= 128 || ground->parts[id].handle < 0) {
+                    continue;
+                }
+                CMapParts &river = ground->parts[id];
+                key += std::format("r{}:{}:{}:{};", left + i, top + j, river.handle, river.rot_y);
+                // The edge they share: the river cell's side toward the pond.
+                CVector3_f_ corner{};
+                area->GetPos(&corner, left + i, 0, top + j); // the cell's lowest corner
+                Channel c{};
+                c.in[0] = i < 0 ? 1.0f : i >= width ? -1.0f : 0.0f;
+                c.in[1] = j < 0 ? 1.0f : j >= height ? -1.0f : 0.0f;
+                c.side[0] = -c.in[1];
+                c.side[1] = c.in[0];
+                c.edge[0] = corner.x + unit * (c.in[0] > 0 ? 1.0f : c.in[0] < 0 ? 0.0f : 0.5f);
+                c.edge[1] = corner.z + unit * (c.in[1] > 0 ? 1.0f : c.in[1] < 0 ? 0.0f : 0.5f);
+                c.ground = at[1];
+                c.half = unit * 0.5f;
+                meets.push_back({&pond, &river, c});
+            }
+        }
+    }
+    BlendPonds(ground);
+    if (key == g_pond_key && !PondsBuiltAgain()) {
+        return;
+    }
+    g_pond_key = key;
+    PutBack(ground);
+    std::vector<std::pair<CMapParts *, std::vector<Channel>>> cuts;
+    for (Meet &m : meets) {
+        Channel c = Section(*m.river, m.channel);
+        if (c.section.size() < 2) {
+            continue;
+        }
+        auto pond = std::ranges::find(cuts, m.pond, &std::pair<CMapParts *, std::vector<Channel>>::first);
+        if (pond == cuts.end()) {
+            pond = cuts.insert(cuts.end(), {m.pond, {}});
+        }
+        pond->second.push_back(std::move(c));
+    }
+    for (CMapParts &part : ground->parts) { // Norune's ponds with no river too: their rim fades into the ground (CarveModel)
+        if (MapNo == 0 && part.handle >= 0 && part.subtype == MAP_PARTS_SUBTYPE_LAKE && !std::ranges::contains(cuts, &part, &std::pair<CMapParts *, std::vector<Channel>>::first)) {
+            cuts.push_back({&part, {}});
+        }
+    }
+    for (auto &[pond, channels] : cuts) {
+        CutPond(*pond, channels);
+    }
+    if (std::getenv("KZ_FISHING_LOG") != nullptr) {
+        std::fprintf(stderr, "fishing: ponds and rivers: %zu meeting(s) (%s)\n", meets.size(), key.c_str());
+        for (const auto &[pond, channels] : cuts) {
+            for (const Channel &c : channels) {
+                std::string section;
+                for (const auto &[u, y] : c.section) {
+                    section += std::format(" {:g}:{:.1f}", u, y);
+                }
+                std::fprintf(stderr, "fishing:   channel at %.0f %.0f into %+.0f %+.0f:%s\n", c.edge[0], c.edge[1], c.in[0], c.in[1], section.c_str());
+            }
+        }
     }
 }
 
 } // namespace dc::game
+
+namespace dc::render {
+// draw3d_visual.cpp Draw3DFinishVisual, before the model goes to the GPU: the triangles of Norune's dug ground (the
+// pond's dirt picture) are kept, so a pond can be carved where a river meets it (game::CarveModel).
+void FishingVisualBuilt(const Draw3DVisual &visual) {
+    if (!visual.immediate && !visual.indices.empty() &&
+        std::ranges::any_of(visual.strips, [](const Draw3DStrip &strip) { return strip.texture_name == "e01b15"; })) {
+        game::g_ground_triangles[&visual] = visual.indices;
+    }
+}
+} // namespace dc::render

@@ -4138,6 +4138,354 @@
         ]
       },
       "rain_bonus": 1
+    },
+    "6": {
+      "count": 4,
+      "fish": [
+        {
+          "fish": 26,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 30.0
+        },
+        {
+          "fish": 1,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 28,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.5,
+            "evening": 1.0,
+            "morning": 1.2,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 20.0
+        },
+        {
+          "fish": 7,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 2.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 15.0
+        },
+        {
+          "fish": 30,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 15.0
+        },
+        {
+          "fish": 25,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 2.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 2.0
+          },
+          "weight": 10.0
+        },
+        {
+          "fish": 27,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 0.5,
+            "morning": 0.0,
+            "night": 1.5
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 4.0
+        }
+      ],
+      "name": "Norune River",
+      "place": {
+        "joins": [
+          0,
+          5
+        ],
+        "river": true,
+        "town": 0
+      },
+      "rain_bonus": 1
+    },
+    "7": {
+      "count": 5,
+      "fish": [
+        {
+          "fish": 28,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.5,
+            "evening": 1.0,
+            "morning": 1.2,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 30.0
+        },
+        {
+          "fish": 30,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 4,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 25.0
+        },
+        {
+          "fish": 10,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 2.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 15.0
+        },
+        {
+          "fish": 29,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 15.0
+        },
+        {
+          "fish": 31,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 0.0,
+            "evening": 0.5,
+            "morning": 0.0,
+            "night": 1.5
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 8.0
+        },
+        {
+          "fish": 9,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "time": {
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 2.5,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 2.5
+          },
+          "weight": 6.0
+        }
+      ],
+      "name": "Matataki Stream",
+      "place": {
+        "river": true,
+        "town": 1
+      },
+      "rain_bonus": 1
     }
   },
   "tank": 10
