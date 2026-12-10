@@ -1,0 +1,14 @@
+# Companions of Terra in co-op: out of the state the players' games compare (they hold heap memory, which the
+# snapshot cannot copy). Both copies step them alike from the same inputs and random numbers; a zone (re)load builds
+# the town companions afresh from the save on every copy.
+!ps2:dc::game::companions::(anonymous_namespace)::s_home
+!ps2:dc::game::companions::(anonymous_namespace)::s_party
+!ps2:dc::game::companions::(anonymous_namespace)::s_third
+!ps2:dc::game::companions::(anonymous_namespace)::s_spirit
+# Text on screen (notices, speech bubbles, the opening's lines) and its files:
+!ps2:dc::game::companions::(anonymous_namespace)::s_notice*
+!ps2:dc::game::companions::(anonymous_namespace)::s_bubble_*
+!ps2:dc::game::companions::(anonymous_namespace)::s_message
+!ps2:dc::game::companions::(anonymous_namespace)::s_opening
+# Scratch list, filled each call:
+!ps2:dc::game::companions::FloorY(*)::polys
