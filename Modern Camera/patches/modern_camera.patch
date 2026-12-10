@@ -88,7 +88,7 @@
 -        stick_y = unlocked && !walking ? -EdGetLYf(1) : 0.0f;
 +        // Modern Camera: the town's first person looks with the right stick; the left one walks (PortEdMoveCheck).
 +        stick_x = unlocked && PortEdCheckKeyMode(1) ? GamePad.GetRXf() : 0.0f;
-+        stick_y = unlocked && PortEdCheckKeyMode(1) ? -GamePad.GetRYf() : 0.0f;
++        stick_y = unlocked && PortEdCheckKeyMode(1) ? GamePad.GetRYf() : 0.0f; // up looks up (retail's was flight-style)
      }
  
      if (stick_x > 0.0f) {
@@ -134,11 +134,23 @@
          float heading = MouseLookEyeAngleH(viewAngleH);
 -        velocity[0] = 0.6f * (move.x * cosf(heading) - move.y * sinf(heading));
 -        velocity[2] = 0.6f * (-move.y * cosf(heading) - move.x * sinf(heading));
-+        velocity[0] = speed * (move.x * cosf(heading) - move.y * sinf(heading));
-+        velocity[2] = speed * (-move.y * cosf(heading) - move.x * sinf(heading));
++        velocity[0] = speed * (-move.x * cosf(heading) - move.y * sinf(heading)); // Modern Camera: right strafes right
++        velocity[2] = speed * (-move.y * cosf(heading) + move.x * sinf(heading));
          auto *chara = static_cast<CMainChara *>(EdMoveCharaInfo.chara);
          if (chara->move_info.landed) {
              sceVu0FVECTOR normal;
+@@ -1370,9 +1393,9 @@
+     const int result = MoveCheck(pos, velocity, out_pos, out_info, polys, poly_num, mode);
+     if (walking && !EdMoveCharaInfo.interior && out_info->landed) {
+         walked += hypotf(out_pos[0] - pos[0], out_pos[2] - pos[2]);
+-        if (walked >= 10.0f) {
++        if (walked >= 30.0f) { // Modern Camera: retail 10, which at the faster walk sounded like running
+             SndPlayFootSound(out_info->poly.attr.foot_sound, foot, out_pos);
+             foot ^= 1;
+-            walked = fmodf(walked, 10.0f);
++            walked = fmodf(walked, 30.0f);
+         }
+     } else {
 @@ -1634,6 +1657,8 @@
              view_camera->SetRef(eye_ref);
              viewMode = !viewMode;
@@ -302,7 +314,7 @@
  
  // What a reading left with its camera: the AddAngle delta it makes, the stick's share of that
  // delta, and the pad read it belongs to.
-@@ -270,10 +270,161 @@
+@@ -270,10 +270,187 @@
      int     mask = request.fishing ? 1 : 0xFFFF;
      CBoxVu0 box = CameraBox(*camera);
      int     count = MouseCameraPolys(*ground, box, mask, g_town_polys);
@@ -401,8 +413,33 @@
 +    return false;
 +}
 +
++static void CameraArmFrom(CCameraFollow *camera, int count);
++
 +// Pulls the eye in front of the first of the count polys in g_town_polys between it and the point it looks at.
++// The eye the camera wants is pulled in first: when that one is blocked (a wall, or the ground with the camera
++// low) it is the eye. Pulling in only the eased eye gave a new answer every frame and the camera shook.
 +static void CameraArm(CCameraFollow *camera, int count) {
++    if (count <= 0) {
++        return;
++    }
++    float eased_pos[3];
++    float eased_ref[3];
++    std::copy_n(camera->pos, 3, eased_pos);
++    std::copy_n(camera->ref, 3, eased_ref);
++    std::copy_n(camera->next_pos, 3, camera->pos);
++    std::copy_n(camera->next_ref, 3, camera->ref);
++    CameraArmFrom(camera, count);
++    if (std::hypot(camera->pos[0] - camera->next_pos[0], camera->pos[1] - camera->next_pos[1], camera->pos[2] - camera->next_pos[2]) > 0.01f) {
++        return;
++    }
++    // The way is clear: the eased eye, kept out of walls on its way there.
++    std::copy_n(eased_pos, 3, camera->pos);
++    std::copy_n(eased_ref, 3, camera->ref);
++    CameraArmFrom(camera, count);
++}
++
++// One pull, from the eye the camera has now.
++static void CameraArmFrom(CCameraFollow *camera, int count) {
 +    constexpr float kGap = 6.0f;      // how far in front of the wall the eye stops
 +    constexpr float kNear = 12.0f;    // never closer to the point it looks at than this
 +    constexpr float kRoomy = 30.0f;   // with less room than this the arm tilts up over Toan
@@ -445,11 +482,12 @@
 +    if (reach >= length) {
 +        return;
 +    }
-+    // Backed against a wall: tilt the arm up over Toan, if that gives the eye real room; otherwise it
++    // Backed against a wall: tilt the arm up over Toan, if that gives the eye real room (from a level or high
++    // eye only: a low eye looking up stays low, tilting it flicked it up and back down); otherwise it
 +    // comes in along its line. Once clear, Step eases the eye back out.
 +    float best[3] = {arm[0], arm[1], arm[2]};
 +    float pitch = std::atan2(want[1], flat);
-+    for (int step = 1; step <= kSteps && reach < kRoomy && flat > 0.001f && pitch < kSteepest; ++step) {
++    for (int step = 1; step <= kSteps && pitch >= 0.0f && reach < kRoomy && flat > 0.001f && pitch < kSteepest; ++step) {
 +        float tilt = pitch + (kSteepest - pitch) * step / kSteps;
 +        float dir[3] = {want[0] / flat * length * std::cos(tilt), length * std::sin(tilt), want[2] / flat * length * std::cos(tilt)};
 +        float r = room(dir);
@@ -613,13 +651,40 @@
      }
  
      EdIn_Chara->GetPosition(position);
-@@ -800,6 +808,12 @@
+@@ -800,6 +808,39 @@
      }
  
      EdIn_NowCamera->Step(1);
 +    if (GameMode == EdInMode::WALK && EdIn_NowCamera == &EdIn_MainCamera && fix_camera == 0) {
-+        // Modern Camera: the follow camera, or in a doorway (no room behind Toan) the room's own shot.
-+        if (!HouseCameraArm(&EdIn_MainCamera, InteriorParts.data(), std::clamp(parts_num, 0, static_cast<int>(InteriorParts.size()))) && camera_num > 0) {
++        // Modern Camera: the follow camera, or in a doorway (no room behind Toan) the room's own shot. Which one is
++        // judged from where the camera wants to be, and the follow camera must fit a few frames running to come
++        // back: judging the eased eye (half-way back from the room's shot) flipped the two every frame.
++        static int room_shot = 0;
++        const bool on_room_shot = room_shot > 0;
++        const int  arm_parts = std::clamp(parts_num, 0, static_cast<int>(InteriorParts.size()));
++        sceVu0FVECTOR eased_pos;
++        sceVu0FVECTOR eased_ref;
++        sceVu0CopyVector(eased_pos, EdIn_MainCamera.pos);
++        sceVu0CopyVector(eased_ref, EdIn_MainCamera.ref);
++        EdIn_MainCamera.SetPos(EdIn_MainCamera.next_pos);
++        EdIn_MainCamera.SetRef(EdIn_MainCamera.next_ref);
++        if (!HouseCameraArm(&EdIn_MainCamera, InteriorParts.data(), arm_parts)) {
++            room_shot = 10;
++        } else if (room_shot > 0) {
++            --room_shot;
++        }
++        if (room_shot == 0 && !on_room_shot) {
++            // The eased eye pulled in the same way; if it doesn't fit this frame, the wanted one (also the
++            // first frame back from the room's shot: a cut, not a slide out from it).
++            sceVu0FVECTOR wanted;
++            sceVu0CopyVector(wanted, EdIn_MainCamera.pos);
++            EdIn_MainCamera.SetPos(eased_pos);
++            EdIn_MainCamera.SetRef(eased_ref);
++            if (!HouseCameraArm(&EdIn_MainCamera, InteriorParts.data(), arm_parts)) {
++                EdIn_MainCamera.SetPos(wanted);
++                EdIn_MainCamera.SetRef(EdIn_MainCamera.next_ref);
++            }
++        } else if (room_shot > 0 && camera_num > 0) {
 +            SetCameraPos(static_cast<CFrame *>(InteriorParts[0].frame[0]), &EdIn_MainCamera, EdIn_Chara);
 +        }
 +    }
