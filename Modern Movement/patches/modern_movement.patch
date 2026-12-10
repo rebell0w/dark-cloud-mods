@@ -39,7 +39,7 @@
  #include "texture.hpp"
  
  namespace dc::game {
-@@ -1345,6 +1350,368 @@
+@@ -1345,6 +1350,483 @@
  
  } // namespace
  
@@ -56,6 +56,7 @@
 +constexpr int   kTownPolys = 1200;     // the retail buffer held 400
 +constexpr int   kTownPartPolys = 800;  // leaves room for event points, fishing and villagers
 +constexpr float kTownSized = 1000.0f;  // wider than any building: Norune's surroundings span 2400
++constexpr float kRockWall = 40.0f;     // the wall at the foot of a rock slope the collision has a hole under
 +constexpr float kBodyRadius = 2.5f;    // Toan's body, for "does he fit there"
 +constexpr float kBodyStep = 5.0f;      // below this over the feet is a step he climbs, not his body
 +constexpr float kBodyTop = 17.0f;      // his head (MoveCheck probes from feet + 17 too)
@@ -267,6 +268,38 @@
 +    return true;
 +}
 +
++/** Adds the model's tall walls near the player to polys[0, count). Returns the new count. */
++int AddModelWalls(const std::vector<SolidTri> &model, CCPoly *polys, int count, const float *pos, const float *body_lo,
++                  const float *body_hi) {
++    for (const SolidTri &t : model) {
++        if (count >= kTownPartPolys) {
++            break;
++        }
++        // A face that ends below a step over the feet is a drop or a step, not a wall (the mound's cliff under him).
++        if (t.hi[1] - t.lo[1] < kTallWall || t.lo[1] > pos[1] + 4.0f || t.hi[1] < pos[1] + kBodyStep ||
++            !BoxesMeet(t.lo, t.hi, body_lo, body_hi)) {
++            continue;
++        }
++        CCPoly &poly = polys[count];
++        poly = CCPoly{};
++        for (int c = 0; c < 3; c++) {
++            poly.vertex[c][0] = t.v[c][0];
++            poly.vertex[c][1] = t.v[c][1];
++            poly.vertex[c][2] = t.v[c][2];
++            poly.vertex[c][3] = 1.0f;
++        }
++        sceVu0FVECTOR a, b;
++        sceVu0SubVector(a, poly.vertex[1], poly.vertex[0]);
++        sceVu0SubVector(b, poly.vertex[2], poly.vertex[0]);
++        sceVu0OuterProduct(poly.normal, a, b);
++        poly.normal[3] = 0.0f;
++        if (IsWall(poly)) {
++            count++;
++        }
++    }
++    return count;
++}
++
 +/**
 + * Takes the part's collision polygons polys[first, count) as the game picked them up: drops the walls
 + * with none of the part's model near them and adds the model's tall walls. Returns the new count.
@@ -299,34 +332,102 @@
 +            polys[kept++] = polys[i];
 +        }
 +    }
-+    count = kept;
-+    for (const SolidTri &t : model) {
-+        if (count >= kTownPartPolys) {
-+            break;
++    return AddModelWalls(model, polys, kept, pos, body_lo, body_hi);
++}
++
++/** Whether the town ground's model rises near touch, to stop him once its wall is gone (no hole is let open). */
++bool RockBehind(const float *touch) {
++    constexpr float kNear = 25.0f;
++    const float     lo[3] = {touch[0] - kNear, -1.0e5f, touch[2] - kNear};
++    const float     hi[3] = {touch[0] + kNear, 1.0e5f, touch[2] + kNear};
++    for (const SolidTri &t : town_ground) {
++        if (t.hi[1] - t.lo[1] >= kTallWall && BoxesMeet(t.lo, t.hi, lo, hi)) {
++            return true;
 +        }
-+        // A face that ends below a step over the feet is a drop or a step, not a wall (the mound's cliff under him).
-+        if (t.hi[1] - t.lo[1] < kTallWall || t.lo[1] > pos[1] + 4.0f || t.hi[1] < pos[1] + kBodyStep ||
++    }
++    return false;
++}
++
++/**
++ * Drops the walls of the town's wide surroundings that stand inside a smaller fixed part and lower than its
++ * top with none of the models near (the invisible ring round the foot of the Mayor's mound, whose rock is the
++ * town ground's model); taller ones, such as the town's edges, stay. inner holds those parts' model near the player.
++ */
++int DropFootWalls(CEditGround *ground, CCPoly *polys, int first, int count, const float *pos, const std::vector<SolidTri> &inner) {
++    const float body_lo[3] = {pos[0] - kBodyReach, pos[1] + 1.0f, pos[2] - kBodyReach};
++    const float body_hi[3] = {pos[0] + kBodyReach, pos[1] + 18.0f, pos[2] + kBodyReach};
++    const float chest[3] = {pos[0], pos[1] + 8.0f, pos[2]};
++    int         kept = first;
++    bool        foot = false;  // a wall of the foot ring is near, dropped this step or not
++    for (int i = first; i < count; i++) {
++        const CCPoly &wall = polys[i];
++        bool          drop = false;
++        if (IsWall(wall)) {
++            const float top = std::max({wall.vertex[0][1], wall.vertex[1][1], wall.vertex[2][1]});
++            float       touch[3];
++            NearestOnTriangle(chest, wall.vertex[0], wall.vertex[1], wall.vertex[2], touch);
++            CBoxVu0 at;
++            for (int k = 0; k < 3; k++) {
++                at.min[k] = touch[k] - 1.0f;
++                at.max[k] = touch[k] + 1.0f;
++            }
++            at.min[1] = -1.0e5f;
++            at.max[1] = 1.0e5f;
++            for (CMapParts &fixed : ground->fixed_parts) {
++                const float width = std::max(fixed.bound.max[0] - fixed.bound.min[0], fixed.bound.max[2] - fixed.bound.min[2]);
++                if (fixed.handle >= 0 && width < kTownSized && fixed.frame[0] != nullptr && top < fixed.pos[1] + fixed.bound.max[1] &&
++                    fixed.CheckBox2(&at)) {
++                    foot = true;
++                    drop = EmptyWall(wall, inner, pos, body_lo, body_hi) && RockBehind(touch);
++                    break;
++                }
++            }
++        }
++        if (!drop) {
++            polys[kept++] = wall;
++        }
++    }
++    if (!foot) {
++        return kept;
++    }
++    // The rock behind them is a slope of the town ground's model with a hole in the collision under it, which ends at
++    // its foot: a wall stands up from each steep face's lowest edge there instead.
++    for (const SolidTri &t : town_ground) {
++        // A face whose top is no higher than a step over his feet is a lip under him (the gate deck), not rock ahead.
++        if (kept + 2 > kTownPartPolys || t.hi[1] - t.lo[1] < kTallWall || t.hi[1] < pos[1] + kBodyStep ||
 +            !BoxesMeet(t.lo, t.hi, body_lo, body_hi)) {
 +            continue;
 +        }
-+        CCPoly &poly = polys[count];
-+        poly = CCPoly{};
-+        for (int c = 0; c < 3; c++) {
-+            poly.vertex[c][0] = t.v[c][0];
-+            poly.vertex[c][1] = t.v[c][1];
-+            poly.vertex[c][2] = t.v[c][2];
-+            poly.vertex[c][3] = 1.0f;
++        const float ax = t.v[1][0] - t.v[0][0], ay = t.v[1][1] - t.v[0][1], az = t.v[1][2] - t.v[0][2];
++        const float bx = t.v[2][0] - t.v[0][0], by = t.v[2][1] - t.v[0][1], bz = t.v[2][2] - t.v[0][2];
++        const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
++        const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
++        if (length <= 0.0f || std::fabs(ny) / length > 0.75f) {
++            continue;  // ground he walks on
 +        }
-+        sceVu0FVECTOR a, b;
-+        sceVu0SubVector(a, poly.vertex[1], poly.vertex[0]);
-+        sceVu0SubVector(b, poly.vertex[2], poly.vertex[0]);
-+        sceVu0OuterProduct(poly.normal, a, b);
-+        poly.normal[3] = 0.0f;
-+        if (IsWall(poly)) {
-+            count++;
++        const int    top = t.v[0][1] >= t.v[1][1] && t.v[0][1] >= t.v[2][1] ? 0 : (t.v[1][1] >= t.v[2][1] ? 1 : 2);
++        const float *a = t.v[(top + 1) % 3];
++        const float *b = t.v[(top + 2) % 3];
++        const float  quad[4][3] = {{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {b[0], b[1] + kRockWall, b[2]}, {a[0], a[1] + kRockWall, a[2]}};
++        constexpr int corner[2][3] = {{0, 1, 2}, {0, 2, 3}};
++        for (const auto &tri : corner) {
++            CCPoly &poly = polys[kept];
++            poly = CCPoly{};
++            for (int c = 0; c < 3; c++) {
++                for (int k = 0; k < 3; k++) {
++                    poly.vertex[c][k] = quad[tri[c]][k];
++                }
++                poly.vertex[c][3] = 1.0f;
++            }
++            sceVu0FVECTOR u, v;
++            sceVu0SubVector(u, poly.vertex[1], poly.vertex[0]);
++            sceVu0SubVector(v, poly.vertex[2], poly.vertex[0]);
++            sceVu0OuterProduct(poly.normal, u, v);
++            poly.normal[3] = 0.0f;
++            kept += IsWall(poly) ? 1 : 0;
 +        }
 +    }
-+    return count;
++    return kept;
 +}
 +
 +/**
@@ -352,6 +453,17 @@
 +            GatherSolid(fixed.frame[0], box, town_ground);
 +        }
 +    }
++    // The smaller fixed parts' model near the player, for the walls of the surroundings standing at their foot.
++    static std::vector<SolidTri> inner;
++    inner.clear();
++    for (CMapParts &fixed : ground->fixed_parts) {
++        const float width = std::max(fixed.bound.max[0] - fixed.bound.min[0], fixed.bound.max[2] - fixed.bound.min[2]);
++        if (fixed.handle >= 0 && width < kTownSized && fixed.frame[0] != nullptr && fixed.CheckBox2(&box)) {
++            fixed.frame[0]->SetPosition(fixed.pos);
++            fixed.frame[0]->SetRotation(fixed.rotation.x, fixed.rotation.y, fixed.rotation.z);
++            GatherSolid(fixed.frame[0], box, inner);
++        }
++    }
 +
 +    for (CMapParts &part : ground->parts) {
 +        if (part.handle < 0) {
@@ -372,10 +484,13 @@
 +        if (collision != nullptr && fixed.CheckBox2(&box)) {
 +            const int first = count;
 +            count += collision->PickUpNearPoly(&polys[count], box);
-+            // The town's own surroundings (cliffs, invisible edges) are one fixed part spanning the map: keep its walls.
++            // The town's own surroundings (cliffs, invisible edges) are one fixed part spanning the map: keep its walls,
++            // except the low ones round a smaller part's foot with nothing there.
 +            const float width = std::max(fixed.bound.max[0] - fixed.bound.min[0], fixed.bound.max[2] - fixed.bound.min[2]);
 +            if (width < kTownSized) {
 +                count = UseModelWalls(fixed, polys, first, count, box, pos);
++            } else {
++                count = DropFootWalls(ground, polys, first, count, pos, inner);
 +            }
 +        }
 +    }
@@ -408,7 +523,7 @@
  int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *out_info, CCPoly *polys, int poly_num, int mode) {
      auto move = InputGetKeyboardMovement();
      bool walking = viewMode && (move.x || move.y) && !(chara_mode & 3) &&
-@@ -1509,6 +1876,17 @@
+@@ -1509,6 +1991,17 @@
          chara->GetVelocity(&jump);
          jump.y = 2.0f;
          chara->SetVelocity(jump);
@@ -426,7 +541,7 @@
      }
  
      sceVu0FVECTOR next;
-@@ -1518,7 +1896,9 @@
+@@ -1518,7 +2011,9 @@
      int   poly_count = 0;
  
      if (interior == 0) {
@@ -437,7 +552,7 @@
      } else {
          CBoxVu0 box;
          box.max[0] = 20.0f + pos[0];
-@@ -1557,6 +1937,24 @@
+@@ -1557,6 +2052,24 @@
      chara->GetVelocity(&fall);
      velocity[1] = fall.y;
      PortEdMoveCheck(pos, velocity, next, &chara->move_info, polys, poly_count, 0);
@@ -462,7 +577,7 @@
  
      if (EdDebugMoveFlag >= 2) {
          next[0] = pos[0] + velocity[0];
-@@ -1597,10 +1995,11 @@
+@@ -1597,10 +2110,11 @@
      }
  
      if (chara->move_info.landed != 0) {
@@ -475,7 +590,7 @@
  
          chara->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
          chara_mode &= ~4;
-@@ -1954,7 +2353,7 @@
+@@ -1954,7 +2468,7 @@
          // The button swings the camera round behind the character over thirty frames.
          static int rot_count = 0;
  

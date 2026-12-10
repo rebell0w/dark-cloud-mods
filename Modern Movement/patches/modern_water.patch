@@ -1,0 +1,1276 @@
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -1827,10 +1827,15 @@ int TownPickUpPoly(CEditGround *ground, CCPoly *polys, const float *pos) {
+     return count;
+ }
+ 
++} // namespace
++float ModernWaterHeadroom(const float *feet, float top); // modern_water.cpp
++bool  ModernWaterSoaked();                                // modern_water.cpp
++namespace {
++
+ /** Whether Toan's body, standing at feet, is clear of the buildings' models (a stair over his head isn't). */
+ bool BodyFits(const float *feet) {
+     const float lo[3] = {feet[0] - kBodyRadius, feet[1] + kBodyStep, feet[2] - kBodyRadius};
+-    const float hi[3] = {feet[0] + kBodyRadius, feet[1] + kBodyTop, feet[2] + kBodyRadius};
++    const float hi[3] = {feet[0] + kBodyRadius, feet[1] + ModernWaterHeadroom(feet, kBodyTop), feet[2] + kBodyRadius}; // Modern Movement: ducks in water
+     for (const SolidTri &t : town_solid) {
+         if (TriangleMeetsBox(t, lo, hi)) {
+             return false;
+@@ -1888,6 +1888,11 @@
+     return result;
+ }
+ 
++// Modern Movement water (modern_water.cpp): ponds and rivers you can go into.
++int   ModernWaterPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos, float *velocity, bool on);
++void  ModernWaterStep(const float *pos, float *next, float *fall_y);
++float ModernWaterJump(const float *pos);
++
+ void EdMoveChara() {
+     static sceVu0FVECTOR reference = {0.0f, 0.0f, 0.0f, 0.0f};
+ 
+@@ -2022,7 +2027,7 @@
+                chara_fishing < ED_FISHING_CAST_START && EdMoveCharaInfo.fishing == 0) {
+         CVector3_f_ jump;
+         chara->GetVelocity(&jump);
+-        jump.y = kJumpSpeed;
++        jump.y = kJumpSpeed + ModernWaterJump(pos);
+         chara->SetVelocity(jump);
+         chara->SetMotion(8, 0);
+         jumped = true;
+@@ -2041,6 +2046,7 @@
+         static std::vector<CCPoly> town_polys(kTownPolys);
+         polys = town_polys.data();
+         poly_count = TownPickUpPoly(ground, polys, pos);
++        poly_count = ModernWaterPolys(ground, polys, poly_count, kTownPolys, pos, velocity, EdMoveCharaInfo.fishing == 0);
+     } else {
+         CBoxVu0 box;
+         box.max[0] = 20.0f + pos[0];
+@@ -2125,6 +2131,9 @@
+         chara->move_info.landed = 1;
+     }
+ 
++    if (interior == 0) {
++        ModernWaterStep(pos, next, &fall.y); // Modern Movement: the water
++    }
+     chara->SetPosition(next);
+     fall.y += -0.1f;
+ 
+@@ -2665,6 +2666,14 @@ void EdMoveChara() {
+ 
+                 FishingAngleFish(-1);
+ 
++                if (ModernWaterSoaked()) { // Modern Movement: fallen in the water with the rod, he puts it away (as Quit does)
++                    EdMoveCharaInfo.event_no = 0x86;
++                    EdMoveCharaInfo.system_event_no = -1;
++                    EdMoveCharaInfo.acted = true;
++                    chara->SetMotion(0, 0);
++                    break;
++                }
++
+                 if (EdPadDown(0x40, 0xFFFF) != 0) {
+                     chara_fishing = ED_FISHING_CAST_START;
+                     st_cnt = 0;
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -94,6 +94,8 @@
+ #include "wind.hpp"
+ 
+ namespace dc::game {
++
++bool ModernWaterCovers(); // Modern Movement, modern_water.cpp
+ 
+ using namespace dc::dialog;
+ using namespace dc::input;
+@@ -2512,7 +2514,7 @@
+                     MGMoveImage(&frame, screen, &water, 0, 0, 0);
+                     MainCamera.GetRef(ref);
+                     zbuf = mgZBuffer;
+-                    zbuf.bits.zmsk = 1;
++                    zbuf.bits.zmsk = ModernWaterCovers() ? 0 : 1; // Modern Movement: in the water, it hides what is under it
+                     MGSetGsZBUF(&zbuf);
+                     pEditGround->DrawWaterSurface(NowCamera);
+                     MGSetGsZBUF(&mgZBuffer);
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -536,6 +536,8 @@ Mot_List *MotionProc2(CFrame *frame, tagMOTION_TYPE *motion, tagFRAME_INF *frame
+     return list->next;
+ }
+ 
++void ModernWaterPose(CFrame *frame); // Modern Movement, modern_water.cpp: swimming
++
+ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTION_STATE *state, tagFRAME_INF *frame_info) {
+     Mot_List *list = nullptr;
+     Mot_List *list2 = nullptr;
+@@ -572,6 +574,8 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
+             }
+         }
+ 
++        ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
++
+         for (list = motion->proc_list2; list != nullptr;) {
+             list = MotionProc2(frame, motion, frame_info, list);
+         }
+@@ -599,6 +603,8 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
+         }
+     }
+ 
++    ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
++
+     for (list2 = motion->proc_list2; list2 != nullptr;) {
+         list2 = MotionProc2(frame, motion, frame_info, list2);
+     }
+--- /dev/null
++++ b/port/src/game/modern_water.cpp
+@@ -0,0 +1,1151 @@
++// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
++// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
++// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
++//
++// The water's height is the game's own: the rippling sheets each town lays out (CGroundWater). A sheet that follows
++// the camera is the water under the Georama's dug river and lake pieces (Norune, Matataki); a placed sheet is a fixed
++// pond (Matataki's waterfall pool).
++
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <string_view>
++#include <vector>
++
++#include <libvu0.h>
++
++#include "character.hpp"
++#include "collision.hpp"
++#include "editarea.hpp"
++#include "editground.hpp"
++#include "editloop.hpp"
++#include "editloop3.hpp"
++#include "effect.hpp"
++#include "effectgroup.hpp"
++#include "effectmacro.hpp"
++#include "frame.hpp"
++#include "mapparts.hpp"
++#include "rect.hpp"
++#include "snd.hpp"
++#include "sound_effect.h"
++#include "render/draw3d.hpp"
++#include "texture.hpp"
++
++namespace dc::game {
++
++const render::Draw3DVisual *FrameBuiltVisual(CFrame *frame); // visualvu1.cpp (Modern Movement)
++
++namespace {
++
++constexpr float kSwimDepth = 10.0f; // feet this far under the surface at most: Toan (~15 tall) swims with his head out
++constexpr float kRim = 16.0f;       // a wall from below this over the water (a bank top is ~14), reaching past it, may be a fence:
++                                    // it is one where no drawn model stands where he would touch it
++constexpr float kReach = 60.0f;     // the models looked at for that, round the player
++constexpr float kShelf = 15.0f;     // a flat floor less than this over the water with no model on it is a shelf laid over it
++constexpr float kTile = 4.0f;       // half the floor laid under him in the water
++constexpr float kEdge = 10.0f;      // the water reaches this far past a sheet's or piece's edge (where two meet)
++constexpr float kRise = 0.6f;       // how fast he floats back up to swimming depth from below it
++constexpr float kBedDepth = 30.0f;  // a dry trench's bed is no deeper than this under its water line
++constexpr float kStepUp = 6.0f;     // a dry bank rising more than this in a step is a wall to him
++constexpr float kBodyTop = 17.0f;   // his head, over his feet
++constexpr float kDuck = 11.0f;      // his head, ducking under a bridge's beams down in the water or a trench
++constexpr s16   kSilentFeet = -200; // a floor's foot sound kind that plays nothing (SndPlayFootSound: kind * 4 + 500 < 0)
++
++struct Region {
++    float lo[2], hi[2]; // xz
++    float level;        // the water's surface (where it would be, in a dry river)
++    bool  wet;          // a river the story has not filled yet is a dry trench: no fence, but nothing to swim in
++};
++
++struct Here {
++    bool  valid = false;
++    float level = 0.0f;
++    float floor = 0.0f;
++};
++
++struct Tri {
++    float       v[3][3];
++    float       lo[3], hi[3];
++    const char *name;
++};
++
++std::vector<Region> regions;
++bool                follow_sheet = false; // the town's river sheet (FindRegions): its level and whether it is on
++bool                follow_wet = false;
++float               follow_level = 0.0f;
++std::vector<Tri>    model; // drawn triangles near the player, gathered once a step when a fence is in question
++bool                model_ready = false;
++Here                here;
++bool                was_under = false;
++bool                down_in = false;
++bool                soaked = false;    // in water that is on, under its surface, this step   // his feet under a water's level (swimming, wading or in its dry trench) this step
++float               last_pos[3] = {};
++int                 tick = 0;
++bool                swimming = false;  // at swimming depth in the water this step: the swim pose, not his walk
++float               swim_speed = 0.0f; // how far he moved this step
++int                 swim_quiet = 0;    // pose calls since the town step last ran (menus, events and other modes don't)
++
++bool Inside(const Region &r, float x, float z, float grow) {
++    return x >= r.lo[0] - grow && x <= r.hi[0] + grow && z >= r.lo[1] - grow && z <= r.hi[1] + grow;
++}
++
++void AddRect(float cx, float cz, const CWater &water, float level, bool wet) {
++    Region r{{1e9f, 1e9f}, {-1e9f, -1e9f}, level, wet};
++    for (const auto &v : water.vertex) {
++        r.lo[0] = std::min(r.lo[0], cx + v[0]);
++        r.hi[0] = std::max(r.hi[0], cx + v[0]);
++        r.lo[1] = std::min(r.lo[1], cz + v[2]);
++        r.hi[1] = std::max(r.hi[1], cz + v[2]);
++    }
++    regions.push_back(r);
++}
++
++/**
++ * The water near (x, z): placed sheets as they are, the following sheet over each Georama river, lake and bridge
++ * piece. A sheet the game has switched off (a river the story has not filled) leaves its places dry.
++ */
++void FindRegions(CEditGround *ground, float x, float z) {
++    regions.clear();
++    bool  sheet = false, sheet_wet = false;
++    float sheet_level = 0.0f;
++    for (CGroundWater &surface : ground->water_surfaces) {
++        if (surface.water.rows <= 0) {
++            continue;
++        }
++        if (surface.parts_no >= 0) {
++            CMapParts *owner = ground->GetPartsObject(surface.parts_no);
++            if (owner != nullptr) {
++                float at[4];
++                owner->GetPosition(at);
++                AddRect(at[0] + surface.offset[0], at[2] + surface.offset[2], surface.water, at[1] + surface.offset[1], true);
++            }
++        } else if (surface.follow[0] != 0 || surface.follow[2] != 0) {
++            sheet = true;
++            sheet_wet = surface.draw != 0 && ground->suppress_water == 0;
++            sheet_level = surface.offset[1];
++        } else {
++            // A placed pond (Matataki's pool) is the map's own water: a script switching its sheet off is not a drained pool.
++            AddRect(surface.offset[0], surface.offset[2], surface.water, surface.offset[1], true);
++        }
++    }
++    if (sheet) {
++        for (CMapParts &part : ground->parts) {
++            const int type = part.subtype;
++            if (part.handle < 0 || (type != MAP_PARTS_SUBTYPE_RIVER && type != MAP_PARTS_SUBTYPE_LAKE && type != MAP_PARTS_SUBTYPE_BRIDGE &&
++                                    type != MAP_PARTS_SUBTYPE_ON_RIVER)) {
++                continue;
++            }
++            float at[4];
++            part.GetPosition(at);
++            // Its own box, whichever way it was turned.
++            float half = 0.0f;
++            for (int k : {0, 2}) {
++                half = std::max({half, std::fabs(part.bound.min[k]), std::fabs(part.bound.max[k])});
++            }
++            if (std::fabs(at[0] - x) < half + 60.0f && std::fabs(at[2] - z) < half + 60.0f) {
++                regions.push_back({{at[0] - half, at[2] - half}, {at[0] + half, at[2] + half}, sheet_level, sheet_wet});
++            }
++        }
++    }
++    follow_sheet = sheet;
++    follow_wet = sheet_wet;
++    follow_level = sheet_level;
++    if (sheet) {
++        // A long river piece fills several of the ground's cells and its box is only one of them: each water cell too.
++        for (CEditArea *area : ground->areas) {
++            if (area == nullptr) {
++                continue;
++            }
++            const float unit = area->unit_size;
++            for (int i = 0; i < area->width && i < 16; i++) {
++                for (int j = 0; j < area->height && j < 16; j++) {
++                    const int type = area->grid[i][j].parts_extra;
++                    if (type != MAP_PARTS_SUBTYPE_RIVER && type != MAP_PARTS_SUBTYPE_LAKE && type != MAP_PARTS_SUBTYPE_BRIDGE &&
++                        type != MAP_PARTS_SUBTYPE_ON_RIVER) {
++                        continue;
++                    }
++                    const float x0 = area->offset_x + static_cast<float>(i) * unit, z0 = area->offset_z + static_cast<float>(j) * unit;
++                    regions.push_back({{x0, z0}, {x0 + unit, z0 + unit}, sheet_level, sheet_wet});
++                }
++            }
++        }
++    }
++    std::erase_if(regions, [&](const Region &r) { return !Inside(r, x, z, 60.0f); });
++}
++
++bool BoxesMeet(const float *lo_a, const float *hi_a, const float *lo_b, const float *hi_b) {
++    for (int k = 0; k < 3; k++) {
++        if (hi_a[k] < lo_b[k] || lo_a[k] > hi_b[k]) {
++            return false;
++        }
++    }
++    return true;
++}
++
++// Separating axes (box faces, the triangle's plane, the 9 edge crosses), as Modern Movement's walls test.
++bool TriangleMeetsBox(const Tri &t, const float *lo, const float *hi) {
++    if (!BoxesMeet(t.lo, t.hi, lo, hi)) {
++        return false;
++    }
++    float c[3], h[3], v[3][3], e[3][3];
++    for (int k = 0; k < 3; k++) {
++        c[k] = 0.5f * (lo[k] + hi[k]);
++        h[k] = 0.5f * (hi[k] - lo[k]);
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int k = 0; k < 3; k++) {
++            v[i][k] = t.v[i][k] - c[k];
++        }
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int k = 0; k < 3; k++) {
++            e[i][k] = v[(i + 1) % 3][k] - v[i][k];
++        }
++    }
++    auto separated = [&](const float *a) {
++        const float p0 = a[0] * v[0][0] + a[1] * v[0][1] + a[2] * v[0][2];
++        const float p1 = a[0] * v[1][0] + a[1] * v[1][1] + a[2] * v[1][2];
++        const float p2 = a[0] * v[2][0] + a[1] * v[2][1] + a[2] * v[2][2];
++        const float r = h[0] * std::fabs(a[0]) + h[1] * std::fabs(a[1]) + h[2] * std::fabs(a[2]);
++        return std::min({p0, p1, p2}) > r || std::max({p0, p1, p2}) < -r;
++    };
++    for (int k = 0; k < 3; k++) {
++        for (int j = 0; j < 3; j++) {
++            float unit[3] = {0.0f, 0.0f, 0.0f};
++            unit[k] = 1.0f;
++            const float axis[3] = {unit[1] * e[j][2] - unit[2] * e[j][1], unit[2] * e[j][0] - unit[0] * e[j][2],
++                                   unit[0] * e[j][1] - unit[1] * e[j][0]};
++            if (separated(axis)) {
++                return false;
++            }
++        }
++    }
++    const float normal[3] = {e[0][1] * e[1][2] - e[0][2] * e[1][1], e[0][2] * e[1][0] - e[0][0] * e[1][2],
++                             e[0][0] * e[1][1] - e[0][1] * e[1][0]};
++    return !separated(normal);
++}
++
++/** Shadows, lights and effects are drawn but are nothing to bump into. */
++bool SolidName(const char *raw) {
++    const std::string_view name(raw, strnlen(raw, 32));
++    for (std::string_view skip : {"kage", "light", "effect", "func_"}) {
++        if (name.find(skip) != std::string_view::npos) {
++            return false;
++        }
++    }
++    return true;
++}
++
++/** The drawn triangles of a frame and its children inside the box, in world space; a flat water sheet's are left out. */
++void Gather(CFrame *frame, const float *lo, const float *hi) {
++    const short                 on = frame->attr.draw_on;
++    const render::Draw3DVisual *built = (on & 1) && SolidName(frame->name) ? FrameBuiltVisual(frame) : nullptr;
++    if (built != nullptr && !built->solid_indices.empty()) {
++        const std::size_t start = model.size();
++        float             top = -1e9f, bottom = 1e9f;
++        sceVu0FMATRIX world;
++        frame->GetLWMatrix(world);
++        const auto &index = built->solid_indices;
++        for (std::size_t i = 0; i + 2 < index.size(); i += 3) {
++            Tri  t;
++            t.name = frame->name;
++            bool valid = true;
++            for (int c = 0; c < 3 && valid; c++) {
++                if (index[i + c] >= built->vertices.size()) {
++                    valid = false;
++                    break;
++                }
++                const float  *p = built->vertices[index[i + c]].position;
++                sceVu0FVECTOR at = {p[0], p[1], p[2], 1.0f};
++                sceVu0ApplyMatrix(at, world, at);
++                for (int k = 0; k < 3; k++) {
++                    t.v[c][k] = at[k];
++                    t.lo[k] = c == 0 ? at[k] : std::min(t.lo[k], at[k]);
++                    t.hi[k] = c == 0 ? at[k] : std::max(t.hi[k], at[k]);
++                }
++            }
++            if (valid) {
++                top = std::max(top, t.hi[1]);
++                bottom = std::min(bottom, t.lo[1]);
++            }
++            if (valid && BoxesMeet(t.lo, t.hi, lo, hi)) {
++                model.push_back(t);
++            }
++        }
++        // The drawn water itself (a river's sheet, the pond's) is not ground to stand on.
++        if (top - bottom < 0.05f && std::any_of(regions.begin(), regions.end(), [&](const Region &r) { return std::fabs(r.level - top) < 2.0f; })) {
++            model.resize(start);
++        }
++    }
++    if (on & 2) {
++        return;
++    }
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        Gather(child, lo, hi);
++    }
++}
++
++/** The town's drawn models round the player: its fixed parts and Georama parts. */
++void GatherModel(CEditGround *ground, const float *pos) {
++    model.clear();
++    model_ready = true;
++    const float lo[3] = {pos[0] - kReach, pos[1] - 80.0f, pos[2] - kReach};
++    const float hi[3] = {pos[0] + kReach, pos[1] + 80.0f, pos[2] + kReach};
++    CBoxVu0     box;
++    for (int k = 0; k < 3; k++) {
++        box.min[k] = lo[k];
++        box.max[k] = hi[k];
++    }
++    box.min[3] = box.max[3] = 1.0f;
++    auto add = [&](CMapParts &part, bool fixed) {
++        if (part.handle < 0 || part.frame[0] == nullptr || (fixed ? part.CheckBox2(&box) : part.CheckBox(&box)) == 0) {
++            return;
++        }
++        // Only a level of detail that has been drawn has its triangles: the finest one that has.
++        for (CFrame *lod : part.frame) {
++            if (lod == nullptr) {
++                continue;
++            }
++            const std::size_t before = model.size();
++            lod->SetPosition(part.pos);
++            lod->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
++            Gather(lod, lo, hi);
++            if (!fixed && model.size() > before) {
++                break;
++            }
++        }
++    };
++    // A fixed part's extra model draws where the game left it: Matataki's fishing walkway is one.
++    for (CMapParts &fixed : ground->fixed_parts) {
++        if (fixed.handle >= 0 && fixed.ripple_frame != nullptr) {
++            Gather(fixed.ripple_frame, lo, hi);
++        }
++    }
++    for (CMapParts &fixed : ground->fixed_parts) {
++        add(fixed, true);
++    }
++    for (CMapParts &part : ground->parts) {
++        add(part, false);
++    }
++}
++
++/**
++ * Whether collision polygon p is invisible: points spread over it (those from y_from to y_to) mostly have no drawn
++ * model within pad (pad_y up and down) of them: fewer than one in `share`. A fence with posts through it, or a shelf laid over the water, is; a rock face, a bank,
++ * a deck is not.
++ */
++bool Invisible(CEditGround *ground, const CCPoly &p, float y_from, float y_to, float pad, float pad_y, int share, const float *pos) {
++    if (!model_ready) {
++        GatherModel(ground, pos);
++    }
++    static std::vector<const Tri *> near;
++    near.clear();
++    float lo[3], hi[3];
++    for (int k = 0; k < 3; k++) {
++        const float grow = k == 1 ? pad_y : pad;
++        lo[k] = std::min({p.vertex[0][k], p.vertex[1][k], p.vertex[2][k]}) - grow;
++        hi[k] = std::max({p.vertex[0][k], p.vertex[1][k], p.vertex[2][k]}) + grow;
++    }
++    for (const Tri &t : model) {
++        if (BoxesMeet(t.lo, t.hi, lo, hi)) {
++            near.push_back(&t);
++        }
++    }
++    constexpr int kSteps = 6;
++    int           samples = 0, hits = 0;
++    for (int i = 0; i <= kSteps; i++) {
++        for (int j = 0; i + j <= kSteps; j++) {
++            const float a = (i + 0.33f) / (kSteps + 1.0f), b = (j + 0.33f) / (kSteps + 1.0f), c = 1.0f - a - b;
++            float       at[3], box_lo[3], box_hi[3];
++            for (int k = 0; k < 3; k++) {
++                at[k] = a * p.vertex[0][k] + b * p.vertex[1][k] + c * p.vertex[2][k];
++                box_lo[k] = at[k] - (k == 1 ? pad_y : pad);
++                box_hi[k] = at[k] + (k == 1 ? pad_y : pad);
++            }
++            if (at[1] < y_from || at[1] > y_to) {
++                continue;
++            }
++            samples++;
++            for (const Tri *t : near) {
++                if (TriangleMeetsBox(*t, box_lo, box_hi)) {
++                    hits++;
++                    break;
++                }
++            }
++        }
++    }
++    return samples > 0 && hits * share < samples;
++}
++
++/** Whether the game's collision has a floor under pos (up to a step over his feet). */
++bool FloorUnder(const CCPoly *polys, int count, const float *pos) {
++    for (int i = 0; i < count; i++) {
++        const CCPoly &p = polys[i];
++        const float   n = std::sqrt(p.normal[0] * p.normal[0] + p.normal[1] * p.normal[1] + p.normal[2] * p.normal[2]);
++        if (!(n > 0.0f) || p.normal[1] / n < 0.5f) {
++            continue;
++        }
++        const float *a = p.vertex[0], *b = p.vertex[1], *c = p.vertex[2];
++        const float  d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
++        if (std::fabs(d) < 1e-6f) {
++            continue;
++        }
++        const float u = ((b[2] - c[2]) * (pos[0] - c[0]) + (c[0] - b[0]) * (pos[2] - c[2])) / d;
++        const float v = ((c[2] - a[2]) * (pos[0] - c[0]) + (a[0] - c[0]) * (pos[2] - c[2])) / d;
++        if (u < 0.0f || v < 0.0f || u + v > 1.0f) {
++            continue;
++        }
++        if (u * a[1] + v * b[1] + (1.0f - u - v) * c[1] <= pos[1] + 6.0f) {
++            return true;
++        }
++    }
++    return false;
++}
++
++float ModelBelow(float x, float z, float top);
++
++/** Whether a town river channel's bed (drawn under the river sheet's level) lies just to one side of wall p. */
++bool ChannelBeside(CEditGround *ground, const CCPoly &p, const float *mid, const float *pos) {
++    const float flat = std::hypot(p.normal[0], p.normal[2]);
++    if (!(flat > 1e-6f)) {
++        return false;
++    }
++    if (!model_ready) {
++        GatherModel(ground, pos);
++    }
++    for (const float side : {-8.0f, 8.0f, -16.0f, 16.0f, -24.0f, 24.0f, -32.0f, 32.0f}) { // out over a sloping bank to the bed
++        const float x = mid[0] + side * p.normal[0] / flat, z = mid[2] + side * p.normal[2] / flat;
++        const float bed = ModelBelow(x, z, follow_level - 2.0f);
++        if (bed > follow_level - kBedDepth) {
++            return true;
++        }
++    }
++    return false;
++}
++
++const Region *RegionAt(float x, float z, float grow, bool wet_only = false) {
++    for (const Region &r : regions) {
++        if ((r.wet || !wet_only) && Inside(r, x, z, grow)) {
++            return &r;
++        }
++    }
++    return nullptr;
++}
++
++CTexture *Spray() {
++    static CTexture *texture = nullptr;
++    if (texture == nullptr) {
++        texture = TexManager.GetTexture("shibuki", -1);
++    }
++    return texture;
++}
++
++float Random() { return static_cast<float>(std::rand() % 32768) / 32768.0f; } // the game's rand() runs to 2^31
++
++/** Drops thrown up and out all round from the surface, then falling back. */
++void Splash(const float *at, int drops, float strength) {
++    CTexture *texture = Spray();
++    if (texture == nullptr) {
++        return;
++    }
++    for (int i = 0; i < drops; i++) {
++        CEffectParam effect;
++        effect.texel.x = effect.texel.y = effect.texel.width = effect.texel.height = 0;
++        effect.Initialize();
++        sceVu0CopyVector(effect.position, const_cast<float *>(at));
++        const float a = 6.2831853f * Random(), out = (0.15f + 0.35f * Random()) * strength;
++        const float spread = 1.0f + 3.0f * Random(); // drops stacked on one point add up to a glow
++        effect.position[0] += spread * std::cos(a);
++        effect.position[2] += spread * std::sin(a);
++        effect.velocity[0] = out * std::cos(a);
++        effect.velocity[2] = out * std::sin(a);
++        effect.velocity[1] = (0.6f + 0.7f * Random()) * strength;
++        effect.acceleration[1] = -0.06f;
++        effect.opacity_mode = EFFECT_OPACITY_FADE_OUT;
++        effect.render_flags = 1;
++        effect.opacity = 0.35f;
++        effect.scale[0] = effect.scale[1] = 0.35f + 0.25f * strength;
++        effect.scale_velocity[0] = effect.scale_velocity[1] = 0.02f;
++        effect.lifetime = 22 + static_cast<int>(10.0f * Random());
++        effect.texture = texture;
++        effect.texel = CRect_i_(0, 0, 0x40, 0x40);
++        effect.width = effect.height = 8.0f;
++        EdEffectGroup.EnterEffect(&effect);
++    }
++}
++
++/** Lays a small flat floor (as the town's grid lays its floor, editarea.cpp: two triangles facing up) under him at y. */
++int LayFloor(CCPoly *polys, int count, int capacity, const float *pos, float y, s16 feet = kSilentFeet) {
++    if (count + 2 > capacity) {
++        return count;
++    }
++    const float x0 = pos[0] - kTile, x1 = pos[0] + kTile, z0 = pos[2] - kTile, z1 = pos[2] + kTile;
++    const float corner[4][3] = {{x0, y, z0}, {x1, y, z0}, {x0, y, z1}, {x1, y, z1}};
++    const int   tri[2][3] = {{0, 1, 2}, {2, 1, 3}};
++    for (const auto &t : tri) {
++        CCPoly &poly = polys[count++];
++        poly = CCPoly{};
++        for (int c = 0; c < 3; c++) {
++            poly.vertex[c][0] = corner[t[c]][0];
++            poly.vertex[c][1] = corner[t[c]][1];
++            poly.vertex[c][2] = corner[t[c]][2];
++            poly.vertex[c][3] = 1.0f;
++        }
++        poly.normal[1] = 1.0f;
++        poly.attr.foot_sound = feet;
++    }
++    return count;
++}
++
++/** The highest drawn model under (x, z) no higher than top, or -1e9 where there is none. */
++float ModelBelow(float x, float z, float top) {
++    float best = -1e9f;
++    for (const Tri &t : model) {
++        if (x < t.lo[0] || x > t.hi[0] || z < t.lo[2] || z > t.hi[2]) {
++            continue;
++        }
++        const float *a = t.v[0], *b = t.v[1], *c = t.v[2];
++        const float  d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
++        if (std::fabs(d) < 1e-6f) {
++            continue; // standing on edge: a wall, nothing to stand on
++        }
++        const float u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
++        const float v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
++        if (u < 0.0f || v < 0.0f || u + v > 1.0f) {
++            continue;
++        }
++        const float y = u * a[1] + v * b[1] + (1.0f - u - v) * c[1];
++        if (y <= top && y > best) {
++            best = y;
++        }
++    }
++    return best;
++}
++
++// His own swimming, turned onto his joints over the idle motion (as Dev Tools' fly pose turns them), with his whole
++// body leaning from the pelvis: upright treading water when still, flat on the water in a breaststroke when he moves.
++// Joint axes, as that pose found them: spine, neck and head bend forward about z (back: negative); an upper arm goes out
++// to the side about y (left negative, right positive) and forward about z; elbows bend about z (left negative, right
++// positive); a thigh swings forward about z and out about y (left negative); a knee bends about z (negative); an ankle
++// points the toes about z; a hand rolls about x.
++enum Joint : int { kSpine, kNeck, kHead, kArmL, kArmR, kElbowL, kElbowR, kHandL, kHandR, kThighL, kThighR, kKneeL, kKneeR, kAnkleL, kAnkleR, kJoints };
++const char *const kJointNames[kJoints] = {"jnt2_1", "jnt11_1", "jnt12_1", "jnt9_1",  "jnt17_1", "jnt9_2", "jnt17_2", "jnt10_1",
++                                          "jnt18_1", "jnt5_1", "jnt22_1", "jnt5_2", "jnt22_2", "jnt6_1", "jnt23_1"};
++
++struct Posed {
++    CFrame *frame = nullptr;
++    float   game[4][4] = {}; // the game's pose of it, as its motion left it
++    float   ours[4][4] = {}; // ours, as put on it
++};
++Posed   posed[kJoints];
++Posed   pelvis;                       // jnt1_1: the legs and the spine hang from it, so leaning it lays him down
++CFrame *hip_left = nullptr, *hip_right = nullptr;
++CFrame *posed_body = nullptr;
++float   swim_weight = 0.0f, stroke_weight = 0.0f, swim_clock = 0.0f, stroke_clock = 0.0f;
++
++constexpr float kFlatLift = 2.2f; // how far his body comes up lying flat: his hips sink to the floor, his back is at the surface
++
++struct Pose {
++    float turn[kJoints][3] = {};
++    float lean = 0.0f; // his body forward from upright, degrees
++};
++
++float Smooth(float a, float b, float t) { // 0 before a, 1 after b, eased between
++    const float x = std::clamp((t - a) / (b - a), 0.0f, 1.0f);
++    return x * x * (3.0f - 2.0f * x);
++}
++
++/** Treading water: nearly upright, arms out sculling at the surface, legs slowly cycling. */
++void TreadPose(Pose &a, float t) {
++    const float w = 6.2831853f * t / 70.0f, k = 6.2831853f * t / 46.0f;
++    a.lean = 12.0f;
++    a.turn[kHead][2] = -10.0f;
++    a.turn[kArmL][1] = -62.0f;
++    a.turn[kArmR][1] = 62.0f;
++    a.turn[kArmL][2] = a.turn[kArmR][2] = 25.0f + 14.0f * std::sin(w);
++    a.turn[kElbowL][2] = -30.0f + 10.0f * std::sin(w + 1.0f);
++    a.turn[kElbowR][2] = 30.0f - 10.0f * std::sin(w + 1.0f);
++    a.turn[kHandL][0] = 28.0f * std::sin(w);
++    a.turn[kHandR][0] = -28.0f * std::sin(w);
++    a.turn[kThighL][2] = 25.0f + 18.0f * std::sin(k);
++    a.turn[kThighR][2] = 25.0f + 18.0f * std::sin(k + 3.14159f);
++    a.turn[kKneeL][2] = -50.0f + 22.0f * std::sin(k + 0.8f);
++    a.turn[kKneeR][2] = -50.0f + 22.0f * std::sin(k + 3.94f);
++    a.turn[kAnkleL][2] = a.turn[kAnkleR][2] = 20.0f;
++}
++
++/** The breaststroke's body, p from 0 to 1: flat in the glide, head and chest up to breathe as the arms pull. */
++void StrokePose(Pose &a, float p) {
++    const float breath = Smooth(0.25f, 0.42f, p) * (1.0f - Smooth(0.58f, 0.80f, p));
++    a.lean = 82.0f - 14.0f * breath;
++    a.turn[kSpine][2] = -6.0f * breath;
++    a.turn[kNeck][2] = -28.0f - 8.0f * breath; // the head stays up, looking ahead over the water
++    a.turn[kHead][2] = -24.0f - 8.0f * breath;
++}
++
++// The breaststroke's arms and legs: where each bone points, in his body's terms (ahead toward his head, out to his
++// side, down toward the bottom), at moments of the stroke. Between them it eases from one to the next.
++struct LimbKey {
++    float p;
++    float arm[3], forearm[3], thigh[3], shin[3], foot[3];
++};
++constexpr LimbKey kStroke[] = {
++    // glide: stretched out, arms ahead, legs together behind, toes pointed
++    {0.00f, {1.0f, 0.05f, 0.15f}, {1.0f, 0.0f, 0.1f}, {-1.0f, 0.05f, 0.08f}, {-1.0f, 0.03f, 0.0f}, {-1.0f, 0.0f, 0.15f}},
++    {0.15f, {1.0f, 0.05f, 0.15f}, {1.0f, 0.0f, 0.1f}, {-1.0f, 0.05f, 0.08f}, {-1.0f, 0.03f, 0.0f}, {-1.0f, 0.0f, 0.15f}},
++    // the arms sweep wide
++    {0.32f, {0.75f, 0.6f, 0.25f}, {0.6f, 0.65f, 0.45f}, {-1.0f, 0.05f, 0.08f}, {-1.0f, 0.03f, 0.0f}, {-1.0f, 0.0f, 0.15f}},
++    // and pull: elbows high at the sides, hands down under the chest; the knees start to bend
++    {0.45f, {0.15f, 0.85f, 0.5f}, {0.1f, 0.25f, 1.0f}, {-0.85f, 0.15f, 0.45f}, {-0.5f, 0.25f, -0.7f}, {-0.3f, 0.4f, -0.6f}},
++    // hands together under the chin; heels drawn up, feet turned out
++    {0.56f, {-0.1f, 0.45f, 0.9f}, {0.85f, -0.45f, 0.35f}, {-0.6f, 0.3f, 0.75f}, {0.35f, 0.3f, -0.8f}, {-0.3f, 0.45f, -0.5f}},
++    // the arms shoot forward as the legs kick round and back
++    {0.68f, {0.9f, 0.1f, 0.35f}, {1.0f, 0.0f, 0.2f}, {-0.85f, 0.4f, 0.3f}, {-0.8f, 0.45f, 0.1f}, {-0.75f, 0.45f, 0.1f}},
++    // into the glide again
++    {0.82f, {1.0f, 0.05f, 0.15f}, {1.0f, 0.0f, 0.1f}, {-1.0f, 0.05f, 0.08f}, {-1.0f, 0.03f, 0.0f}, {-1.0f, 0.0f, 0.15f}},
++    {1.00f, {1.0f, 0.05f, 0.15f}, {1.0f, 0.0f, 0.1f}, {-1.0f, 0.05f, 0.08f}, {-1.0f, 0.03f, 0.0f}, {-1.0f, 0.0f, 0.15f}},
++};
++
++/** The stroke's limbs at p, eased between its moments. */
++LimbKey StrokeLimbs(float p) {
++    int k = 0;
++    while (k + 2 < static_cast<int>(std::size(kStroke)) && p >= kStroke[k + 1].p) {
++        k++;
++    }
++    const LimbKey &a = kStroke[k], &b = kStroke[k + 1];
++    const float t = Smooth(a.p, b.p, p);
++    LimbKey out = a;
++    auto mix = [t](const float *x, const float *y, float *o) {
++        for (int i = 0; i < 3; i++) {
++            o[i] = x[i] + (y[i] - x[i]) * t;
++        }
++    };
++    mix(a.arm, b.arm, out.arm);
++    mix(a.forearm, b.forearm, out.forearm);
++    mix(a.thigh, b.thigh, out.thigh);
++    mix(a.shin, b.shin, out.shin);
++    mix(a.foot, b.foot, out.foot);
++    return out;
++}
++
++/**
++ * The game's pose of a joint again where no motion wrote it since we did (row by row: a motion may turn a joint and
++ * leave where it sits); then ours over it is ours to put.
++ */
++void TakeJoint(Posed &joint) {
++    for (int r = 0; r < 4; r++) {
++        if (std::memcmp(joint.frame->local[r], joint.ours[r], sizeof(joint.ours[r])) == 0) {
++            std::memcpy(joint.frame->local[r], joint.game[r], sizeof(joint.game[r]));
++        }
++    }
++    std::memcpy(joint.game, joint.frame->local, sizeof(joint.game));
++}
++
++void PutJoint(Posed &joint) {
++    joint.frame->world_valid = false;
++    std::memcpy(joint.ours, joint.frame->local, sizeof(joint.ours));
++}
++
++/** The turn by angle (radians) about the unit axis k, as a matrix row vectors are multiplied by. */
++void AxisTurn(const float *k, float angle, float r[3][3]) {
++    const float c = std::cos(angle), s = std::sin(angle), t = 1.0f - c;
++    const float m[3][3] = {{c + t * k[0] * k[0], t * k[0] * k[1] - s * k[2], t * k[0] * k[2] + s * k[1]},
++                           {t * k[1] * k[0] + s * k[2], c + t * k[1] * k[1], t * k[1] * k[2] - s * k[0]},
++                           {t * k[2] * k[0] - s * k[1], t * k[2] * k[1] + s * k[0], c + t * k[2] * k[2]}};
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) {
++            r[i][j] = m[j][i];
++        }
++    }
++}
++
++/**
++ * Turns a joint (and all that hangs from it) by r in the world: local' = local P r P^-1, P its parent's world turn
++ * (orthonormal up to a uniform scale). Returns that scale squared, 0 when there is no parent to turn in.
++ */
++float TurnInWorld(CFrame *frame, const float r[3][3], float parent[4][4]) {
++    frame->parent->GetLWMatrix(parent);
++    float scale2 = 0.0f;
++    for (int i = 0; i < 3; i++) {
++        scale2 += parent[0][i] * parent[0][i];
++    }
++    if (!(scale2 > 1e-8f)) {
++        return 0.0f;
++    }
++    float m1[3][3], m2[3][3];
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) {
++            m1[i][j] = frame->local[i][0] * parent[0][j] + frame->local[i][1] * parent[1][j] + frame->local[i][2] * parent[2][j];
++        }
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) {
++            m2[i][j] = m1[i][0] * r[0][j] + m1[i][1] * r[1][j] + m1[i][2] * r[2][j];
++        }
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) { // times P^-1 = P^T / scale2
++            frame->local[i][j] = (m2[i][0] * parent[j][0] + m2[i][1] * parent[j][1] + m2[i][2] * parent[j][2]) / scale2;
++        }
++    }
++    return scale2;
++}
++
++/**
++ * Leans his whole body forward by degrees from the pelvis, about the line through his hips (forward: that line crossed
++ * with up, the way his toes point), and lifts it by lift (lying flat, his back comes up to the surface).
++ */
++void LeanBody(float degrees, float lift) {
++    if (pelvis.frame == nullptr || pelvis.frame->parent == nullptr || hip_left == nullptr || hip_right == nullptr) {
++        return;
++    }
++    TakeJoint(pelvis);
++    float left[4][4], right[4][4];
++    hip_left->GetLWMatrix(left);
++    hip_right->GetLWMatrix(right);
++    float k[3] = {left[3][0] - right[3][0], left[3][1] - right[3][1], left[3][2] - right[3][2]};
++    const float length = std::sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]);
++    if (!(length > 1e-4f)) {
++        PutJoint(pelvis);
++        return;
++    }
++    for (float &c : k) {
++        c /= length;
++    }
++    const float forward[3] = {-k[2], 0.0f, k[0]}; // left x up
++    float r[3][3];
++    AxisTurn(k, degrees * 0.0174533f, r);
++    if (r[1][0] * forward[0] + r[1][2] * forward[2] < 0.0f) { // up must tip toward forward
++        AxisTurn(k, -degrees * 0.0174533f, r);
++    }
++    float parent[4][4];
++    const float scale2 = TurnInWorld(pelvis.frame, r, parent);
++    if (scale2 > 0.0f) {
++        for (int i = 0; i < 3; i++) {
++            pelvis.frame->local[3][i] += lift * parent[i][1] / scale2; // world up, in the parent's terms
++        }
++    }
++    PutJoint(pelvis);
++}
++
++/** Turns a bone, weight of the way, so that it points along dir in the world (its own x axis runs down the bone). */
++void AimBone(Posed &joint, const float *dir, float weight) {
++    if (joint.frame == nullptr || joint.frame->parent == nullptr) {
++        return;
++    }
++    float world[4][4];
++    joint.frame->GetLWMatrix(world);
++    float a[3] = {world[0][0], world[0][1], world[0][2]};
++    const float la = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
++    if (!(la > 1e-6f)) {
++        return;
++    }
++    for (float &c : a) {
++        c /= la;
++    }
++    float k[3] = {a[1] * dir[2] - a[2] * dir[1], a[2] * dir[0] - a[0] * dir[2], a[0] * dir[1] - a[1] * dir[0]};
++    const float s = std::sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]);
++    if (!(s > 1e-5f)) {
++        return;
++    }
++    for (float &c : k) {
++        c /= s;
++    }
++    const float angle = std::atan2(s, a[0] * dir[0] + a[1] * dir[1] + a[2] * dir[2]) * weight;
++    float r[3][3], parent[4][4];
++    AxisTurn(k, angle, r);
++    TurnInWorld(joint.frame, r, parent);
++    PutJoint(joint);
++}
++
++/**
++ * Puts the stroke's arms and legs on him, weight of the way: each bone aimed in his body's terms, taken from how he
++ * lies now (ahead: up his spine; side: across his hips; down: toward his belly).
++ */
++void AimLimbs(float p, float weight) {
++    if (weight <= 0.0f || posed[kSpine].frame == nullptr || hip_left == nullptr || hip_right == nullptr) {
++        return;
++    }
++    float spine[4][4], left[4][4], right[4][4];
++    posed[kSpine].frame->GetLWMatrix(spine);
++    hip_left->GetLWMatrix(left);
++    hip_right->GetLWMatrix(right);
++    float ahead[3] = {spine[0][0], spine[0][1], spine[0][2]}, side[3], down[3];
++    auto unit = [](float *v) {
++        const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
++        if (l > 1e-6f) {
++            for (int i = 0; i < 3; i++) {
++                v[i] /= l;
++            }
++        }
++        return l > 1e-6f;
++    };
++    float across[3] = {right[3][0] - left[3][0], right[3][1] - left[3][1], right[3][2] - left[3][2]};
++    if (!unit(ahead) || !unit(across)) {
++        return;
++    }
++    down[0] = ahead[1] * across[2] - ahead[2] * across[1];
++    down[1] = ahead[2] * across[0] - ahead[0] * across[2];
++    down[2] = ahead[0] * across[1] - ahead[1] * across[0];
++    if (!unit(down)) {
++        return;
++    }
++    if (down[1] > 0.0f) { // his belly faces the bottom
++        for (float &c : down) {
++            c = -c;
++        }
++    }
++    side[0] = down[1] * ahead[2] - down[2] * ahead[1]; // square to the other two
++    side[1] = down[2] * ahead[0] - down[0] * ahead[2];
++    side[2] = down[0] * ahead[1] - down[1] * ahead[0];
++    if (side[0] * across[0] + side[1] * across[1] + side[2] * across[2] < 0.0f) {
++        for (float &c : side) {
++            c = -c;
++        }
++    }
++    const LimbKey key = StrokeLimbs(p);
++    auto aim = [&](Joint joint, const float *body, float out) { // out: -1 his left side, 1 his right
++        float dir[3];
++        for (int i = 0; i < 3; i++) {
++            dir[i] = body[0] * ahead[i] + body[1] * out * side[i] + body[2] * down[i];
++        }
++        if (unit(dir)) {
++            AimBone(posed[joint], dir, weight);
++        }
++    };
++    for (float out : {-1.0f, 1.0f}) {
++        const bool left_side = out < 0.0f;
++        aim(left_side ? kArmL : kArmR, key.arm, out);
++        aim(left_side ? kElbowL : kElbowR, key.forearm, out);
++        aim(left_side ? kThighL : kThighR, key.thigh, out);
++        aim(left_side ? kKneeL : kKneeR, key.shin, out);
++        aim(left_side ? kAnkleL : kAnkleR, key.foot, out);
++    }
++}
++
++
++void Rings(float *at, std::initializer_list<float> sizes) {
++    for (float size : sizes) {
++        EffectHamon(&EdEffectGroup, at, size);
++    }
++}
++
++} // namespace
++
++/**
++ * After the town's collision is picked up round the player (polys[0, count), room for capacity): the fences round
++ * the water come down and a floor goes under him where he can swim. velocity's x and z slow in the water.
++ * Returns the new count. Off (the game's walls as they were) while fishing.
++ */
++int ModernWaterPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos, float *velocity, bool on) {
++    here.valid = false;
++    down_in = false;
++    soaked = false;
++    std::copy_n(pos, 3, last_pos);
++    if (ground == nullptr) {
++        return count;
++    }
++    FindRegions(ground, pos[0], pos[2]);
++    // The town's own river channels and dry river paths are no piece's: with no floor of the game's under him and its
++    // drawn bed below, he is in one (in its water only where that bed lies under the river sheet's level).
++    if (follow_sheet && RegionAt(pos[0], pos[2], kEdge) == nullptr && !FloorUnder(polys, count, pos)) {
++        if (!model_ready) {
++            GatherModel(ground, pos);
++        }
++        const float bed = ModelBelow(pos[0], pos[2], pos[1] + 3.0f);
++        if (bed > pos[1] - 60.0f) {
++            regions.push_back({{pos[0] - 30.0f, pos[2] - 30.0f}, {pos[0] + 30.0f, pos[2] + 30.0f}, std::max(follow_level, bed + 1.0f),
++                               follow_wet && bed < follow_level - 1.0f});
++        }
++    }
++    if (const Region *in = RegionAt(pos[0], pos[2], kEdge)) {
++        down_in = pos[1] < in->level - 1.0f;
++        soaked = down_in && in->wet;
++    }
++    if (regions.empty() && !follow_sheet) { // a town river sheet: its channels' fences anywhere (ChannelBeside)
++        return count;
++    }
++
++    model_ready = false;
++    int kept = 0;
++    for (int i = 0; i < count; i++) {
++        const CCPoly &p = polys[i];
++        float         lo[3], hi[3], mid[3];
++        for (int k = 0; k < 3; k++) {
++            lo[k] = std::min({p.vertex[0][k], p.vertex[1][k], p.vertex[2][k]});
++            hi[k] = std::max({p.vertex[0][k], p.vertex[1][k], p.vertex[2][k]});
++            mid[k] = 0.5f * (lo[k] + hi[k]);
++        }
++        const float   n = std::sqrt(p.normal[0] * p.normal[0] + p.normal[1] * p.normal[1] + p.normal[2] * p.normal[2]);
++        const float   up = n > 0.0f ? p.normal[1] / n : 0.0f;
++        const Region *r = RegionAt(mid[0], mid[2], 6.0f);
++        if (r != nullptr && std::fabs(up) < 0.5f && lo[1] < r->level + kRim && hi[1] > r->level + kRim &&
++            Invisible(ground, p, lo[1] + 3.0f, lo[1] + 25.0f, 1.0f, 1.0f, 5, pos)) {
++            continue; // an invisible fence on the bank
++        }
++        if (r == nullptr && follow_sheet && std::fabs(up) < 0.5f && lo[1] < follow_level + kRim && hi[1] > follow_level + kRim &&
++            ChannelBeside(ground, p, mid, pos) && Invisible(ground, p, lo[1] + 3.0f, lo[1] + 25.0f, 1.0f, 1.0f, 5, pos)) {
++            continue; // an invisible fence on a town channel's bank
++        }
++        if (r != nullptr && up > 0.97f && lo[1] > r->level + 0.5f && hi[1] < r->level + kShelf &&
++            Invisible(ground, p, -1e9f, 1e9f, 1.0f, 5.0f, 10, pos)) { // a floor wrongly taken drops him: be sure
++            continue; // an invisible shelf over the water
++        }
++        static const bool log = std::getenv("KZ_WATER_LOG") != nullptr;
++        if (log && tick % 15 == 0 && std::fabs(up) < 0.5f && std::fabs(mid[0] - pos[0]) < 10.0f && std::fabs(mid[2] - pos[2]) < 10.0f) {
++            std::fprintf(stderr, "water: kept wall x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f %s\n", lo[0], hi[0], lo[1], hi[1], lo[2], hi[2],
++                         r != nullptr ? "in water" : "outside");
++        }
++        polys[kept++] = p;
++    }
++    count = kept;
++    if (!on) { // fishing: the walls are down, but he stays on the game's floor, never stepping off it into the water
++        const float ahead[3] = {pos[0] + velocity[0], pos[1], pos[2] + velocity[2]};
++        if (!FloorUnder(polys, count, ahead)) {
++            velocity[0] = velocity[2] = 0.0f;
++        }
++        return count;
++    }
++
++    const Region *r = RegionAt(pos[0], pos[2], kEdge, true);
++    if (r == nullptr) {
++        // A dry river's trench has no collision floor (the water was to hold him): he stands on its drawn bed, and a
++        // bank too steep to step up stops him as the water's basin walls would.
++        if (const Region *dry = RegionAt(pos[0], pos[2], kEdge)) {
++            if (!model_ready) {
++                GatherModel(ground, pos);
++            }
++            const float ax = pos[0] + velocity[0], az = pos[2] + velocity[2];
++            const float rise = ModelBelow(ax, az, pos[1] + kBodyTop); // anything up to his head
++            const float step = ModelBelow(ax, az, pos[1] + kStepUp);  // ground he could step onto
++            if (rise > pos[1] + kStepUp && step < pos[1] - kStepUp) {   // a bridge beam over him has his bed under it
++                velocity[0] = velocity[2] = 0.0f;
++            }
++            if (pos[1] < dry->level && step < dry->level - kBedDepth && !FloorUnder(polys, count, pos)) {
++                const float there[3] = {ax, pos[1], az};
++                if (!FloorUnder(polys, count, there)) {
++                    velocity[0] = velocity[2] = 0.0f; // nothing drawn ahead to stand on: the end of the channel
++                }
++            }
++            float bed = ModelBelow(pos[0], pos[2], pos[1] + 3.0f);
++            if (bed < dry->level - kBedDepth && pos[1] < dry->level) {
++                bed = pos[1]; // nothing drawn under him down to the town's underside: hold him where he is
++            }
++            if (bed >= dry->level - kBedDepth && pos[1] > bed - 1.0f) {
++                count = LayFloor(polys, count, capacity, pos, bed, 0);
++            }
++        }
++        return count;
++    }
++    here.valid = true;
++    here.level = r->level;
++    here.floor = r->level - kSwimDepth;
++
++    // Below swimming depth (fallen in deep), he floats up first: a floor over his head would be a ceiling.
++    if (pos[1] > here.floor - 1.0f) {
++        count = LayFloor(polys, count, capacity, pos, here.floor);
++    }
++
++    // Wading slows him, to half his pace once it's past his waist.
++    const float deep = std::clamp((here.level - pos[1]) / 8.0f, 0.0f, 1.0f);
++    velocity[0] *= 1.0f - 0.5f * deep;
++    velocity[2] *= 1.0f - 0.5f * deep;
++    return count;
++}
++
++/**
++ * After the step (pos -> next), before he is put at next: the water takes his fall, floats him up from below swimming
++ * depth, and rings, splashes and drips.
++ */
++void ModernWaterStep(const float *pos, float *next, float *fall_y) {
++    tick++;
++    static const bool log = std::getenv("KZ_WATER_LOG") != nullptr;
++    if (log && tick % 15 == 0) {
++        std::fprintf(stderr, "water: at %.1f %.1f %.1f  %s level %.1f floor %.1f  fall %.2f  regions %zu\n", next[0], next[1], next[2],
++                     here.valid ? "IN" : "out", here.level, here.floor, *fall_y, regions.size());
++    }
++    if (!here.valid) {
++        was_under = false;
++        swimming = false;
++        return;
++    }
++    const bool  under = next[1] < here.level - 0.5f;
++    const float speed = std::hypot(next[0] - pos[0], next[2] - pos[2]);
++    swim_quiet = 0;
++    swimming = under && next[1] <= here.floor + 1.5f; // at swimming depth, not wading in the shallows
++    swim_speed = speed;
++    if (CCharacter *player = EdExchangeInfo.player; swimming && player != nullptr && (player->motion_no == 1 || player->motion_no == 2)) {
++        player->SetMotion(0, 0); // run, walk: he swims over his idle instead
++    }
++    float       at[4] = {next[0], here.level + 0.15f, next[2], 1.0f};
++
++    if (under && !was_under && *fall_y < -0.4f) {
++        const float strength = std::clamp(-*fall_y / 2.0f, 0.4f, 1.6f);
++        SndSePlay(SE_WATER_SPLASH, at, -1.0f, -1.0f);
++        Rings(at, {15.0f, 22.0f, 30.0f, 38.0f});
++        Splash(at, static_cast<int>(10 + 14 * strength), strength);
++    } else if (!under && was_under && *fall_y > 0.2f) {
++        Rings(at, {10.0f, 16.0f, 22.0f});
++        Splash(at, 6, 0.5f);
++    }
++    if (under) {
++        *fall_y = std::max(*fall_y, -0.8f); // the water takes the fall
++        if (next[1] < here.floor - 0.1f) {
++            next[1] = std::min(here.floor, next[1] + kRise);
++            *fall_y = std::max(*fall_y, 0.0f);
++        }
++        if (speed > 0.15f) {
++            if (tick % 8 == 0) {
++                Rings(at, {12.0f + 10.0f * speed});
++            }
++            if (here.level - next[1] < 7.0f && tick % 4 == 0) {
++                Splash(at, 2, 0.35f); // wading kicks up a little
++            }
++            if (tick % 22 == 0) {
++                SndSePlay(SE_FISHING_SPLASH, at, -1.0f, -1.0f);
++            }
++        } else if (tick % 50 == 0) {
++            Rings(at, {9.0f});
++        }
++    }
++    was_under = under;
++}
++
++/** Extra jump speed out of the water, enough to climb a bank from swimming depth. */
++float ModernWaterJump(const float *pos) {
++    return here.valid && pos[1] < here.level - 3.0f ? 0.6f : 0.0f;
++}
++
++/**
++ * Inside his motion step (gameutil.cpp SetMotionEX), after the motion set his joints and before they bend his skin:
++ * the swimming pose over them, eased in and out. Only the town's player.
++ */
++void ModernWaterPose(CFrame *frame) {
++    CCharacter *player = EdExchangeInfo.player;
++    if (frame == nullptr || player == nullptr || frame != player->frame) {
++        return;
++    }
++    if (++swim_quiet > 4) {
++        swimming = false; // the town step stopped (a menu, an event, the dungeon)
++    }
++    swim_weight = std::clamp(swim_weight + (swimming ? 0.06f : -0.08f), 0.0f, 1.0f);
++    const float moving = swimming ? std::clamp(swim_speed / 0.6f, 0.0f, 1.0f) : 0.0f;
++    stroke_weight += std::clamp(moving - stroke_weight, -0.04f, 0.04f);
++    if (swim_weight <= 0.0f) {
++        return;
++    }
++    if (posed_body != frame) {
++        posed_body = frame;
++        for (int j = 0; j < kJoints; j++) {
++            char name[32] = {};
++            std::snprintf(name, sizeof(name), "%s", kJointNames[j]);
++            posed[j] = Posed{};
++            posed[j].frame = frame->SearchFrame(name);
++        }
++        char name[32] = "jnt1_1";
++        pelvis = Posed{};
++        pelvis.frame = frame->SearchFrame(name);
++        std::snprintf(name, sizeof(name), "chn5");
++        hip_left = frame->SearchFrame(name);
++        std::snprintf(name, sizeof(name), "chn22");
++        hip_right = frame->SearchFrame(name);
++    }
++    swim_clock += 1.0f;
++    stroke_clock += 0.5f + 0.5f * stroke_weight; // strokes come quicker as he gets going
++    float phase = std::fmod(stroke_clock / 70.0f, 1.0f);
++    Pose tread, stroke;
++    TreadPose(tread, swim_clock);
++    StrokePose(stroke, phase);
++    // his body leans first (the joints below hang from the pelvis), then each joint turns in its own axes
++    const float lean = (tread.lean + (stroke.lean - tread.lean) * stroke_weight) * swim_weight;
++    const float flat = std::sin(lean * 0.0174533f);
++    LeanBody(lean, kFlatLift * flat * flat);
++    for (int j = 0; j < kJoints; j++) {
++        Posed &joint = posed[j];
++        if (joint.frame == nullptr) {
++            continue;
++        }
++        TakeJoint(joint);
++        float angle[3];
++        for (int a = 0; a < 3; a++) {
++            angle[a] = (tread.turn[j][a] + (stroke.turn[j][a] - tread.turn[j][a]) * stroke_weight) * swim_weight * 0.0174533f;
++        }
++        // R = Rz Ry Rx; its rows are where the joint's own axes go, over the game's pose of them
++        const float cx = std::cos(angle[0]), sx = std::sin(angle[0]);
++        const float cy = std::cos(angle[1]), sy = std::sin(angle[1]);
++        const float cz = std::cos(angle[2]), sz = std::sin(angle[2]);
++        const float r[3][3] = {{cy * cz, cy * sz, -sy},
++                               {sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy},
++                               {cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy}};
++        for (int k = 0; k < 3; k++) {
++            for (int c = 0; c < 3; c++) {
++                joint.frame->local[k][c] = r[k][0] * joint.game[0][c] + r[k][1] * joint.game[1][c] + r[k][2] * joint.game[2][c];
++            }
++        }
++        PutJoint(joint);
++    }
++    AimLimbs(phase, stroke_weight * swim_weight);
++}
++
++/** Whether he is in the water (fishing: he fell in with the rod, which then goes away). */
++bool ModernWaterSoaked() { return soaked; }
++
++/** How tall Toan's body is for the town's "does he fit" test at feet: down in the water or a trench he ducks. */
++float ModernWaterHeadroom(const float *feet, float top) {
++    if (!down_in || std::hypot(feet[0] - last_pos[0], feet[2] - last_pos[2]) > 30.0f) {
++        return top;
++    }
++    const Region *r = RegionAt(feet[0], feet[2], kEdge);
++    return r != nullptr && feet[1] < r->level - 1.0f ? std::min(top, kDuck) : top;
++}
++
++/**
++ * Modern Camera's arm (with that mod): down in the water or a trench, whose sides the game gave no camera walls,
++ * the drawn ground near him meeting box joins polys (count of them so far), each facing him, so the eye stays in
++ * the trench instead of seeing through its banks. Returns the new count.
++ */
++int ModernWaterCameraPolys(CEditGround *ground, const CBoxVu0 &box, std::vector<CCPoly> &polys, int count) {
++    if (count < 0 || !down_in || ground == nullptr) {
++        return count;
++    }
++    if (!model_ready) {
++        GatherModel(ground, last_pos);
++    }
++    polys.resize(static_cast<std::size_t>(count));
++    for (const Tri &t : model) {
++        if (!BoxesMeet(t.lo, t.hi, box.min, box.max)) {
++            continue;
++        }
++        const float e1[3] = {t.v[1][0] - t.v[0][0], t.v[1][1] - t.v[0][1], t.v[1][2] - t.v[0][2]};
++        const float e2[3] = {t.v[2][0] - t.v[0][0], t.v[2][1] - t.v[0][1], t.v[2][2] - t.v[0][2]};
++        float       n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
++        const float length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
++        if (!(length > 1e-6f)) {
++            continue;
++        }
++        // facing him: the camera's arm only stops at faces it goes into on its way out from him
++        const float toward = n[0] * (last_pos[0] - t.v[0][0]) + n[1] * (last_pos[1] + 10.0f - t.v[0][1]) + n[2] * (last_pos[2] - t.v[0][2]);
++        const float sign = toward < 0.0f ? -1.0f : 1.0f;
++        CCPoly poly{};
++        for (int c = 0; c < 3; c++) {
++            for (int k = 0; k < 3; k++) {
++                poly.vertex[c][k] = t.v[c][k];
++            }
++            poly.vertex[c][3] = 1.0f;
++        }
++        for (int k = 0; k < 3; k++) {
++            poly.normal[k] = sign * n[k] / length;
++        }
++        polys.push_back(poly);
++    }
++    return static_cast<int>(polys.size());
++}
++
++/** Whether the water surface should hide what is drawn under it this frame: only while Toan is in it. */
++bool ModernWaterCovers() {
++    return here.valid && was_under;
++}
++
++} // namespace dc::game
