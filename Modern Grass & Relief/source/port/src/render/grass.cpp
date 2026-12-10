@@ -57,6 +57,7 @@ struct Kind {
     float vary = 1.0f;           // tall and short patches, dry and lush drifts (0: even everywhere)
     float patches = 1.0f;        // the share of the ground it grows on, in patches (1: everywhere)
     float patch_size = 40.0f;    // how big those patches are (world units)
+    std::vector<std::array<float, 4>> only; // parts of its picture it grows on (u0 v0 u1 v1, 0..1); none: all of it
 };
 
 /** Little things in the air around the camera (pollen, fireflies, blowing sand, spores, butterflies). */
@@ -264,6 +265,8 @@ Settings Defaults() {
     rim.patch_size = 10.0f;
     rim.slope = 0.9f;
     rim.height = 3.2f;
+    // Its picture is a sheet: sand top left and bottom right, also a bridge's planks, a pit's wall and the river bed.
+    rim.only = {{0.125f, 0.0f, 0.5f, 0.5f}, {0.5f, 0.7f, 1.0f, 1.0f}};
     s.kinds["e01b15"] = {rim};
     // A house's raised gravel yard: short grass in clumps, thinner than the meadow (its steps and paths stay clear).
     Kind yard = rim;
@@ -756,7 +759,8 @@ std::map<const void *, CoverOwner>         g_cover_owners;
 std::vector<std::array<float, 4>>          g_cover_events; // x/z boxes where covers came or went
 std::uint64_t                              g_cover_epoch = 1;
 std::atomic<double>                        g_grass_drawn{-100.0}; // growing ground last drawn (else no covers)
-constexpr float                            kCoverBelow = 1.0f, kCoverAbove = 3.0f; // lying on the ground: this near it
+// Lying on the ground or over it lower than the blades reach (a bridge's deck over its bank): this near it.
+constexpr float                            kCoverBelow = 1.0f, kCoverAbove = 6.0f;
 
 void ForgetCovers(const void *owner) { // with g_cover_mutex held
     std::array<float, 4> box = {1e30f, 1e30f, -1e30f, -1e30f};
@@ -779,6 +783,30 @@ void ForgetCovers(const void *owner) { // with g_cover_mutex held
 
 // A drawing of a thing that grows nothing at world matrix `m` (column-major): its flat faces cover the ground under
 // them once it is seen at the same place again a moment later.
+// `f` placed by `m` (nullptr: as it is); false when tiny or not lying flat there.
+bool MakeCover(const FlatFace &f, const float *m, Cover &c) {
+    for (int v = 0; v < 3; v++) {
+        for (int r = 0; r < 3; r++) {
+            c.w[v][r] = m ? m[r] * f.p[v][0] + m[4 + r] * f.p[v][1] + m[8 + r] * f.p[v][2] + m[12 + r] : f.p[v][r];
+        }
+        c.uv[v][0] = f.uv[v][0];
+        c.uv[v][1] = f.uv[v][1];
+    }
+    const float u[3] = {c.w[1][0] - c.w[0][0], c.w[1][1] - c.w[0][1], c.w[1][2] - c.w[0][2]};
+    const float v[3] = {c.w[2][0] - c.w[0][0], c.w[2][1] - c.w[0][1], c.w[2][2] - c.w[0][2]};
+    const float n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+    const float twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (twice < 1.0f || std::fabs(n[1]) < 0.85f * twice) {
+        return false;
+    }
+    c.lo[0] = std::min({c.w[0][0], c.w[1][0], c.w[2][0]});
+    c.hi[0] = std::max({c.w[0][0], c.w[1][0], c.w[2][0]});
+    c.lo[1] = std::min({c.w[0][2], c.w[1][2], c.w[2][2]});
+    c.hi[1] = std::max({c.w[0][2], c.w[1][2], c.w[2][2]});
+    c.picture = f.picture;
+    return true;
+}
+
 void NoteCovers(const GrassField &field, const float *m) {
     const double now = Now();
     if (field.flat.empty() || now - g_grass_drawn.load() > 2.0) {
@@ -810,25 +838,9 @@ void NoteCovers(const GrassField &field, const float *m) {
     std::array<float, 4> box = {1e30f, 1e30f, -1e30f, -1e30f};
     for (const FlatFace &f : field.flat) {
         Cover c{};
-        for (int v = 0; v < 3; v++) {
-            for (int r = 0; r < 3; r++) {
-                c.w[v][r] = m[r] * f.p[v][0] + m[4 + r] * f.p[v][1] + m[8 + r] * f.p[v][2] + m[12 + r];
-            }
-            c.uv[v][0] = f.uv[v][0];
-            c.uv[v][1] = f.uv[v][1];
-        }
-        const float u[3] = {c.w[1][0] - c.w[0][0], c.w[1][1] - c.w[0][1], c.w[1][2] - c.w[0][2]};
-        const float v[3] = {c.w[2][0] - c.w[0][0], c.w[2][1] - c.w[0][1], c.w[2][2] - c.w[0][2]};
-        float       n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
-        const float twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-        if (twice < 1.0f || std::fabs(n[1]) < 0.85f * twice) { // tiny, or not lying flat here
+        if (!MakeCover(f, m, c)) {
             continue;
         }
-        c.lo[0] = std::min({c.w[0][0], c.w[1][0], c.w[2][0]});
-        c.hi[0] = std::max({c.w[0][0], c.w[1][0], c.w[2][0]});
-        c.lo[1] = std::min({c.w[0][2], c.w[1][2], c.w[2][2]});
-        c.hi[1] = std::max({c.w[0][2], c.w[1][2], c.w[2][2]});
-        c.picture = f.picture;
         c.owner = &field;
         box = {std::min(box[0], c.lo[0]), std::min(box[1], c.lo[1]), std::max(box[2], c.hi[0]), std::max(box[3], c.hi[1])};
         added.push_back(std::move(c));
@@ -967,6 +979,31 @@ void ApplyCovers(const GrassField &field, const float *m, const float *inverse) 
 } // namespace
 
 namespace {
+
+// A strip's faces lying flat facing up (in the visual's own space), added to `out`.
+void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, std::vector<FlatFace> &out) {
+    std::shared_ptr<const GroundPicture> picture = Picture(Lower(strip.texture_name));
+    for (uint32_t i = strip.first_index; i + 2 < strip.first_index + strip.index_count && i + 2 < visual.indices.size(); i += 3) {
+        FlatFace f{};
+        float    up = 0.0f, known = 0.0f; // its normals facing up (a rug's top), not down (a shoe's sole)
+        for (int v = 0; v < 3; v++) {
+            const gfx::Vertex3D &at = visual.vertices[visual.indices[i + v]];
+            std::memcpy(f.p[v], at.position, sizeof(f.p[v]));
+            std::memcpy(f.uv[v], at.uv, sizeof(f.uv[v]));
+            up += at.normal[1];
+            known += std::fabs(at.normal[0]) + std::fabs(at.normal[1]) + std::fabs(at.normal[2]);
+        }
+        const float u[3] = {f.p[1][0] - f.p[0][0], f.p[1][1] - f.p[0][1], f.p[1][2] - f.p[0][2]};
+        const float v[3] = {f.p[2][0] - f.p[0][0], f.p[2][1] - f.p[0][1], f.p[2][2] - f.p[0][2]};
+        const float n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+        const float twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (twice < 1.0f || std::fabs(n[1]) < 0.85f * twice || (known > 0.9f && up < 1.5f)) {
+            continue;
+        }
+        f.picture = picture;
+        out.push_back(std::move(f));
+    }
+}
 
 void Capture(Draw3DVisual &visual) {
     std::lock_guard lock(g_mutex);
@@ -1170,6 +1207,13 @@ void Capture(Draw3DVisual &visual) {
                         const float t = edge / kPathTaper;
                         clump.grow *= 0.2f + 0.8f * t * t * (3.0f - 2.0f * t);
                     }
+                    if (!grass.kind.only.empty()) {
+                        const float u = clump.uv[0] - std::floor(clump.uv[0]), v = clump.uv[1] - std::floor(clump.uv[1]);
+                        if (std::none_of(grass.kind.only.begin(), grass.kind.only.end(),
+                                         [&](const auto &b) { return u >= b[0] && u <= b[2] && v >= b[1] && v <= b[3]; })) {
+                            continue; // another part of its picture's sheet
+                        }
+                    }
                     grass.clumps.push_back(clump);
                 }
             }
@@ -1188,12 +1232,8 @@ void Capture(Draw3DVisual &visual) {
         visual.grass = std::move(field);
         return;
     }
-    // Grows nothing: its flat faces at its very bottom (in its own space, y up; where it lies is seen when drawn), to
-    // cover the growing ground under a road's dirt, a rug or a yard. A road's see-through edges keep their plants.
-    float bottom = 1e30f;
-    for (const std::uint32_t at : visual.indices) {
-        bottom = std::min(bottom, visual.vertices[at].position[1]);
-    }
+    // Grows nothing: its flat faces facing up (in its own space; where it lies is seen when drawn), to cover the
+    // growing ground under a road's dirt, a rug, a yard or a bridge's deck. A road's see-through edges keep their plants.
     for (const Draw3DStrip &strip : visual.strips) {
         if (!strip.texture_name.empty() && PortTextureIsFigure(strip.texture_name)) {
             return; // someone, or something they carry: walks about
@@ -1203,28 +1243,7 @@ void Capture(Draw3DVisual &visual) {
         if (strip.texture < 0 || strip.ground_transition || strip.texture_name.empty()) {
             continue;
         }
-        std::shared_ptr<const GroundPicture> picture = Picture(Lower(strip.texture_name));
-        for (uint32_t i = strip.first_index; i + 2 < strip.first_index + strip.index_count && i + 2 < visual.indices.size(); i += 3) {
-            FlatFace f{};
-            float    up = 0.0f, known = 0.0f; // its normals facing up (a rug's top), not down (a shoe's sole)
-            for (int v = 0; v < 3; v++) {
-                const gfx::Vertex3D &at = visual.vertices[visual.indices[i + v]];
-                std::memcpy(f.p[v], at.position, sizeof(f.p[v]));
-                std::memcpy(f.uv[v], at.uv, sizeof(f.uv[v]));
-                up += at.normal[1];
-                known += std::fabs(at.normal[0]) + std::fabs(at.normal[1]) + std::fabs(at.normal[2]);
-            }
-            const float u[3] = {f.p[1][0] - f.p[0][0], f.p[1][1] - f.p[0][1], f.p[1][2] - f.p[0][2]};
-            const float v[3] = {f.p[2][0] - f.p[0][0], f.p[2][1] - f.p[0][1], f.p[2][2] - f.p[0][2]};
-            const float n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
-            const float twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-            if (twice < 1.0f || std::fabs(n[1]) < 0.85f * twice || (known > 0.9f && up < 1.5f) ||
-                std::max({f.p[0][1], f.p[1][1], f.p[2][1]}) > bottom + kCoverAbove) {
-                continue;
-            }
-            f.picture = picture;
-            field->flat.push_back(std::move(f));
-        }
+        FlatFaces(visual, strip, field->flat);
     }
     if (!field->flat.empty() && field->flat.size() <= 1024) { // more: a whole floor or land, not a thing lying on it
         visual.grass = std::move(field);
