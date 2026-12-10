@@ -428,24 +428,3 @@
 +    if (grass) {
 +        render::GrassRecapture(*visual, data, moved);
 +    }
---- a/port/src/game/editarea.cpp
-+++ b/port/src/game/editarea.cpp
-@@ -19,1 +19,2 @@
- #include "visualvu1.hpp"
-+#include "render/grass.hpp"
-@@ -465,3 +466,15 @@
-     }
- 
-+    // Modern Grass & Relief: nothing grows under a road
-+    std::vector<std::array<float, 4>> roads;
-+    for (int x = 0; x < width; x++) {
-+        for (int y = 0; y < height; y++) {
-+            const auto index = static_cast<std::size_t>(x + y * width) * 4;
-+            if (GetPartsExtra(x, y) == MAP_PARTS_SUBTYPE_ROAD && GetCode(x, y) != 0x81) {
-+                roads.push_back({vertices[index][0], vertices[index][2], vertices[index + 3][0], vertices[index + 3][2]});
-+            }
-+        }
-+    }
-+    render::GrassSetBare(model, std::move(roads));
-+
-     grid_frame->attr.remake_pending = 1;
