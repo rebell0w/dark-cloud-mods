@@ -1,6 +1,6 @@
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -95,6 +95,10 @@
+@@ -95,6 +95,11 @@
  using namespace dc::dialog;
  using namespace dc::input;
  using namespace dc::render;
@@ -8,6 +8,7 @@
 +bool WeatherDraw(int town); // Weather mod, render/weather.cpp: rain, storms, sand; false while the sun is hidden
 +void WeatherSky(int town);  // Weather mod: clouds over the painted sky, overcast, lightning
 +void WeatherFigures(int town); // Weather mod: Toan and the townsfolk darken with the soaked town
++unsigned char WeatherShadowAlpha(int town, unsigned char alpha); // Weather mod: sun shadows fade under an overcast
  
  // The bodies are retail's, which pass string literals as char *.
  #pragma clang diagnostic ignored "-Wwritable-strings"
@@ -19,6 +20,14 @@
                  EdDrawCharacter(Chara, 0, 10, EdVillager, far_marks, shadow_on, nullptr);
                  draw_trace.Finish(GameDrawPhase::FarCharacter, character_start);
              }
+@@ -2329,6 +2334,6 @@
+         EdGroundDrawShadowBeyondNear(pEditGround, EditMapInfo->shadow_near);
+         draw_trace.Finish(GameDrawPhase::FarShadowParts, shadow_parts_start);
+         const auto shadow_end_start = draw_trace.Start();
+-        MGEndDrawShadow(EditMapInfo->shadow_mode);
++        MGEndDrawShadow(WeatherShadowAlpha(NowEditMap, EditMapInfo->shadow_mode)); // Weather mod
+         MGSetPLight(saved_light, light_colour);
+         draw_trace.Finish(GameDrawPhase::FarShadowEnd, shadow_end_start);
 @@ -2363,6 +2366,7 @@
              const auto sky_base_start = draw_trace.Start();
              if (draw_sky != 0) {
@@ -27,6 +36,22 @@
              }
  
              TexManager.ReloadTexture(Vif1Packet, 1);
+@@ -2637,13 +2643,13 @@
+                     const auto shadow_near_start = draw_trace.Start();
+                     MGBeginDrawShadow(*reinterpret_cast<sceGsTex0 *>(&TexManager.GetTexture("shadow_buff", -1)->tex0));
+                     pEditGround->DrawShadow(0, shadow_range[0], shadow_range[1]);
+-                    MGEndDrawShadow(EditMapInfo->shadow_mode);
++                    MGEndDrawShadow(WeatherShadowAlpha(NowEditMap, EditMapInfo->shadow_mode)); // Weather mod
+                     draw_trace.Finish(GameDrawPhase::ShadowNear, shadow_near_start);
+                 }
+ 
+                 if (EditMapInfo->shadow_level >= 2) {
+                     const auto shadow_far_start = draw_trace.Start();
+                     MGBeginDrawShadow(*reinterpret_cast<sceGsTex0 *>(&TexManager.GetTexture("shadow_buff", -1)->tex0));
+                     pEditGround->DrawShadow(0, shadow_range[1], shadow_range[2]);
+-                    MGEndDrawShadow(EditMapInfo->shadow_mode_2);
++                    MGEndDrawShadow(WeatherShadowAlpha(NowEditMap, EditMapInfo->shadow_mode_2)); // Weather mod
+                     draw_trace.Finish(GameDrawPhase::ShadowFar, shadow_far_start);
 @@ -2712,7 +2716,8 @@
                      break;
              }

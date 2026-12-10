@@ -2069,8 +2069,10 @@ bool InTown(int town) {
 float g_figures_soaked = 0.0f;
 
 // Soaked ground and walls darken (render/draw3d_visual.cpp asks for each town surface it draws): the ground, e0Nb..,
-// by up to 30%, houses, roofs and trees, e0Nt.., by 13%. Muska Lacka never gets rain. Toan and the townsfolk out in
-// it darken by 22%: left bright, they glowed against the dark ground once the near grass gave way to it.
+// and the Georama parts, e0Nt.., by up to 27% alike. The parts bring their own ground (a house's mound, a tree's plot):
+// darkened less than the ground round them, they stood out as pale patches in the rain. Muska Lacka never gets rain.
+// Toan and the townsfolk out in it darken by 22%: left bright, they glowed against the dark
+// ground once the near grass gave way to it.
 void WetShade(std::string_view name, gfx::MeshConstants &constants) {
     if (g_figures_soaked > 0.0f && dc::render::PortTextureIsFigure(name)) {
         const float keep = 1.0f - g_figures_soaked * 0.22f;
@@ -2095,7 +2097,7 @@ void WetShade(std::string_view name, gfx::MeshConstants &constants) {
     if (soaked <= 0.0f) {
         return;
     }
-    const float keep = 1.0f - soaked * (kind == 'b' ? 0.3f : 0.13f);
+    const float keep = 1.0f - soaked * 0.27f;
     for (int c = 0; c < 3; c++) {
         constants.diffuse[c] *= keep;
         constants.ambient_material[c] *= keep;
@@ -2613,3 +2615,18 @@ void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants) {
 }
 
 } // namespace dc::render
+
+namespace dc::game {
+
+// The town's sun shadows (editloop.cpp, MGEndDrawShadow's alpha): an overcast hides the sun, so they fade with it, as
+// the sky's overcast (WeatherSky) thickens; left at full strength they lay hard dark wedges on the grey wet ground.
+unsigned char WeatherShadowAlpha(int town, unsigned char alpha) {
+    if (!InTown(town)) {
+        return alpha;
+    }
+    const Weather w = Current(town);
+    const float   overcast = std::max(w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f); // as WeatherSky's
+    return static_cast<unsigned char>(std::lround(alpha * (1.0f - 0.85f * overcast)));
+}
+
+} // namespace dc::game
