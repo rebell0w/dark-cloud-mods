@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "app/gameloop.hpp"
+#include "audio/mixer.hpp"
 #include "btactstatus.hpp"
 #include "dngstatusdata.hpp"
 #include "camerafollow.hpp"
@@ -766,6 +767,9 @@ struct View {
     int   stepped = -1;             // the frame the camera last moved in
     int   slowmo = 1;               // the world runs one frame in this many
     int   fast = 1;                 // speed: the game's clock runs this many times its own rate
+    bool  sound_held[audio::kPorts] = {}; // freeze holds this sound port
+    bool  music_paused[2] = {};     // ports 0 (music) and 1 (dungeon music / ambience): stopped mid-song by freeze
+    int   sound_volume[audio::kPorts] = {}; // the effect ports' volumes before freeze muted them
     double base_rate = 60.0;        // that own rate (the config's tick rate), kept while fast
     int   step_frame = -1;          // frozen: the frame "." lets run
     float eye[3] = {};
@@ -2228,6 +2232,30 @@ void DevConsoleStep(bool in_play) {
         AllOff();
         C.hold_pad = true; // this Esc does not reach the game's pause menu
         Print("back to the game: camera, freeze, speed, noclip and fly off, HUD shown");
+    }
+    // freeze pauses the music where it is and mutes the effects; afterwards both go on from there (as the opening's
+    // own pause does)
+    audio::Mixer &mixer = audio::DefaultMixer();
+    for (int port = 0; port < audio::kPorts; port++) {
+        if (V.frozen && !V.sound_held[port]) {
+            V.sound_held[port] = true;
+            if (port < 2) {
+                V.music_paused[port] = mixer.IsPlaying(port);
+                if (V.music_paused[port]) {
+                    mixer.Stop(port);
+                }
+            } else {
+                V.sound_volume[port] = mixer.Volume(port);
+                mixer.SetVolume(port, 0);
+            }
+        } else if (!V.frozen && V.sound_held[port]) {
+            V.sound_held[port] = false;
+            if (port >= 2) {
+                mixer.SetVolume(port, V.sound_volume[port]);
+            } else if (V.music_paused[port]) {
+                mixer.Play(port);
+            }
+        }
     }
     static bool h_was = false, dot_was = false;
     if (Edge("H", h_was) && !C.open && V.camera != 0) {
