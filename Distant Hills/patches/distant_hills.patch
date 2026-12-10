@@ -1,0 +1,9 @@
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -2118,4 +2118,6 @@
+     MGSetAmbient(old_ambient);
++    void BackdropDraw(int town); // Distant Hills mod, render/backdrop.cpp: the far country, behind the town
++    BackdropDraw(NowEditMap);
+ }
+ 
+ void EdDrawLensFlare(float time, CFrame **sky) {
