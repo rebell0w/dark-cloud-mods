@@ -1,0 +1,23 @@
+--- a/port/src/input/mouse_look.cpp
++++ b/port/src/input/mouse_look.cpp
+@@ -18,6 +18,10 @@
+ #include "coop/netplay.hpp"      // Jep (co-op), coop-localfix: linked, no mouse look on the game's camera
+ #include "coop/netplay_test.hpp" // coop-localfix: NetplayMutated
+ 
++namespace dc::game {
++int ModernWaterCameraPolys(CEditGround *ground, const CBoxVu0 &box, std::vector<CCPoly> &polys, int count); // Modern Movement
++}
++
+ namespace dc::input {
+ 
+ using namespace dc::game;
+@@ -297,7 +301,8 @@ void TownCameraArm(CCameraFollow *camera, CEditGround *ground) {
+         return;
+     }
+     CBoxVu0 box = ArmBox(*camera);
+-    CameraArm(camera, MouseCameraPolys(*ground, box, 0xFFFF, g_town_polys));
++    // Modern Movement: down in the water or a trench, its drawn sides keep the eye in
++    CameraArm(camera, game::ModernWaterCameraPolys(ground, box, g_town_polys, MouseCameraPolys(*ground, box, 0xFFFF, g_town_polys)));
+ }
+ 
+ bool HouseCameraArm(CCameraFollow *camera, CMapParts *parts, int count) {

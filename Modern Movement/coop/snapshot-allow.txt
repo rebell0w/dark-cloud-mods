@@ -1,0 +1,16 @@
+# Modern Movement in co-op: out of the state the players' games compare.
+# Scratch lists, filled again each step from the map (walls round Toan, the ground's model faces, ladder rungs):
+!ps2:dc::game::EdMoveChara()::town_polys
+!ps2:dc::game::(anonymous_namespace)::tris
+!ps2:dc::game::(anonymous_namespace)::FindLadder(*)::rungs
+!ps2:dc::game::(anonymous_namespace)::UseModelWalls(*)::model
+!ps2:dc::game::(anonymous_namespace)::TownPickUpPoly(*)::inner
+!ps2:dc::game::(anonymous_namespace)::Invisible(*)::near
+# Caches of the town's models and water, made again from the map's own data on each copy:
+!ps2:dc::game::(anonymous_namespace)::town_solid
+!ps2:dc::game::(anonymous_namespace)::town_ground
+!ps2:dc::game::(anonymous_namespace)::model
+!ps2:dc::game::(anonymous_namespace)::regions
+# Log switches (KZ_WATER_LOG): each PC's own setting.
+!ps2:*ModernWaterStep(*)::log
+!ps2:*ModernWaterPolys(*)::log
