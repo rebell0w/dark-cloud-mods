@@ -23,6 +23,7 @@
 #include "audio/stream.hpp"
 #include "btactstatus.hpp"
 #include "camerafollow.hpp"
+#include "collision.hpp"
 #include "data/data_read.hpp"
 #include "dun/gameloop.hpp"
 #include "dungeon.h"
@@ -598,6 +599,131 @@ void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed) {
     for (int k = 0; k < n; k++) {
         odd[k]->attr.draw_on = k == first || k == second ? 1 : 2;
     }
+}
+
+namespace {
+
+// The odd arrangements are solid: each shown one's frames as world boxes, per cell, taken once its piece is drawn
+// there (the pieces are shared, so a cell's prop sits where it does only while that cell draws). Kept for the level.
+struct PropBox {
+    float lo[3], hi[3];
+};
+std::unordered_map<int, std::vector<PropBox>> g_prop_boxes; // cell -> boxes
+int                                           g_prop_seed = 0;
+
+void FrameBoxes(CFrame *frame, std::vector<PropBox> &out) {
+    if (frame->max[0] > frame->min[0] && frame->max[2] > frame->min[2]) {
+        sceVu0FMATRIX world;
+        frame->GetLWMatrix(world);
+        PropBox box{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+        for (int k = 0; k < 8; k++) {
+            sceVu0FVECTOR at = {(k & 1) != 0 ? frame->max[0] : frame->min[0], (k & 2) != 0 ? frame->max[1] : frame->min[1],
+                                (k & 4) != 0 ? frame->max[2] : frame->min[2], 1.0f};
+            sceVu0ApplyMatrix(at, world, at);
+            for (int i = 0; i < 3; i++) {
+                box.lo[i] = std::min(box.lo[i], at[i]);
+                box.hi[i] = std::max(box.hi[i], at[i]);
+            }
+        }
+        out.push_back(box);
+    }
+    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
+        FrameBoxes(child, out);
+    }
+}
+
+} // namespace
+
+void BackroomsCellPropsDrawn(CFrame *const *frames, int count, int cell, int seed) {
+    if (!InBackrooms()) {
+        return;
+    }
+    if (seed != g_prop_seed) {
+        g_prop_boxes.clear();
+        g_prop_seed = seed;
+    }
+    if (g_prop_boxes.contains(cell)) {
+        return;
+    }
+    std::vector<PropBox> shown;
+    for (int i = 0; i < count; i++) {
+        for (CFrame *frame = frames[i] != nullptr ? frames[i]->child : nullptr; frame != nullptr; frame = frame->brother) {
+            if (std::strncmp(frame->name, "btwp", 4) == 0 && frame->attr.draw_on != 2) { // 2: not shown in this cell
+                FrameBoxes(frame, shown);
+            }
+        }
+    }
+    // None may shut a way through: the ways run down the cell's middle lines (a corridor's floor, a room's doorways at
+    // its walls), so in a corridor or on the stairs a box across either line stays passable, and in a room one that
+    // crosses one near the cell's edge.
+    constexpr float kLane = 12.0f, kDoorway = 50.0f;
+    const float     mid[2] = {160.0f * static_cast<float>(cell % 20), 160.0f * static_cast<float>(cell / 20)};
+    const bool      room = frames[0] != nullptr && std::strncmp(frames[0]->name, "d04h", 4) == 0;
+    std::vector<PropBox> &boxes = g_prop_boxes[cell];
+    for (const PropBox &b : shown) {
+        bool in_way = false;
+        for (int axis = 0; axis < 2 && !in_way; axis++) { // the line x = mid (a way along z), then z = mid
+            const int across = axis == 0 ? 0 : 2, along = axis == 0 ? 2 : 0;
+            const float m = mid[axis], n = mid[1 - axis];
+            in_way = b.lo[across] < m + kLane && b.hi[across] > m - kLane &&
+                     (!room || b.lo[along] < n - kDoorway || b.hi[along] > n + kDoorway);
+        }
+        if (!in_way) {
+            boxes.push_back(b);
+        }
+    }
+    if (std::getenv("BTW_LOG") != nullptr) {
+        for (const PropBox &b : boxes) {
+            std::println(stderr, "btw: cell {} prop box ({:.0f} {:.0f} {:.0f})-({:.0f} {:.0f} {:.0f})", cell, b.lo[0], b.lo[1], b.lo[2],
+                         b.hi[0], b.hi[1], b.hi[2]);
+        }
+    }
+}
+
+int BackroomsPropWalls(CCPoly *polys, int count, int capacity, const float *pos) {
+    if (!InBackrooms() || g_prop_boxes.empty()) {
+        return count;
+    }
+    constexpr float kCell = 160.0f;
+    constexpr float kReach = 40.0f; // boxes this near his feet (the dungeon gathers walls 20 round him)
+    constexpr float kOver = 4.0f;   // lower than this over his feet he steps over it (a sunk prop's top, a tiny one)
+    constexpr float kHead = 18.0f;  // higher than this he walks under it (hung from the ceiling)
+    // A box's four sides as upright walls, from under the floor to its top (no lid: nothing to stand on).
+    auto walls = [&](const PropBox &b) {
+        const bool inside = pos[0] > b.lo[0] && pos[0] < b.hi[0] && pos[2] > b.lo[2] && pos[2] < b.hi[2]; // he walks out
+        if (inside || b.hi[1] < pos[1] + kOver || b.lo[1] > pos[1] + kHead || b.lo[0] > pos[0] + kReach || b.hi[0] < pos[0] - kReach ||
+            b.lo[2] > pos[2] + kReach || b.hi[2] < pos[2] - kReach) {
+            return;
+        }
+        const float y0 = std::min(b.lo[1], pos[1] - 10.0f), y1 = b.hi[1];
+        const float side[4][2][2] = {{{b.lo[0], b.lo[2]}, {b.hi[0], b.lo[2]}}, {{b.hi[0], b.lo[2]}, {b.hi[0], b.hi[2]}},
+                                     {{b.hi[0], b.hi[2]}, {b.lo[0], b.hi[2]}}, {{b.lo[0], b.hi[2]}, {b.lo[0], b.lo[2]}}};
+        const float out[4][2] = {{0.0f, -1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {-1.0f, 0.0f}};
+        for (int s = 0; s < 4 && count + 2 <= capacity; s++) {
+            const float *a = side[s][0], *e = side[s][1];
+            const float  corner[4][3] = {{a[0], y0, a[1]}, {e[0], y0, e[1]}, {e[0], y1, e[1]}, {a[0], y1, a[1]}};
+            for (int t = 0; t < 2; t++) {
+                CCPoly &poly = polys[count++];
+                poly = CCPoly{};
+                const int k[3] = {0, t == 0 ? 1 : 2, t == 0 ? 2 : 3};
+                for (int v = 0; v < 3; v++) {
+                    poly.vertex[v][0] = corner[k[v]][0], poly.vertex[v][1] = corner[k[v]][1], poly.vertex[v][2] = corner[k[v]][2];
+                    poly.vertex[v][3] = 1.0f;
+                }
+                poly.normal[0] = out[s][0], poly.normal[1] = 0.0f, poly.normal[2] = out[s][1], poly.normal[3] = 0.0f;
+            }
+        }
+    };
+    const int col = static_cast<int>(std::lround(pos[0] / kCell)), row = static_cast<int>(std::lround(pos[2] / kCell));
+    for (int r = row - 1; r <= row + 1; r++) {
+        for (int c = col - 1; c <= col + 1; c++) {
+            const auto it = c >= 0 && c < 20 && r >= 0 && r < 20 ? g_prop_boxes.find(c + r * 20) : g_prop_boxes.end();
+            if (it != g_prop_boxes.end()) {
+                std::ranges::for_each(it->second, walls);
+            }
+        }
+    }
+    return count;
 }
 
 int BackroomsLevelSeed() {

@@ -444,3 +444,23 @@
          case ITEM_REGULAR_WATER:
          case ITEM_TASTY_WATER:
          case ITEM_PREMIUM_WATER:
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -1315,3 +1315,4 @@
+                                                                     colPolyNum = NowDngMap->CreateCollision(polys, bound, colPolyNum);
++                                                                    colPolyNum = BackroomsPropWalls(polys, colPolyNum, 0x190, pos); // Beyond the Walls: the odd objects are solid
+                                                                     NowMonstorUnit->MoveCheck(pos, velo__2, lockOnTargetFlag);
+                                                                     int mode = 1;
+--- a/port/src/game/dungeonmap.cpp
++++ b/port/src/game/dungeonmap.cpp
+@@ -344,3 +344,4 @@
+ void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed); // Beyond the Walls (backrooms.cpp)
++void BackroomsCellPropsDrawn(CFrame *const *frames, int count, int cell, int seed);
+ 
+ void CDungeonMap::DrawMap(CCameraFollow *camera, CFrameVu1 * /*player*/) {
+@@ -480,4 +481,5 @@
+             BackroomsCellProps(part.frame, 6, col + row * kMapWidth, this->map_seed); // Beyond the Walls: odd objects
+             part.Draw();
++            BackroomsCellPropsDrawn(part.frame, 6, col + row * kMapWidth, this->map_seed); // Beyond the Walls: where they stand
+ 
+             if (selectMapNo != DUNGEON_MOON_SEA && UserStatus->cur_georama == 4) {

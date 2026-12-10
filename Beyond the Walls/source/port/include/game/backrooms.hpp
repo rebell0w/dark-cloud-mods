@@ -83,6 +83,20 @@ class CFrame;
  */
 void BackroomsCellProps(CFrame *const *frames, int count, int cell, int seed);
 
+class CCPoly;
+
+/**
+ * After a Backrooms cell's part drew: notes where its shown odd objects stand (world boxes), once per cell a level.
+ * They are solid, except one that would shut a corridor or a doorway (it lies across the cell's middle lines there).
+ */
+void BackroomsCellPropsDrawn(CFrame *const *frames, int count, int cell, int seed);
+
+/**
+ * Adds the four sides of the odd objects near pos (feet) as walls to the dungeon's collision triangles, up to capacity;
+ * returns the new count. Low ones he steps over, high ones he walks under. Elsewhere nothing is added.
+ */
+int BackroomsPropWalls(CCPoly *polys, int count, int capacity, const float *pos);
+
 struct BT_ENEMY_FLOOR;
 struct MONSTOR_MODEL;
 class CCharacter;
