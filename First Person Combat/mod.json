@@ -1,0 +1,7 @@
+{
+  "name": "First Person Combat",
+  "version": "0.1",
+  "author": "rebel",
+  "load_after": ["Modern Camera"],
+  "description": "Code mod for dungeons. R2 now puts the camera at your eyes without leaving normal play: every character can fight in first person - attack, combos, guard, lock-on (the view turns to the target), items, being hit and knocked back - and you see your arms and weapon swing. Left stick or WASD walks and strafes, right stick or mouse looks. R2 again goes back to the normal camera, facing where you looked. Xiao, Ruby and Osmond: L2 in first person opens the original aiming view (now walks with the left stick and looks with the right), and closing it brings you back to first-person combat. Fixes A/D strafing the wrong way in the aiming view. Menus, chests and messages keep first person; events, death and leaving the floor go back to the normal camera. Needs a rebuild (Build & Play)."
+}

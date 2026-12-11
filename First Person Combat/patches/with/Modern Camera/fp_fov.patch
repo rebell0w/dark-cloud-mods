@@ -1,0 +1,7 @@
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -201,3 +201,3 @@
+     } else {
+-        MGSetRenderInfo(CameraProjection(gameTask == GAME_TASK_EYE_CAMERA, 800.0f), 1.0f, static_cast<float>(0xFFFF)); // Modern Camera
++        MGSetRenderInfo(CameraProjection(gameTask == GAME_TASK_EYE_CAMERA || fpCombat, 800.0f), 1.0f, static_cast<float>(0xFFFF)); // Modern Camera
+     }

@@ -1,0 +1,222 @@
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -6,4 +6,5 @@
+ #include <libvu0.h>
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <cstdint>
+@@ -38,4 +39,5 @@
+ #include "editloop3.hpp"
+ #include "frame.hpp"
++#include "charaheight.hpp" // First Person Combat
+ #include "frameattr.hpp"
+ #include "gamemode.hpp"
+@@ -113,4 +115,68 @@
+ }
+ 
++// Combat first person (R2): ordinary play - walking, attacks, guard, lock-on, items, being hit - with
++// only the camera moved to the eyes. The retail eye camera (GAME_TASK_EYE_CAMERA) stays as the aiming
++// view of the shooting characters (L2 from here) and comes back here when it closes.
++bool fpCombat = false;
++// The eye sits this far ahead of the body's centre, so the body is behind the near plane while the
++// arms and weapon swinging forward stay in view.
++constexpr float kFpAhead = 2.5f;
++
++void FirstPersonCombatBegin() {
++    oldCameraAngle = NowCamera__3->GetAngle();
++    oldCameraHeight = NowCamera__3->GetHeight();
++    InitEyeCamera();
++    fpCombat = true;
++}
++
++void FirstPersonCombatEnd() {
++    fpCombat = false;
++    NowCamera__3->FollowOn();
++    NowCamera__3->SetHeight(oldCameraHeight);
++    NowCamera__3->SetAngleSoon(viewAngleH__2 + PI); // behind where the player was looking
++    NowCamera__3->SetSpeed(1.0f);
++    NowCamera__3->Step(1);
++    NowCamera__3->SetSpeed(8.0f);
++}
++
++// Each play tick: right stick and mouse look (a lock-on turns the view to the target instead), the
++// body faces where the view does so attacks go there, and the camera sits at the eyes.
++void FirstPersonCombatStep() {
++    sceVu0FVECTOR pos;
++    sceVu0CopyVector(pos, CharaFrame->position);
++    float eye_y = pos[1] + CharaHeight(UserStatus) - 1.5f;
++
++    if (lockOnTargetFlag != 0 && lockOnTargetNo >= 0) {
++        sceVu0FVECTOR target;
++        NowMonstorUnit->chara[lockOnTargetNo][0].GetPosition(target);
++        float face = atan2f(target[0] - pos[0], target[2] - pos[2]);
++        float pitch = atan2f(eye_y - (target[1] + 8.0f), std::max(hypotf(target[0] - pos[0], target[2] - pos[2]), 1.0f));
++        viewAngleH__2 = std::remainder(viewAngleH__2 + 0.3f * std::remainder(face - viewAngleH__2, TWO_PI), TWO_PI);
++        viewAngleV__2 += 0.3f * (std::clamp(pitch, -1.0f, 0.65f) - viewAngleV__2);
++    } else {
++        viewAngleH__2 = std::remainder(viewAngleH__2 - 0.045f * GamePad.GetRXf(), TWO_PI);
++        viewAngleV__2 = std::clamp(viewAngleV__2 - 0.035f * GamePad.GetRYf(), -1.0f, 0.65f);
++        viewAngleH__2 = MouseLookEyeAngleH(viewAngleH__2);
++        viewAngleV__2 = MouseLookEyeAngleV(viewAngleV__2);
++        // Locked on, the game already faces the target itself.
++        CharaFrame->SetRotation(0.0f, viewAngleH__2, 0.0f);
++    }
++
++    sceVu0FVECTOR dir = {0.0f, 0.0f, 1.0f, 0.0f};
++    sceVu0FMATRIX unit;
++    sceVu0FMATRIX rotation;
++    sceVu0UnitMatrix(unit);
++    sceVu0RotMatrixX(rotation, unit, viewAngleV__2);
++    sceVu0RotMatrixY(rotation, rotation, viewAngleH__2);
++    sceVu0ApplyMatrix(dir, rotation, dir);
++    float flat = std::max(hypotf(dir[0], dir[2]), 0.001f);
++
++    sceVu0FVECTOR eye = {pos[0] + kFpAhead * dir[0] / flat, eye_y + BtActStatus.camera_shake_offset, pos[2] + kFpAhead * dir[2] / flat, 1.0f};
++    sceVu0FVECTOR ref = {eye[0] + 10.0f * dir[0], eye[1] + 10.0f * dir[1], eye[2] + 10.0f * dir[2], 1.0f};
++    NowCamera__3->FollowOff();
++    NowCamera__3->SetPos(eye);
++    NowCamera__3->SetRef(ref);
++}
++
+ } // namespace
+ 
+@@ -138,5 +204,6 @@
+ 
+     sceVu0CopyVector(pos, CharaFrame->position);
+-    angle = NowCamera__3->GetAngleH();
++    // Combat first person: the stick walks relative to where the eyes look (a camera's angle is behind it).
++    angle = fpCombat && gameTask == GAME_TASK_PLAY ? viewAngleH__2 + PI : NowCamera__3->GetAngleH();
+     GameEnv.camera = NowCamera__3;
+     GameEnv.frame = CharaFrame;
+@@ -1469,7 +1536,19 @@
+                                                                 }
+ 
+-                                                                if (GamePad.Down(PAD_R2) != 0 && BtActStatus.recoil_frames == 0 && BtActStatus.action_busy == 0) {
+-                                                                    oldCameraAngle = NowCamera__3->GetAngle();
+-                                                                    oldCameraHeight = NowCamera__3->GetHeight();
++                                                                bool fp_ready = BtActStatus.recoil_frames == 0 && BtActStatus.action_busy == 0;
++                                                                s8   shooter = UserStatus->cur_chara;
++
++                                                                // Combat first person: R2 goes in and out of it.
++                                                                if (GamePad.Down(PAD_R2) != 0 && fp_ready) {
++                                                                    if (fpCombat) {
++                                                                        FirstPersonCombatEnd();
++                                                                    } else {
++                                                                        FirstPersonCombatBegin();
++                                                                    }
++                                                                }
++
++                                                                // From it, L2 opens the retail aiming view for the characters who shoot.
++                                                                if (fpCombat && GamePad.Down(PAD_L2) != 0 && fp_ready &&
++                                                                    (shooter == CHARA_XIAO || shooter == CHARA_RUBY || shooter == CHARA_OSMOND)) {
+                                                                     NowCamera__3->FollowOff();
+                                                                     BtActStatus.player_visible = 0;
+@@ -2107,5 +2186,6 @@
+ 
+                 bool can_walk = FirstPersonDungeonKeyboardVelocity(velo__2, viewAngleH__2, BtActStatus,
+-                                                                   driveStepHold || CMonUnitHold, UserStatus->CheckLife() > 0, StatusErrCheck(AILMENT_GOO) != 0);
++                                                                   driveStepHold || CMonUnitHold, UserStatus->CheckLife() > 0, StatusErrCheck(AILMENT_GOO) != 0,
++                                                                   lx, ly); // Combat first person: the left stick walks too
+                 NowMonstorUnit->MoveCheck(pos, velo__2, lockOnTargetFlag);
+                 MoveCheckInfo info{};
+@@ -2868,4 +2948,34 @@
+ 
+     motionDrive();
++
++    // Combat first person holds through menus, pickups, messages and the aiming view, and ends for
++    // anything else (events, death, leaving the floor), which want the follow camera back.
++    if (fpCombat) {
++        switch (gameTask) {
++            case GAME_TASK_PLAY:
++                FirstPersonCombatStep();
++                break;
++            case GAME_TASK_EYE_CAMERA:
++            case GAME_TASK_PAUSE:
++            case GAME_TASK_MENU_OPEN:
++            case GAME_TASK_MENU_WAIT_FRAME:
++            case GAME_TASK_MENU_SKIP:
++            case GAME_TASK_MENU_INIT:
++            case GAME_TASK_MENU_CLOSE:
++            case GAME_TASK_CHARA_CHANGED:
++            case GAME_TASK_CHARA_SELECT_LOOP:
++            case GAME_TASK_SYSMES_WAIT:
++            case GAME_TASK_GATE_KEY_LOOP:
++            case GAME_TASK_ATTACH_LOOP:
++            case GAME_TASK_BOX_BIG_INIT:
++            case GAME_TASK_BOX_BIG_LOOP:
++            case GAME_TASK_BOX_SMALL_INIT:
++            case GAME_TASK_BOX_SMALL_LOOP:
++                break;
++            default:
++                FirstPersonCombatEnd();
++                break;
++        }
++    }
+ }
+ 
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -6665,8 +6665,7 @@
+     sceVu0FMATRIX unit;
+ 
+-    auto  keyboard = InputGetKeyboardMovement();
+-    bool  walking = keyboard.x || keyboard.y;
+-    float stick_x = walking ? 0.0f : GamePad.GetLXf();
+-    float stick_y = walking ? 0.0f : -GamePad.GetLYf();
++    // Combat first person: the right stick looks; the left one walks (DunMoveChara's eye camera task).
++    float stick_x = GamePad.GetRXf();
++    float stick_y = -GamePad.GetRYf();
+ 
+     if (stick_x > 0.0f) {
+--- a/port/src/input/first_person_walk.cpp
++++ b/port/src/input/first_person_walk.cpp
+@@ -166,10 +166,15 @@
+ }
+ 
+-bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const BT_ACT_STATUS &status, bool held, bool alive, bool slow) {
+-    auto  keyboard = InputGetKeyboardMovement();
++bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const BT_ACT_STATUS &status, bool held, bool alive, bool slow, float stick_x, float stick_y) {
++    auto keyboard = InputGetKeyboardMovement();
++    if (!keyboard.x && !keyboard.y) {
++        keyboard.x = stick_x;
++        keyboard.y = stick_y;
++    }
+     bool  allowed = !status.movement_locked && status.can_act && !status.action_on && !status.action_busy && !held && alive;
+     float speed = slow ? 0.3f : 0.6f;
+-    velocity[0] = allowed ? speed * (keyboard.x * cosf(heading) - keyboard.y * sinf(heading)) : 0.0f;
+-    velocity[2] = allowed ? speed * (-keyboard.y * cosf(heading) - keyboard.x * sinf(heading)) : 0.0f;
++    // Right strafes right, as in the town's first person (ebattle.cpp PortEdMoveCheck).
++    velocity[0] = allowed ? speed * (-keyboard.x * cosf(heading) - keyboard.y * sinf(heading)) : 0.0f;
++    velocity[2] = allowed ? speed * (-keyboard.y * cosf(heading) + keyboard.x * sinf(heading)) : 0.0f;
+     return allowed;
+ }
+--- a/port/src/input/first_person_walk.hpp
++++ b/port/src/input/first_person_walk.hpp
+@@ -17,8 +17,9 @@
+ 
+ /**
+- * Writes the keyboard-driven horizontal velocity for the given heading into velocity[0] and velocity[2].
++ * Writes the keyboard-driven horizontal velocity for the given heading into velocity[0] and velocity[2];
++ * the left stick (stick_x, stick_y) walks when no key is held. Right strafes right.
+  * Returns whether movement is currently allowed; the velocity is zeroed when it is not.
+  */
+-bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const game::BT_ACT_STATUS &status, bool held, bool alive, bool slow);
++bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const game::BT_ACT_STATUS &status, bool held, bool alive, bool slow, float stick_x = 0.0f, float stick_y = 0.0f);
+ 
+ } // namespace dc::input
+--- a/port/src/tests/first_person_walk_test.cpp
++++ b/port/src/tests/first_person_walk_test.cpp
+@@ -257,4 +257,12 @@
+     EXPECT_FALSE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, true, true, false));
+     EXPECT_FALSE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, false, false, false));
++    // Right strafes right (the same way as the town's), by key or by the left stick when no key is held.
++    Keyboard({SDL_SCANCODE_D});
++    ASSERT_TRUE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, false, true, false, -1.0f, 0.0f));
++    EXPECT_FLOAT_EQ(velocity[0], -0.6f);
++    Keyboard({});
++    ASSERT_TRUE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, false, true, false, 1.0f, 0.0f));
++    EXPECT_FLOAT_EQ(velocity[0], -0.6f);
++    EXPECT_FLOAT_EQ(velocity[2], 0.0f);
+ }
+ 
