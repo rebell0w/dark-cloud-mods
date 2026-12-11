@@ -1,0 +1,34 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -1632,10 +1631,15 @@
+             goto_return_menu = 0;
+             break;
+         case ED_MODE_TALK:
+-            NowCamera = static_cast<CCamera *>(&TalkCamera);
++            // Modern Camera: a talk begun in first person stays in first person.
++            NowCamera = EdCheckViewMode() != 0 ? static_cast<CCamera *>(&ViewCamera) : static_cast<CCamera *>(&TalkCamera);
+             TalkMode();
+             MainEditMode();
+-            NowCamera->Step(1);
++
++            if (EdCheckViewMode() == 0) {
++                NowCamera->Step(1);
++            }
++
+             draw_npc_cursor = 0;
+             draw_clock = 0;
+             break;
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -2619,8 +2619,9 @@
+             }
+         }
+ 
+-        // Modern Camera: a talk, event or ladder begun in the town's first person plays from the walk camera.
+-        if (interior == 0 && viewMode != 0 && (event_no > 0 || system_event_no > 0)) {
++        // Modern Camera: an event or ladder begun in the town's first person plays from the walk camera;
++        // a plain talk (0x100) stays in first person (editloop's ED_MODE_TALK keeps the eye camera).
++        if (interior == 0 && viewMode != 0 && ((event_no > 0 && event_no != 0x100) || system_event_no > 0)) {
+             TownEyeOff(camera, chara);
+         }
+ 
