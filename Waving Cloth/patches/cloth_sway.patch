@@ -1,0 +1,18 @@
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -131,4 +131,6 @@
+     if (visual.vertices.empty() || visual.indices.empty()) {
+         return;
+     }
++    void ClothSwayCapture(Draw3DVisual &visual); // Waving Cloth mod, render/cloth_sway.cpp
++    ClothSwayCapture(visual);                    // takes the cloth out of the triangles before the mesh is made
+     visual.mesh = gfx::CreateMesh(visual.vertices, visual.indices);
+@@ -271,4 +273,8 @@
+             strip_state.depth_write = false;
+         }
+ 
++        { // Waving Cloth mod, render/cloth_sway.cpp: the cloth taken out of these strips, bent by the wind
++            void ClothSwayDraw(const Draw3DVisual &, std::size_t, std::size_t, const gfx::MeshConstants &, const gfx::TextureBinding &, const gfx::DrawState &, const gfx::MeshTransform &);
++            ClothSwayDraw(visual, static_cast<std::size_t>(&strip - visual.strips.data()), strip_index, constants, binding, strip_state, transform);
++        }
+         if (visual.immediate) {

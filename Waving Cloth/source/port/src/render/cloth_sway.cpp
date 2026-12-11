@@ -1,0 +1,294 @@
+// Waving Cloth mod: cloth that is part of a town's houses (Norune's hanging banner) waves in the wind like Toan's
+// poncho. When a house's mesh is built, the cloth's triangles are taken out of it (left as empty triangles) and
+// kept, cut finer; each draw puts them back bent by the wind, still along the edge they hang from.
+// KZ_CLOTH=0 turns it off; KZ_CLOTH_LOG=1 says which cloths were found.
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <span>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "render/draw3d.hpp"
+#include "texture.hpp"
+
+namespace dc::render {
+
+using namespace dc::game;
+
+namespace {
+
+// A cloth on a texture sheet: where on the sheet it lies, and which way along it the cloth hangs (the pinned edge
+// at `pin_from`, the free edge at `pin_to`, along u when `pin_u`, else along v).
+struct ClothKind {
+    std::string_view texture;
+    float            u0, v0, u1, v1;
+    bool             pin_u;
+    float            pin_from, pin_to;
+    float            amplitude; // object units the free edge swings
+};
+
+constexpr ClothKind kKinds[] = {
+    // Norune: the blue-on-cream banner draped in front of a house (u 0 = the beam it hangs from).
+    {"e01t18", 0.0f, 0.0f, 0.502f, 0.252f, true, 0.0f, 0.496f, 3.2f},
+};
+
+constexpr int kCuts = 6; // each triangle becomes kCuts * kCuts
+
+struct Piece {
+    std::size_t                strip = 0; // the strip it was taken from
+    float                      amplitude = 0.0f;
+    std::vector<gfx::Vertex3D> rest;      // the cloth at rest, cut finer
+    std::vector<float>         weight;    // 0 on the pinned edge .. 1 on the free one
+    std::vector<uint32_t>      indices;
+};
+
+struct Cloth {
+    const gfx::Vertex3D *vertices = nullptr; // the visual's vertices it was taken from (another visual at its address has others)
+    std::vector<Piece>   pieces;
+};
+
+std::mutex                                           g_mutex;
+std::unordered_map<const Draw3DVisual *, Cloth>      g_cloths;
+
+bool Enabled() {
+    static const bool on = [] {
+        const char *text = std::getenv("KZ_CLOTH");
+        return text == nullptr || *text != '0';
+    }();
+    return on;
+}
+
+bool Logging() {
+    static const bool on = std::getenv("KZ_CLOTH_LOG") != nullptr;
+    return on;
+}
+
+double Now() {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+void Normalize(float v[3]) {
+    const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (length > 1e-6f) {
+        v[0] /= length;
+        v[1] /= length;
+        v[2] /= length;
+    }
+}
+
+bool Inside(const ClothKind &kind, const float uv[2]) {
+    return uv[0] >= kind.u0 && uv[0] <= kind.u1 && uv[1] >= kind.v0 && uv[1] <= kind.v1;
+}
+
+// The face normals of the cloth's triangles, averaged where corners meet: the mesh's own normals are often one
+// normal for a whole house.
+std::vector<std::array<float, 3>> SmoothNormals(const std::vector<gfx::Vertex3D> &corners) {
+    std::vector<std::array<float, 3>> face(corners.size());
+    for (std::size_t t = 0; t + 2 < corners.size(); t += 3) {
+        const float *a = corners[t].position, *b = corners[t + 1].position, *c = corners[t + 2].position;
+        const float  e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        float        n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+        Normalize(n);
+        face[t] = face[t + 1] = face[t + 2] = {n[0], n[1], n[2]};
+    }
+    std::vector<std::array<float, 3>> smooth(corners.size());
+    for (std::size_t i = 0; i < corners.size(); i++) {
+        float sum[3] = {};
+        for (std::size_t j = 0; j < corners.size(); j++) {
+            const float *p = corners[i].position, *q = corners[j].position;
+            const float  dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2];
+            // Same point, and facing the same side (a two-sided cloth's back faces stay apart).
+            if (dx * dx + dy * dy + dz * dz < 0.01f &&
+                face[i][0] * face[j][0] + face[i][1] * face[j][1] + face[i][2] * face[j][2] > 0.0f) {
+                for (int d = 0; d < 3; d++) {
+                    sum[d] += face[j][d];
+                }
+            }
+        }
+        Normalize(sum);
+        smooth[i] = {sum[0], sum[1], sum[2]};
+    }
+    return smooth;
+}
+
+Piece Cut(std::size_t strip, const ClothKind &kind, const std::vector<gfx::Vertex3D> &corners) {
+    Piece piece;
+    piece.strip = strip;
+    piece.amplitude = kind.amplitude;
+    const auto normals = SmoothNormals(corners);
+    for (std::size_t t = 0; t + 2 < corners.size(); t += 3) {
+        const uint32_t base = static_cast<uint32_t>(piece.rest.size());
+        for (int i = 0; i <= kCuts; i++) {
+            for (int j = 0; j <= kCuts - i; j++) {
+                const float   b = static_cast<float>(i) / kCuts, c = static_cast<float>(j) / kCuts, a = 1.0f - b - c;
+                gfx::Vertex3D v{};
+                for (int d = 0; d < 3; d++) {
+                    v.position[d] = a * corners[t].position[d] + b * corners[t + 1].position[d] + c * corners[t + 2].position[d];
+                    v.normal[d] = a * normals[t][d] + b * normals[t + 1][d] + c * normals[t + 2][d];
+                }
+                Normalize(v.normal);
+                for (int d = 0; d < 2; d++) {
+                    v.uv[d] = a * corners[t].uv[d] + b * corners[t + 1].uv[d] + c * corners[t + 2].uv[d];
+                }
+                for (int d = 0; d < 4; d++) {
+                    v.color[d] = static_cast<uint8_t>(std::lround(a * corners[t].color[d] + b * corners[t + 1].color[d] +
+                                                                  c * corners[t + 2].color[d]));
+                }
+                const float along = kind.pin_u ? v.uv[0] : v.uv[1];
+                const float w = std::fabs(kind.pin_to - kind.pin_from) > 1e-6f ? (along - kind.pin_from) / (kind.pin_to - kind.pin_from) : 0.0f;
+                piece.rest.push_back(v);
+                piece.weight.push_back(std::fmin(std::fmax(w, 0.0f), 1.0f));
+            }
+        }
+        // Row i holds kCuts + 1 - i points; the triangles keep the corners' winding.
+        auto at = [&](int i, int j) { return base + static_cast<uint32_t>(i * (kCuts + 1) - i * (i - 1) / 2 + j); };
+        for (int i = 0; i < kCuts; i++) {
+            for (int j = 0; j < kCuts - i; j++) {
+                piece.indices.insert(piece.indices.end(), {at(i, j), at(i + 1, j), at(i, j + 1)});
+                if (j + 1 < kCuts - i) {
+                    piece.indices.insert(piece.indices.end(), {at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)});
+                }
+            }
+        }
+    }
+    return piece;
+}
+
+// How far the cloth stands out from its rest shape at `p` (object space), `w` of the way to its free edge: a slow
+// gusting push plus waves that run across and down it, none on the pinned edge.
+float Bulge(const float p[3], float w, float time, float amplitude) {
+    const float gust = 0.55f + 0.45f * std::sin(0.23f * time) * std::sin(0.37f * time + 1.1f);
+    const float wave = 0.6f * std::sin(1.9f * time - 0.21f * (0.6f * p[0] + 0.8f * p[2]) - 2.2f * w) +
+                       0.3f * std::sin(3.1f * time + 0.33f * (0.7f * p[2] - 0.4f * p[0]) - 3.0f * w + 0.8f) +
+                       0.1f * std::sin(5.3f * time + 0.5f * (p[0] + p[2]) + 1.9f);
+    return amplitude * std::pow(w, 1.4f) * (0.35f * gust + wave * (0.4f + 0.6f * gust));
+}
+
+void Bend(const Piece &piece, float time, std::vector<gfx::Vertex3D> &out) {
+    out = piece.rest;
+    constexpr float kStep = 0.5f;
+    for (std::size_t k = 0; k < out.size(); k++) {
+        const gfx::Vertex3D &rest = piece.rest[k];
+        const float          w = piece.weight[k];
+        if (w <= 0.0f) {
+            continue;
+        }
+        const float *n = rest.normal;
+        const float  d = Bulge(rest.position, w, time, piece.amplitude);
+        // Two directions along the cloth, to tilt the normal by the bulge's slope.
+        float t1[3] = {n[1], -n[0], 0.0f};
+        if (std::fabs(n[2]) > 0.9f) {
+            t1[0] = 0.0f;
+            t1[1] = n[2];
+            t1[2] = -n[1];
+        }
+        Normalize(t1);
+        float t2[3] = {n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]};
+        float slope[2];
+        for (int s = 0; s < 2; s++) {
+            const float *t = s == 0 ? t1 : t2;
+            const float  a[3] = {rest.position[0] + t[0] * kStep, rest.position[1] + t[1] * kStep, rest.position[2] + t[2] * kStep};
+            const float  b[3] = {rest.position[0] - t[0] * kStep, rest.position[1] - t[1] * kStep, rest.position[2] - t[2] * kStep};
+            slope[s] = (Bulge(a, w, time, piece.amplitude) - Bulge(b, w, time, piece.amplitude)) / (2.0f * kStep);
+        }
+        gfx::Vertex3D &v = out[k];
+        for (int i = 0; i < 3; i++) {
+            v.position[i] = rest.position[i] + n[i] * d;
+            v.normal[i] = n[i] - slope[0] * t1[i] - slope[1] * t2[i];
+        }
+        Normalize(v.normal);
+    }
+}
+
+} // namespace
+
+// Draw3DFinishVisual, before the mesh is made: takes the cloth out of the visual's triangle list.
+void ClothSwayCapture(Draw3DVisual &visual) {
+    std::lock_guard lock(g_mutex);
+    g_cloths.erase(&visual);
+    if (!Enabled()) {
+        return;
+    }
+    Cloth cloth;
+    cloth.vertices = visual.vertices.data();
+    for (std::size_t s = 0; s < visual.strips.size(); s++) {
+        const Draw3DStrip &strip = visual.strips[s];
+        if (strip.texture < 0) {
+            continue;
+        }
+        const std::string_view name = strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name)
+                                                                 : std::string_view(strip.texture_name);
+        for (const ClothKind &kind : kKinds) {
+            if (name != kind.texture) {
+                continue;
+            }
+            std::vector<gfx::Vertex3D> corners;
+            const std::size_t end = std::min<std::size_t>(strip.first_index + strip.index_count, visual.indices.size());
+            for (std::size_t k = strip.first_index; k + 2 < end; k += 3) {
+                uint32_t *tri = &visual.indices[k];
+                if (tri[0] >= visual.vertices.size() || tri[1] >= visual.vertices.size() || tri[2] >= visual.vertices.size()) {
+                    continue;
+                }
+                if (!Inside(kind, visual.vertices[tri[0]].uv) || !Inside(kind, visual.vertices[tri[1]].uv) ||
+                    !Inside(kind, visual.vertices[tri[2]].uv)) {
+                    continue;
+                }
+                for (int c = 0; c < 3; c++) {
+                    corners.push_back(visual.vertices[tri[c]]);
+                }
+                tri[1] = tri[2] = tri[0]; // an empty triangle: the strip keeps its length
+            }
+            if (!corners.empty()) {
+                cloth.pieces.push_back(Cut(s, kind, corners));
+                if (Logging()) {
+                    std::fprintf(stderr, "cloth: %.*s strip %zu: %zu triangles waving\n", static_cast<int>(name.size()), name.data(), s,
+                                 corners.size() / 3);
+                }
+            }
+        }
+    }
+    if (!cloth.pieces.empty()) {
+        g_cloths[&visual] = std::move(cloth);
+    }
+}
+
+// Draw3DDrawVisual, for strips [first_strip, end_strip) as they draw: the cloth taken from them, bent by the wind,
+// with their constants, texture and state.
+void ClothSwayDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t end_strip, const gfx::MeshConstants &constants,
+                   const gfx::TextureBinding &texture, const gfx::DrawState &state, const gfx::MeshTransform &transform) {
+    std::vector<gfx::Vertex3D> bent;
+    std::lock_guard            lock(g_mutex);
+    auto it = g_cloths.find(&visual);
+    if (it == g_cloths.end() || it->second.vertices != visual.vertices.data()) {
+        return;
+    }
+    const float time = static_cast<float>(Now());
+    for (const Piece &piece : it->second.pieces) {
+        if (piece.strip < first_strip || piece.strip >= end_strip) {
+            continue;
+        }
+        if (Logging()) {
+            static std::unordered_map<const Piece *, bool> logged;
+            if (!logged[&piece]) {
+                logged[&piece] = true;
+                const float *p = piece.rest[0].position, *m = transform.model;
+                std::fprintf(stderr, "cloth: drawn near world %.0f %.0f %.0f\n", m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+                             m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]);
+            }
+        }
+        Bend(piece, time, bent);
+        // Its own key, its vertices blended between ticks like the characters' cloth.
+        Draw3DIdentityScope scope(&piece, 50.0f, true);
+        gfx::DrawMeshImmediate(bent, piece.indices, constants, texture, state, &transform);
+    }
+}
+
+} // namespace dc::render
