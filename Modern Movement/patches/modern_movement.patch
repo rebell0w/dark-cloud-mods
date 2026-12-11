@@ -39,7 +39,7 @@
  #include "texture.hpp"
  
  namespace dc::game {
-@@ -1345,6 +1350,483 @@
+@@ -1345,6 +1350,491 @@
  
  } // namespace
  
@@ -126,8 +126,11 @@
 +    return !separated(normal);
 +}
 +
-+/** Grass, leaves, lattices (alpha-cut, '__a' flags), glows, lights, effects and shadows don't block. */
-+bool SolidFrameName(const char *raw) {
++/**
++ * Grass, leaves, lattices (alpha-cut, '__a' flags), glows, lights, effects and shadows don't block. With cutout, only
++ * the alpha-cut ones instead: a see-through rail fence (the Mayor's gate deck) keeps its collision wall real.
++ */
++bool SolidFrameName(const char *raw, bool cutout = false) {
 +    const std::string_view name(raw, strnlen(raw, 32));
 +    for (std::string_view skip : {"kusa", "win", "light", "effect", "kage", "func_"}) {
 +        if (name.find(skip) != std::string_view::npos) {
@@ -135,13 +138,14 @@
 +        }
 +    }
 +    const auto flags = name.find("__");
-+    return flags == std::string_view::npos || name.substr(flags + 2).find_first_of("aA") == std::string_view::npos;
++    const bool see_through = flags != std::string_view::npos && name.substr(flags + 2).find_first_of("aA") != std::string_view::npos;
++    return see_through == cutout;
 +}
 +
 +/** The drawn triangles of a model's frame and its children that reach into the box, in world space. */
-+void GatherSolid(CFrame *frame, const CBoxVu0 &box, std::vector<SolidTri> &out) {
++void GatherSolid(CFrame *frame, const CBoxVu0 &box, std::vector<SolidTri> &out, bool cutout = false) {
 +    const short on = frame->attr.draw_on;
-+    const render::Draw3DVisual *built = (on & 1) && SolidFrameName(frame->name) ? FrameBuiltVisual(frame) : nullptr;
++    const render::Draw3DVisual *built = (on & 1) && SolidFrameName(frame->name, cutout) ? FrameBuiltVisual(frame) : nullptr;
 +    if (built != nullptr && !built->solid_indices.empty()) {
 +        sceVu0FMATRIX world;
 +        frame->GetLWMatrix(world);
@@ -172,7 +176,7 @@
 +        return;
 +    }
 +    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
-+        GatherSolid(child, box, out);
++        GatherSolid(child, box, out, cutout);
 +    }
 +}
 +
@@ -306,6 +310,7 @@
 + */
 +int UseModelWalls(CMapParts &part, CCPoly *polys, int first, int count, const CBoxVu0 &box, const float *pos) {
 +    static std::vector<SolidTri> model;
++    static std::vector<SolidTri> fence;  // see-through rails: they keep the game's wall, they are no walls themselves
 +    if ((part.subtype != MAP_PARTS_SUBTYPE_NONE && part.subtype != MAP_PARTS_SUBTYPE_BRIDGE) || part.frame[0] == nullptr ||
 +        count >= kTownPartPolys) {
 +        return count;
@@ -316,6 +321,8 @@
 +    part.frame[0]->SetPosition(part.pos);
 +    part.frame[0]->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
 +    GatherSolid(part.frame[0], box, model);
++    fence.clear();
++    GatherSolid(part.frame[0], box, fence, true);
 +    // Model not built (yet): the game's own walls. Built but none of it near (the Mayor's mound by its
 +    // edge, whose grass is the town ground's): its walls are judged like any other.
 +    if (model.empty() && !HasSolid(part.frame[0])) {
@@ -328,7 +335,7 @@
 +    }
 +    int kept = first;
 +    for (int i = first; i < count; i++) {
-+        if (!IsWall(polys[i]) || !EmptyWall(polys[i], model, pos, body_lo, body_hi)) {
++        if (!IsWall(polys[i]) || !EmptyWall(polys[i], model, pos, body_lo, body_hi) || !EmptyWall(polys[i], fence, pos, body_lo, body_hi)) {
 +            polys[kept++] = polys[i];
 +        }
 +    }
@@ -462,6 +469,7 @@
 +            fixed.frame[0]->SetPosition(fixed.pos);
 +            fixed.frame[0]->SetRotation(fixed.rotation.x, fixed.rotation.y, fixed.rotation.z);
 +            GatherSolid(fixed.frame[0], box, inner);
++            GatherSolid(fixed.frame[0], box, inner, true);
 +        }
 +    }
 +
