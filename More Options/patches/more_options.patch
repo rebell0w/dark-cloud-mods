@@ -1,0 +1,417 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -24,6 +24,7 @@
+ #include <vector>
+ 
+ #include "app/gameloop.hpp"
++#include "platform/config.hpp"
+ #include "backrooms.hpp" // Beyond the Walls
+ #include "battlemenu.hpp"
+ #include "boxvu0.hpp"
+@@ -3057,6 +3059,9 @@
+  * Starts the day-transition overlay at its initial counter value.
+  */
+ void EdStartDrawDay() {
++    if (dc::platform::ConfigGet().day_banner == 2) { // Options > Display > Day Banner: None
++        return;
++    }
+     draw_day_cnt = 5.0f;
+     draw_day_flag = 1;
+ }
+@@ -3300,6 +3305,35 @@
+         CRectZero cell(0, 0, 0x18, 0x20);
+         CRectZero number;
+ 
++        // Options > Display > Day Banner: Minimal draws "Day 21 • Morning" at half size under the top right clock.
++        if (texture != nullptr && dc::platform::ConfigGet().day_banner == 1) {
++            gfx::UiAnchorScope anchor(gfx::UiAnchor::Side(1, -1));
++            auto px = [](int v) { return (v + 1) / 2; };
++            const bool english = LanguageCode == LANG_ENGLISH_US || LanguageCode == LANG_ENGLISH_UK;
++            const CRect_i_ label = LanguageCode == LANG_JAPANESE ? CRect_i_(title) : english ? CRect_i_(word_end) : CRect_i_(word);
++            const CRect_i_ after = LanguageCode == LANG_JAPANESE ? CRect_i_(weekday.x + week * 0x18, weekday.y, weekday.width, weekday.height)
++                                                                 : CRect_i_(week_word);
++            const int total = px(label.width) + 4 + count * px(cell.width) + 2 + px(nichi.width) + 2 + px(after.width);
++            x = 564 - total / 2; // centred under the clock (EdDrawClock: 520 + 88 / 2)
++            auto put = [&](const CRect_i_ &texel, int y) {
++                set2DSprite(GetVif1Packet(), texture, CRect_i_(x, y, px(texel.width), px(texel.height)), texel, alpha);
++                x += px(texel.width);
++            };
++            put(label, 98);
++            x += 4;
++            for (int n = count; n > 0; n--) {
++                number = cell;
++                number.x += number.width * (digit[n - 1] % 5);
++                number.y += number.height * (digit[n - 1] / 5);
++                put(number, 97);
++            }
++            x += 2;
++            put(nichi, 98);
++            x += 2;
++            put(after, 98);
++            return;
++        }
++
+         if (texture != nullptr) {
+             switch (LanguageCode) {
+                 case LANG_JAPANESE:
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -19,6 +19,7 @@
+ #include <utility>
+ 
+ #include "actionseq.hpp"
++#include "platform/config.hpp"
+ #include "battlemenu.hpp"
+ #include "boxvu0.hpp"
+ #include "btmisc.hpp"
+@@ -2820,6 +2821,10 @@
+ /** Whether the active script permits event skipping. */
+ int skip_enable;
+ 
++// Options > Display > Day Banner Minimal/None: a town's time change event (0x84) runs within the frame, without
++// its look at the sky or its fades, so play goes on; its villager reload still happens.
++bool quick_time_change;
++
+ /** Whether event-local/world coordinate conversion is enabled. */
+ int set_wl_matrix;
+ 
+@@ -6332,6 +6337,9 @@
+ }
+ 
+ int _SET_CAMERA_ANGLE(RS_STACKDATA *stack, int argument_count) {
++    if (quick_time_change) { // the look at the sky
++        return 1;
++    }
+     CCamera *camera = GetCamera();
+ 
+     if (camera == nullptr) {
+@@ -6560,6 +6568,9 @@
+         blue = GetStackInt(stack);
+     }
+ 
++    if (quick_time_change) {
++        return 1;
++    }
+     EdFadeIn(frames, static_cast<float>(red), static_cast<float>(green), static_cast<float>(blue));
+     return 1;
+ }
+@@ -6577,6 +6588,9 @@
+         blue = GetStackInt(stack);
+     }
+ 
++    if (quick_time_change) {
++        return 1;
++    }
+     EdFadeOut(frames, static_cast<float>(red), static_cast<float>(green), static_cast<float>(blue));
+     return 1;
+ }
+@@ -6586,7 +6600,7 @@
+         return 0;
+     }
+ 
+-    SetStack(stack, EdFadeOutCheck());
++    SetStack(stack, quick_time_change ? 1 : EdFadeOutCheck());
+     return 1;
+ }
+ 
+@@ -6966,6 +6980,9 @@
+ }
+ 
+ int _INIT_DRAW_DAY(RS_STACKDATA *stack, int argument_count) {
++    if (quick_time_change) { // would take the banner down the frame it went up
++        return 1;
++    }
+     EdInitDrawDay();
+     return 1;
+ }
+@@ -8651,6 +8668,7 @@
+     EdEventScript.reload(reinterpret_cast<RS_PROG_HEADER *>(program));
+     EdEventInfo.return_code = ED_EVENT_RETURN_NONE;
+     EdEventInfo.event_no = event_number;
++    quick_time_change = event_number == 0x84 && MapNo < 4 && dc::platform::ConfigGet().day_banner != 0;
+     EdEventInfo.exit_code = 0;
+     EdEventInfo.draw_exclamation_mark = false;
+     EdEventInfo.reset_camera_angle = 0;
+@@ -8711,6 +8729,13 @@
+ 
+ int EdResumeEvent() {
+     EdEventScript.resume();
++    // Each resume runs to the script's next wait; the time change event has a few hundred.
++    for (int i = 0; quick_time_change && i < 2000 && EdEventScript.IsEnd() == 0; i++) {
++        EdEventScript.resume();
++    }
++    if (EdEventScript.IsEnd() != 0) {
++        quick_time_change = false;
++    }
+     return 1;
+ }
+ 
+--- a/port/src/game/monstorunit.cpp
++++ b/port/src/game/monstorunit.cpp
+@@ -746,6 +746,7 @@
+         float pan = 0.0f;
+         SndSeSeqPlayStop(sound[current_monster].sequence_id, sound[current_monster].sequence_step, current_monster * 2);
+         SndGetVolPan(&volume, &pan, position, near_distance, far_distance);
++        volume *= ConfigGet().enemy_volume; // the Audio menu's Enemies slider
+         SndSetSeVolf(sound[current_monster].sequence_id, volume, current_monster * 2);
+         SndSetSePanf(sound[current_monster].sequence_id, pan, current_monster * 2);
+     }
+@@ -758,6 +759,7 @@
+             float pan = 0.0f;
+             SndSePlay(sound[current_monster].id[i], -1, 0);
+             SndGetVolPan(&volume, &pan, position, near_distance, far_distance);
++            volume *= ConfigGet().enemy_volume;
+             SndSetSeVolf(sound[current_monster].id[i], volume, 0);
+             SndSetSePanf(sound[current_monster].id[i], pan, 0);
+             sound[current_monster].cooldown[i] = 10;
+--- a/port/src/main.cpp
++++ b/port/src/main.cpp
+@@ -1,4 +1,5 @@
+ #include <SDL3/SDL_stdinc.h>
++#include "game/sound.hpp"
+ #ifdef __SWITCH__
+ #include <SDL3/SDL.h>
+ 
+@@ -454,6 +455,20 @@
+ #endif
+ }
+ 
++// The Audio menu's sliders, one per kind of sound the game keeps on its own ports.
++void ApplyVolumes(const Config &config) {
++    using namespace dc::game;
++    audio::Mixer &mixer = audio::DefaultMixer();
++    mixer.SetMasterGain(config.master_volume);
++    mixer.SetPortGain(MIDI_PORT_BGM, config.music_volume);
++    mixer.SetPortGain(MIDI_PORT_AMBIENT, config.ambient_volume);
++    mixer.SetPortGain(MIDI_PORT_UNK_2, config.ambient_volume);
++    mixer.SetPortGain(MIDI_PORT_UNK_B, config.voice_volume); // the voice sets load onto it (snd.cpp SetVoiceFile)
++    for (int port : {MIDI_PORT_UNK_A, MIDI_PORT_SE_SPECIAL, MIDI_PORT_UNK_D, MIDI_PORT_SE_DEFAULT, MIDI_PORT_SE_TITLE}) {
++        mixer.SetPortGain(port, config.effects_volume);
++    }
++}
++
+ void ApplyDiscord(const Config &config) {
+     DiscordStop();
+     if (config.discord_rich_presence && !g_options.headless) {
+@@ -464,7 +479,7 @@
+ // Called mid-tick, from a settings screen: what cannot change inside a frame (the frame layout)
+ // waits for PumpHost.
+ void ApplyConfigChange(const Config &before, const Config &after) {
+-    audio::DefaultMixer().SetMasterGain(after.master_volume);
++    ApplyVolumes(after);
+     AudioSetSurround(after.surround);
+     InputApplyConfig(after);
+ #ifdef __SWITCH__
+@@ -711,7 +726,7 @@
+     gfx::SetRenderScale(config.render_scale);
+ #endif
+ 
+-    audio::DefaultMixer().SetMasterGain(config.master_volume);
++    ApplyVolumes(config);
+     AudioSetSurround(config.surround);
+     AudioOutputStart(audio::DefaultMixer().Rate(), RenderAudio, nullptr);
+ 
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -342,16 +342,24 @@
+     return 21;
+ }
+ 
++template <auto Field>
+ int VolumeChoice(const Config &config) {
+-    return static_cast<int>(std::lround(config.master_volume * 20.0f));
+-}
+-
++    return static_cast<int>(std::lround(config.*Field * 20.0f));
++}
++
++template <auto Field>
+ void SetVolume(Config &config, int choice) {
+-    config.master_volume = choice / 20.0f;
+-}
+-
++    config.*Field = choice / 20.0f;
++}
++
++template <auto Field>
+ std::string VolumeText(const Config &config) {
+-    return std::format("{:.0f}%", config.master_volume * 100.0f);
++    return std::format("{:.0f}%", config.*Field * 100.0f);
++}
++
++template <auto Field>
++constexpr Row VolumeRow(const char *key, const char *label, const char *help) {
++    return SettingRow(key, label, help, VolumeCount, VolumeChoice<Field>, SetVolume<Field>, VolumeText<Field>);
+ }
+ 
+ // Hundredths up to 0.99, then tenths up to 10.
+@@ -674,6 +682,10 @@
+     NamedRow<&Config::enhanced_cloth>("video.cloth", "Cloth",
+                                       "\"Cloth\"\nOriginal: the PS2's.\nEnhanced: the body no\nlonger passes through.",
+                                       "Original|Enhanced"),
++    SettingRow("video.day_banner", "Day Banner",
++               "\"Day Banner\"\nThe new day message.\nMinimal: small, under\nthe clock. None: hidden.",
++               [](const Config &) { return 3; }, [](const Config &config) { return config.day_banner; },
++               [](Config &config, int choice) { config.day_banner = choice; }, nullptr, "Original|Minimal|None"),
+     SettingRow("video.fov_third", "Camera FOV",
+                "\"Camera FOV\"\nHow wide the view is\nbehind your character.\nGame: the game's own.", FovCount,
+                FovChoice<&Config::fov_third>, SetFov<&Config::fov_third>, FovText<&Config::fov_third>),
+@@ -721,8 +733,15 @@
+ }
+ 
+ constexpr Row kAudioRows[] = {
+-    SettingRow("audio.master_volume", "Volume", "\"Volume\"\nHow loud the game is.", VolumeCount, VolumeChoice,
+-               SetVolume, VolumeText),
++    VolumeRow<&Config::master_volume>("audio.master_volume", "Volume", "\"Volume\"\nHow loud the game is."),
++    VolumeRow<&Config::music_volume>("audio.music_volume", "Music", "\"Music\"\nHow loud the music is."),
++    VolumeRow<&Config::ambient_volume>("audio.ambient_volume", "Ambience",
++                                       "\"Ambience\"\nWind, water, birds and\nother background loops."),
++    VolumeRow<&Config::effects_volume>("audio.effects_volume", "Sound Effects",
++                                       "\"Sound Effects\"\nAttacks, items, menus\nand everything else."),
++    VolumeRow<&Config::voice_volume>("audio.voice_volume", "Voices", "\"Voices\"\nThe characters' voices."),
++    VolumeRow<&Config::enemy_volume>("audio.enemy_volume", "Enemies",
++                                     "\"Enemies\"\nThe monsters' own cries\nand footsteps."),
+     SettingRow("audio.sound", "Sound", "\"Sound\"\nMono, stereo, or\nsurround for 5.1\nspeakers.", Three, SoundChoice,
+                SetSound, nullptr, "Mono|Stereo|Surround"),
+     NamedRow<&Config::soundtrack>("audio.soundtrack", "Soundtrack",
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -120,6 +120,17 @@
+     }
+ }
+ 
++struct VolumeKey {
++    std::string_view key;
++    float Config::  *field;
++};
++
++constexpr VolumeKey kVolumeKeys[] = {
++    {"audio.master_volume", &Config::master_volume},   {"audio.music_volume", &Config::music_volume},
++    {"audio.ambient_volume", &Config::ambient_volume}, {"audio.effects_volume", &Config::effects_volume},
++    {"audio.voice_volume", &Config::voice_volume},     {"audio.enemy_volume", &Config::enemy_volume},
++};
++
+ // The double that prints as the float does: 0.1f as 0.1, not 0.10000000149011612.
+ double Shortest(float value) {
+     return std::stod(std::format("{}", value));
+@@ -617,6 +628,18 @@
+         (name == "video.fov_first" ? config.fov_first : config.fov_third) = fov;
+         return true;
+     }
++    if (name == "video.day_banner") {
++        if (!value.is_string()) {
++            return false;
++        }
++        const std::string banner = Lower(value.get<std::string>());
++        const int choice = banner == "original" ? 0 : banner == "minimal" ? 1 : banner == "none" ? 2 : -1;
++        if (choice < 0) {
++            return false;
++        }
++        config.day_banner = choice;
++        return true;
++    }
+     if (name == "video.cloth") {
+         return ReadChoice(value, "original", "enhanced", config.enhanced_cloth);
+     }
+@@ -627,13 +650,15 @@
+     if (name == "audio.surround") {
+         return ReadBool(value, config.surround);
+     }
+-    if (name == "audio.master_volume") {
+-        float volume = 0.0f;
+-        if (!ReadNumber(value, volume) || !std::isfinite(volume)) {
+-            return false;
+-        }
+-        config.master_volume = std::clamp(volume, 0.0f, 1.0f);
+-        return true;
++    for (auto [key, field] : kVolumeKeys) {
++        if (name == key) {
++            float volume = 0.0f;
++            if (!ReadNumber(value, volume) || !std::isfinite(volume)) {
++                return false;
++            }
++            config.*field = std::clamp(volume, 0.0f, 1.0f);
++            return true;
++        }
+     }
+     return false;
+ }
+@@ -782,9 +807,12 @@
+     root["video"]["anisotropy"] = config.anisotropy;
+     root["video"]["soft_focus"] = options.soft_focus;
+     root["video"]["cloth"] = config.enhanced_cloth ? "enhanced" : "original";
++    root["video"]["day_banner"] = config.day_banner == 1 ? "minimal" : config.day_banner == 2 ? "none" : "original";
+     root["video"]["fov_first"] = Shortest(config.fov_first);
+     root["video"]["fov_third"] = Shortest(config.fov_third);
+-    root["audio"]["master_volume"] = Shortest(config.master_volume);
++    for (auto [key, field] : kVolumeKeys) {
++        root["audio"][std::string(key).substr(6)] = Shortest(config.*field);
++    }
+     root["audio"]["sound"] = SoundName(config);
+     root["audio"]["soundtrack"] = config.soundtrack ? "custom" : "ps2";
+     root["input"]["mouse_sensitivity"] = Shortest(config.mouse_sensitivity);
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -70,6 +70,7 @@
+     float             fov_first = 0.0f;           /**< video.fov_first: first-person field of view in degrees across 4:3; 0 keeps the game's. */
+     float             fov_third = 0.0f;           /**< video.fov_third: the same for the camera behind the character. */
+     bool              enhanced_cloth = false;     /**< video.cloth: false runs the PS2's cloth, true also keeps it out of the body. */
++    int               day_banner = 0;             /**< video.day_banner: 0 the game's "Adventure Day" banner, 1 small under the clock, 2 none. */
+     float             mouse_camera_return = 0.2f; /**< Third-person vertical return after mouse input: 0 holds height, 1 is retail's rate. */
+     ConfigGameOptions options;
+     bool              discord_rich_presence = true;
+--- a/tools/kazarov/include/audio/mixer.hpp
++++ b/tools/kazarov/include/audio/mixer.hpp
+@@ -72,6 +72,9 @@
+     // music fades away while the player plays).
+     void SetDuck(int port, float gain);
+ 
++    // The player's volume for one kind of sound (music, effects...), 0 to 1, over everything the game sets.
++    void SetPortGain(int port, float gain);
++
+     // 0 to 256, 256 at full scale.
+     void SetVolume(int port, int volume);
+ 
+@@ -136,6 +139,7 @@
+         std::array<Channel, kChannels>                  channels;
+         int                                             volume = 0;
+         float                                           duck = 1.0f; // Instruments mod: SetDuck
++        float                                           gain = 1.0f; // SetPortGain: the player's volume slider
+         int                                             attribute = 0;
+         int                                             effect_volume = 127;
+         int                                             effect_pan = 64;
+--- a/tools/kazarov/src/cpp/audio/mixer.cpp
++++ b/tools/kazarov/src/cpp/audio/mixer.cpp
+@@ -604,7 +604,7 @@
+             continue;
+         }
+         const Port &port = ports_[voice.port];
+-        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck;
++        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * port.gain;
+         double      pitch = voice.base_pitch;
+         int         pan = voice.base_pan;
+         if (voice.effect) {
+@@ -659,7 +659,7 @@
+         const std::int64_t loop_end = track.loop_end > 0 ? std::min(track.loop_end, length) : length;
+         const std::int64_t loop_start = std::clamp<std::int64_t>(track.loop_start, 0, std::max<std::int64_t>(0, loop_end - 1));
+         const double       step = static_cast<double>(track.rate) / rate_;
+-        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * track.gain / 32768.0f;
++        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * port.gain * track.gain / 32768.0f;
+         for (int i = 0; i < frames; ++i) {
+             if (port.stream_position >= loop_end) {
+                 if (!track.loop) {
+@@ -763,6 +763,14 @@
+     return division > 0 && tempo > 0;
+ }
+ 
++void Mixer::SetPortGain(int port, float gain) {
++    if (!ValidPort(port)) {
++        return;
++    }
++    std::lock_guard lock(mutex_);
++    ports_[port].gain = std::clamp(gain, 0.0f, 1.0f);
++}
++
+ void Mixer::SetDuck(int port, float gain) {
+     if (!ValidPort(port)) {
+         return;

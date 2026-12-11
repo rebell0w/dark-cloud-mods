@@ -1,0 +1,6 @@
+{
+  "name": "More Options",
+  "version": "0.1.1",
+  "author": "rebel",
+  "description": "Code mod. More settings in the Options menu. Display > Day Banner: Original (the game's \"Adventure Day\" banner), Minimal (a small \"Day 21 • Morning\" centred under the clock, with the season under it when Seasons is on, and the time change no longer stops play) or None. Audio: its own slider each for Music, Ambience, Sound Effects, Voices and Enemies under the main Volume. Needs a rebuild (Build & Play)."
+}
