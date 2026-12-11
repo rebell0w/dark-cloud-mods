@@ -1,0 +1,134 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -854,6 +854,8 @@
+ }
+ } // namespace
+ 
++void GeoramaPlusDraw(); // Georama Plus mod, game/georama_plus.cpp (called in EditMainDraw)
++
+ int EditInit(void * /*param*/) {
+     std::string map_path;
+     std::string save_path;
+@@ -2786,6 +2788,8 @@
+             }
+         }
+ 
++        GeoramaPlusDraw(); // Georama Plus mod: plot grid, controls, messages
++
+         EdFadeInOut();
+ 
+         if (clear_screen != 0) {
+@@ -3414,6 +3418,9 @@
+  * Runs the editing mode: the cursor, the part list and the placement rules.
+  */
+ void MainEditMode() {
++    void GeoramaPlusIdle(); // Georama Plus mod: outside the Georama field the mouse is the game's again
++    GeoramaPlusIdle();
++
+     if (EdEventInfo.lighting_override != 0) {
+         MGSetPLight(EdEventInfo.light_direction, EdEventInfo.light_color);
+         MGSetAmbient(EdEventInfo.ambient_color);
+@@ -3884,7 +3891,9 @@
+ 
+     camera->AddAngle(0.03f * -horizontal);
+ 
+-    if (horizontal == 0.0f) {
++    bool GeoramaPlusCtrl(void); // Georama Plus mod: Ctrl+Z does not turn the view
++
++    if (horizontal == 0.0f && !GeoramaPlusCtrl()) {
+         if (GamePad.On(PAD_R1) != 0) {
+             camera->AddAngle(-DEG_TO_RAD);
+         }
+@@ -4209,6 +4218,13 @@
+  * Moves the placement cursor across the ground with the pad.
+  */
+ void MoveEditCursor() {
++    // Georama Plus mod (game/georama_plus.cpp): mouse, zoom, undo, refusals
++    void GeoramaPlusCursor(float *step_x, float *step_z, float camera_angle, bool stepped);
++    void GeoramaPlusCamera(CCameraFollow *camera, CFrame *hand);
++    bool GeoramaPlusClick(int button);
++    void GeoramaPlusPlaced(int plot, int parts_no);
++    int  GeoramaPlusDelete(int *parts_no, int *rot_y, float *pos);
++
+     float pos[4];
+     float camera_distance[3] = {1000.0f, 2000.0f, 4000.0f};
+     float camera_height[3] = {1000.0f, 1400.0f, 2000.0f};
+@@ -4279,6 +4295,8 @@
+         step_z = 10.0f * step_z * scale;
+     }
+ 
++    GeoramaPlusCursor(&step_x, &step_z, camera_angle, area != nullptr);
++
+     float move[4] = {step_x, 0.0f, step_z, 0.0f};
+ 
+     LimitEditCursorPos(pos, move);
+@@ -4312,6 +4330,7 @@
+     float scale = cursor_scale[camera_dist_mode];
+ 
+     ECursorFrame->SetScale(scale, scale, scale);
++    GeoramaPlusCamera(&EditCamera, ECursorFrame);
+ 
+     if (!(camera_dist_mode < 2)) {
+         camera_dist_mode = 0;
+@@ -4326,7 +4345,7 @@
+         if (EdPadDown(2, 2) != 0) {
+             OldSelectAngle = NowSelectAngle;
+             NowSelectAngle = NowSelectAngle - 1;
+-        } else if (EdPadDown(1, 2) != 0) {
++        } else if (EdPadDown(1, 2) != 0 || (NowSelectParts >= 0 && GeoramaPlusClick(2))) {
+             OldSelectAngle = NowSelectAngle;
+             NowSelectAngle = NowSelectAngle + 1;
+         }
+@@ -4347,7 +4366,7 @@
+     OldFocusParts = NowFocusParts;
+     NowFocusParts = pEditGround->GetParts(pos[0], pos[1], pos[2]);
+ 
+-    if (static_cast<u_int>(EditMenuStatus.mode) < 2 && EdPadDown(0x40, 2) != 0) {
++    if (static_cast<u_int>(EditMenuStatus.mode) < 2 && (EdPadDown(0x40, 2) != 0 || GeoramaPlusClick(1))) {
+         int sound_id = 13;
+ 
+         if (MapNo == TOWN_YELLOW_DROPS) {
+@@ -4355,6 +4374,7 @@
+         }
+ 
+         int plot = pEditGround->SetMapParts(NowSelectParts, parts_pos[0], parts_pos[1], parts_pos[2], NowSelectAngle);
++        GeoramaPlusPlaced(plot, NowSelectParts);
+ 
+         if (plot >= 0) {
+             pEditGround->SetBuildEffect(plot);
+@@ -4375,13 +4395,13 @@
+         int deleted_parts = 0;
+         int deleted_angle = 0;
+ 
+-        if (EdPadDown(0x80, 2) != 0 && pEditGround->DeleteMapParts(&deleted_parts, &deleted_angle, parts_pos[0], parts_pos[1], parts_pos[2]) >= 0) {
++        if ((EdPadDown(0x80, 2) != 0 || GeoramaPlusClick(2)) && GeoramaPlusDelete(&deleted_parts, &deleted_angle, parts_pos) >= 0) {
+             EdSePlay(static_cast<ED_SOUND_ID>(0xE), -1);
+         }
+ 
+         pEditGround->SetFocusParts(parts_pos[0], parts_pos[1], parts_pos[2]);
+ 
+-        if (EdPadDown(0x40, 2) != 0) {
++        if (EdPadDown(0x40, 2) != 0 || GeoramaPlusClick(1)) {
+             int taken_parts = 0;
+             int taken_angle = 0;
+ 
+@@ -4401,7 +4421,7 @@
+                 }
+             }
+ 
+-            if (pEditGround->DeleteMapParts(&taken_parts, &taken_angle, parts_pos[0], parts_pos[1], parts_pos[2]) >= 0) {
++            if (GeoramaPlusDelete(&taken_parts, &taken_angle, parts_pos) >= 0) {
+                 menu_mode = EDIT_MENU_MODE_REPLACE;
+                 NowSelectParts = taken_parts;
+                 NowSelectAngle = taken_angle;
+--- a/port/src/game/editmenu.cpp
++++ b/port/src/game/editmenu.cpp
+@@ -426,6 +426,8 @@
+ }
+ 
+ int EditMenuLoop() {
++    void GeoramaPlusIdle(); // Georama Plus mod: the menu has the mouse
++    GeoramaPlusIdle();
+     ReadBG();
+     int result = 0;
+ 

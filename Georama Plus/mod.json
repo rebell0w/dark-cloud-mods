@@ -1,0 +1,6 @@
+{
+  "name": "Georama Plus",
+  "version": "0.1",
+  "author": "rebel",
+  "description": "Code mod. A friendlier Georama (town building). The mouse is your pointer while you build: move it and the hand follows over the ground, left click places a part or picks one up, right click turns the part you hold (or puts the part under the hand away), and hold the middle button to turn the view. The mouse wheel zooms in and out smoothly, from closer than before out to a view of the whole town (R3 or B steps through near / middle / far). Ctrl+Z (L2 on a pad) undoes the last part you placed, picked up or put away. A part that can't go where you click now says why (doesn't fit, or none left) with a sound. G (L3 on a pad) turns a grid of the plots around the hand on and off; it flashes red when a part is refused. Your town layout and saves are not changed. Needs a rebuild (Build & Play)."
+}

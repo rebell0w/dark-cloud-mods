@@ -1,0 +1,439 @@
+--- a/port/include/game/editloop.hpp
++++ b/port/include/game/editloop.hpp
+@@ -356,6 +356,18 @@
+     u8                     unk_1a254[0xc];
+     EDIT_MAP_WORK_INFO     work; /**< Overlapping work records reset during map initialization. */
++    MAP_PARTS_INFO         extra_parts[16]; /**< Georama Plus: general map parts 24-39. */
++    EDIT_PARTS_DEF         extra_defs[16];  /**< Georama Plus: cell grids of map parts 24-39. */
+ };
+ 
++/** Georama Plus: the definition of general map part (plot) 0-39. */
++inline MAP_PARTS_INFO *EdPlotPartsInfo(EDIT_MAP_INFO *info, int plot) {
++    return plot < 24 ? &info->parts_work.general.parts[plot] : &info->extra_parts[plot - 24];
++}
++
++/** Georama Plus: the cell grid of general map part (plot) 0-39. */
++inline EDIT_PARTS_DEF *EdPlotPartsDef(EDIT_MAP_INFO *info, int plot) {
++    return plot < 24 ? &info->parts_work.parts_defs.defs[plot] : &info->extra_defs[plot - 24];
++}
++
+ /** Current parsed editor-map description. */
+ extern EDIT_MAP_INFO *EditMapInfo;
+@@ -698,5 +710,5 @@
+ STATIC_ASSERT(sizeof(EDIT_PARTS_DEF) == 0x124);
+ STATIC_ASSERT(sizeof(EDIT_MAP_WORK_INFO) == 0x12000);
+-STATIC_ASSERT(sizeof(EDIT_MAP_INFO) == 0x2C260);
++STATIC_ASSERT(sizeof(EDIT_MAP_INFO) == 0x2C260 + 16 * (sizeof(MAP_PARTS_INFO) + sizeof(EDIT_PARTS_DEF))); // Georama Plus
+ STATIC_ASSERT(sizeof(ED_EVENT_POINT) == 0x90);
+ STATIC_ASSERT(sizeof(VILLAGER_INFO) == 0x90);
+--- a/port/include/game/editpartsinfo.hpp
++++ b/port/include/game/editpartsinfo.hpp
+@@ -12,4 +12,5 @@
+ 
+ #include "dataalloc.hpp"
++#include "georama_plus.hpp"
+ #include "objanime.hpp"
+ 
+@@ -124,6 +125,6 @@
+ public:
+     s32            parts_max;   /**< Parts the map's own catalogue holds. */
+-    s32            request[24]; /**< Villager request each part belongs to. */
+-    EDITPARTS_INFO parts[24];   /**< Every part the map can hold. */
++    s32            request[kGeoramaPlots]; /**< Villager request each part belongs to. */
++    EDITPARTS_INFO parts[kGeoramaPlots];   /**< Every part the map can hold (Georama Plus: 40). */
+     s32            unk_1624;
+ 
+@@ -192,5 +193,5 @@
+ extern CEditPartsInfo EditPartsInfo;
+ 
+-STATIC_ASSERT(sizeof(CEditPartsInfo) == 0x1628);
++STATIC_ASSERT(sizeof(CEditPartsInfo) >= 0x1628); // Georama Plus: 40 parts
+ 
+ // Port additions.
+--- a/port/src/game/editground.cpp
++++ b/port/src/game/editground.cpp
+@@ -48,5 +48,5 @@
+     }
+ 
+-    if (parts_no < 0 || parts_no >= 24) {
++    if (parts_no < 0 || parts_no >= kGeoramaPlots) {
+         return -1;
+     }
+@@ -1452,5 +1452,5 @@
+ 
+ void CEditGround::DrawPartsCursor(int plot, float *position, float *model_pos, int rot_y, float *rotation, int area_no) {
+-    if (plot < 0 || plot >= 24) {
++    if (plot < 0 || plot >= kGeoramaPlots) {
+         sceVu0CopyVector(model_pos, position);
+         return;
+@@ -1687,5 +1687,5 @@
+         int                parts_id = record->part_id;
+ 
+-        if (parts_id < 0 || parts_id >= 24) {
++        if (parts_id < 0 || parts_id >= kGeoramaPlots) {
+             break;
+         }
+@@ -1702,5 +1702,5 @@
+         int                parts_id = record->part_id;
+ 
+-        if (parts_id < 0 || parts_id >= 24) {
++        if (parts_id < 0 || parts_id >= kGeoramaPlots) {
+             break;
+         }
+@@ -1724,5 +1724,5 @@
+         int                parts_id = record->part_id;
+ 
+-        if (parts_id < 0 || parts_id >= 24) {
++        if (parts_id < 0 || parts_id >= kGeoramaPlots) {
+             break;
+         }
+@@ -1755,4 +1755,6 @@
+     int saved = 0;
+ 
++    GeoramaPlusExtraPlacedClear(town);
++
+     for (CMapParts &object : parts) {
+         int parts_id = object.handle;
+@@ -1774,4 +1776,11 @@
+ 
+         object.GetPosition(position);
++
++        // Georama Plus: parts past retail's are saved beside the save.
++        if (parts_id >= kGeoramaRetailPlots) {
++            GeoramaPlusExtraPlacedAdd(town, {static_cast<s16>(parts_id), static_cast<s16>(object.rot_y), position[0], position[1], position[2]});
++            continue;
++        }
++
+         SV_GRD_PART &record = records[saved++];
+         record.part_id = parts_id;
+@@ -1814,4 +1823,9 @@
+     }
+ 
++    for (const SV_GRD_PART &extra : GeoramaPlusExtraPlaced(town)) {
++        records[count++] = extra;
++    }
++
++    header->count = count;
+     records[count].part_id = -1;
+     records[count].rot_y = -1;
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -919,5 +919,5 @@
+     EditArea = new (reinterpret_cast<u_long128 *>(EtcDataBuffer.Alloc(Quadwords<CEditArea>(4)))) CEditArea[4];
+     pEditGround = new (reinterpret_cast<u_long128 *>(EtcDataBuffer.Alloc(Quadwords<CEditGround>(1)))) CEditGround;
+-    ObjParts = new (reinterpret_cast<u_long128 *>(EtcDataBuffer.Alloc(Quadwords<CMapParts>(24)))) CMapParts[24];
++    ObjParts = new (reinterpret_cast<u_long128 *>(EtcDataBuffer.Alloc(Quadwords<CMapParts>(kGeoramaPlots)))) CMapParts[kGeoramaPlots];
+     MotionParts = new (reinterpret_cast<u_long128 *>(EtcDataBuffer.Alloc(Quadwords<CCharacter>(4)))) CCharacter[4];
+     RiverParts = new (reinterpret_cast<u_long128 *>(EtcDataBuffer.Alloc(Quadwords<CMapParts>(16)))) CMapParts[16];
+@@ -1011,5 +1011,5 @@
+     EdEventInfo.fixed_parts_count = 64;
+     EdEventInfo.fixed_parts = ground->fixed_parts;
+-    EdEventInfo.edit_parts_count = 24;
++    EdEventInfo.edit_parts_count = kGeoramaPlots;
+     EdEventInfo.edit_parts = ObjParts;
+     EdEventInfo.player_texture_block = 8;
+@@ -3569,5 +3569,5 @@
+     parts++;
+ 
+-    if (!(parts < 24)) {
++    if (!(parts < kGeoramaPlots)) {
+         parts = 0;
+     }
+@@ -4986,17 +4986,18 @@
+     int road = 0;
+ 
+-    for (int i = 0; i < 46; i++) {
++    for (int step = 0; step < 46 + kGeoramaExtraPlots; step++) {
++        const int       i = step < 46 ? step : step - 22;
+         CMapParts      *shared = nullptr;
+         int             has_archive = 0;
+         CMapParts      *parts = nullptr;
+-        MAP_PARTS_INFO *info = &EditMapInfo->parts_work.general.parts[i];
++        MAP_PARTS_INFO *info = step < 24 || step >= 46 ? EdPlotPartsInfo(EditMapInfo, i) : nullptr;
+         EDITPARTS_INFO *plot = nullptr;
+         int             index = i;
+         int             slot = 0;
+ 
+-        if (i >= 24) {
++        if (step >= 24 && step < 46) {
+             info = &EditMapInfo->parts_work.roads.parts[road];
+ 
+-            if (i >= 30) {
++            if (step >= 30) {
+                 info = &EditMapInfo->parts_work.rivers.parts[river];
+             }
+@@ -5062,5 +5063,5 @@
+             if (plot != nullptr) {
+                 header = reinterpret_cast<EPARTS_INFO_HEADER *>(&EPartsInfoBuff.base[static_cast<ptrdiff_t>(EPartsInfoBuff.used) * 16]);
+-                EPartsInfoBuff.Alloc((EdInitToEPInfo(reinterpret_cast<INIT_PARTSINFO *>(&EditMapInfo->parts_work.parts_defs.defs[i]), header) >> 4) + 1);
++                EPartsInfoBuff.Alloc((EdInitToEPInfo(reinterpret_cast<INIT_PARTSINFO *>(EdPlotPartsDef(EditMapInfo, i)), header) >> 4) + 1);
+             }
+ 
+--- a/port/src/game/editmapscript.cpp
++++ b/port/src/game/editmapscript.cpp
+@@ -38,4 +38,5 @@
+ #include "editmenu.hpp"
+ #include "editpartsinfo.hpp"
++#include "georama_plus.hpp"
+ #include "effect.hpp"
+ #include "effectgroup.hpp"
+@@ -665,4 +666,24 @@
+     }
+ 
++    // Georama Plus: parts 24-39 a mod defines in <script>_plus.cfg (BLD_PARTS 24, ... as in mapinfo.cfg).
++    {
++        std::string extra(name_view.substr(0, dot == std::string_view::npos ? name_view.size() : dot));
++        int         extra_size = 0;
++
++        extra += "_plus.cfg";
++
++        if (LoadFile2(extra.data(), read_buffer, &extra_size, 0)) {
++            CScriptInterpreter more;
++
++            more.SetScript(reinterpret_cast<char *>(read_buffer), extra_size);
++            more.SetTAG(Command, 61);
++            more.SetFunction(&func_table, 1);
++
++            for (int command = more.GetNextTAG(); command >= 0; command = more.GetNextTAG()) {
++                CommandExe[command](more.arguments);
++            }
++        }
++    }
++
+     edit_info->images[texture_list].name[0] = '\0';
+     edit_info->images[texture_list].type = -1;
+@@ -1058,10 +1079,10 @@
+     int index = *static_cast<int *>(arguments[0]);
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+     now_parts_no = index;
+-    MAP_PARTS_INFO *parts = &edit_info->parts_work.general.parts[index];
++    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
+     char           *source_name = static_cast<char *>(arguments[1]);
+ 
+@@ -1087,10 +1108,10 @@
+     int index = *static_cast<int *>(arguments[0]);
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+     now_parts_no = index;
+-    MAP_PARTS_INFO *parts = &edit_info->parts_work.general.parts[index];
++    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
+     char           *source_name = static_cast<char *>(arguments[1]);
+ 
+@@ -1116,9 +1137,9 @@
+     int index = now_parts_no;
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+-    EDIT_PARTS_DEF *def = &edit_info->parts_work.parts_defs.defs[index];
++    EDIT_PARTS_DEF *def = EdPlotPartsDef(edit_info, index);
+     def->width = *static_cast<int *>(arguments[0]);
+     def->height = *static_cast<int *>(arguments[1]);
+@@ -1174,10 +1195,10 @@
+     int index = *static_cast<int *>(arguments[0]);
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+     now_parts_no = index;
+-    MAP_PARTS_INFO *parts = &edit_info->parts_work.general.parts[index];
++    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
+     char           *source_name = static_cast<char *>(arguments[1]);
+ 
+@@ -1231,10 +1252,10 @@
+     int index = *static_cast<int *>(arguments[0]);
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+     now_parts_no = index;
+-    MAP_PARTS_INFO *parts = &edit_info->parts_work.general.parts[index];
++    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
+     char           *source_name = static_cast<char *>(arguments[1]);
+ 
+@@ -1308,10 +1329,10 @@
+     int index = *static_cast<int *>(arguments[0]);
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+     now_parts_no = index;
+-    MAP_PARTS_INFO *parts = &edit_info->parts_work.general.parts[index];
++    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
+     char           *source_name = static_cast<char *>(arguments[1]);
+ 
+@@ -1337,10 +1358,10 @@
+     int index = *static_cast<int *>(arguments[0]);
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+     now_parts_no = index;
+-    MAP_PARTS_INFO *parts = &edit_info->parts_work.general.parts[index];
++    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
+     char           *source_name = static_cast<char *>(arguments[1]);
+ 
+@@ -1367,10 +1388,10 @@
+     int index = *static_cast<int *>(arguments[0]);
+ 
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return;
+     }
+ 
+     now_parts_no = index;
+-    MAP_PARTS_INFO *parts = &edit_info->parts_work.general.parts[index];
++    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
+     char           *source_name = static_cast<char *>(arguments[1]);
+ 
+--- a/port/src/game/editpartsinfo.cpp
++++ b/port/src/game/editpartsinfo.cpp
+@@ -11,5 +11,5 @@
+ 
+ EDITPARTS_INFO *CEditPartsInfo::GetPartsInfo(int index) {
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return nullptr;
+     }
+@@ -60,5 +60,5 @@
+ 
+ int CEditPartsInfo::GetRequest(int index) {
+-    if (index < 0 || index >= 24) {
++    if (index < 0 || index >= kGeoramaPlots) {
+         return 0;
+     }
+@@ -70,5 +70,5 @@
+     int remaining = 0;
+ 
+-    for (int i = index + 1; i < 24; i++) {
++    for (int i = index + 1; i < kGeoramaPlots; i++) {
+         EDITPARTS_INFO *info = GetPartsInfo(i);
+ 
+@@ -115,6 +115,9 @@
+     georama->request_count = parts_max;
+ 
+-    for (int plot = 0; plot < 24; plot++) {
+-        georama->request_complete[plot] = request[plot];
++    for (int plot = 0; plot < kGeoramaPlots; plot++) {
++        if (plot < kGeoramaRetailPlots) {
++            georama->request_complete[plot] = request[plot];
++        }
++
+         SV_EDIT_PARTS_INFO *saved_part = save_data->GetEditPartsInfo(georama_no, plot);
+ 
+@@ -150,5 +153,5 @@
+     }
+ 
+-    for (int plot = 0; plot < 24; plot++) {
++    for (int plot = 0; plot < kGeoramaPlots; plot++) {
+         SV_EDIT_PARTS_INFO *saved_part = save_data->GetEditPartsInfo(georama_no, plot);
+ 
+@@ -162,5 +165,5 @@
+         if (load_requests != 0) {
+             parts[plot].placed = saved_part->placed;
+-            request[plot] = georama->request_complete[plot];
++            request[plot] = plot < kGeoramaRetailPlots ? georama->request_complete[plot] : 0;
+         }
+ 
+@@ -184,5 +187,5 @@
+     unk_1624 = 0;
+ 
+-    for (int plot = 0; plot < 24; plot++) {
++    for (int plot = 0; plot < kGeoramaPlots; plot++) {
+         const EDIT_PARTS_ATRA *source = nullptr;
+ 
+--- a/port/src/game/savedata.cpp
++++ b/port/src/game/savedata.cpp
+@@ -11,4 +11,5 @@
+ 
+ #include "editatra.hpp"
++#include "georama_plus.hpp"
+ #include "object.hpp"
+ 
+@@ -165,8 +166,13 @@
+     }
+ 
+-    if (plot_no < 0 || plot_no >= 24) {
++    if (plot_no < 0 || plot_no >= kGeoramaPlots) {
+         return nullptr;
+     }
+ 
++    // Georama Plus: plots past retail's live beside the save (shortcut: one set for every CSaveData, the live game's).
++    if (plot_no >= kGeoramaRetailPlots) {
++        return GeoramaPlusExtraInfo(georama_no, plot_no);
++    }
++
+     return &this->georama[georama_no].parts_info[plot_no];
+ }
+--- a/port/src/game/snd.cpp
++++ b/port/src/game/snd.cpp
+@@ -23,4 +23,5 @@
+ #include "dataread.hpp"
+ #include "editatra.hpp"
++#include "georama_plus.hpp"
+ #include "mglib.hpp"
+ #include "rect.hpp"
+@@ -1836,8 +1837,12 @@
+     }
+ 
+-    if (number < 0 || number >= 24) {
++    if (number < 0 || number >= kGeoramaPlots) {
+         return nullptr;
+     }
+ 
++    if (number >= kGeoramaRetailPlots) {
++        return GeoramaPlusExtraAtra(ground, number);
++    }
++
+     return &EditPartsData[ground].parts[number];
+ }
+--- a/port/src/quest/host.cpp
++++ b/port/src/quest/host.cpp
+@@ -23,4 +23,5 @@
+ #include "editmenu.hpp"
+ #include "editpartsinfo.hpp"
++#include "georama_plus.hpp"
+ #include "itemdata.hpp"
+ #include "localize/localize.hpp"
+@@ -368,8 +369,10 @@
+     g_pending_shop.reset();
+     CustomShopEnd();
++    GeoramaPlusNewGame();
+ }
+ 
+ bool QuestHostSave(const fs::path &save_directory) {
+     QuestHostSetup();
++    GeoramaPlusSaveFile(save_directory);
+     const std::string text = SaveJson();
+     if (FilesWrite(save_directory / kFileName, text.data(), text.size(), true) != FilesResult::kWritten) {
+@@ -382,4 +385,5 @@
+ void QuestHostLoad(const fs::path &save_directory) {
+     QuestHostSetup();
++    GeoramaPlusLoadFile(save_directory);
+     g_pending_shop.reset();
+     CustomShopEnd();
+@@ -399,4 +403,5 @@
+ void QuestHostDelete(const fs::path &save_directory) {
+     std::error_code error;
++    GeoramaPlusDeleteFile(save_directory);
+     fs::remove(save_directory / kFileName, error);
+ }
