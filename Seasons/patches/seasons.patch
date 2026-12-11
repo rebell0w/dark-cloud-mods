@@ -20,3 +20,25 @@
              }
          }
          gfx::DrawState strip_state = state;
+--- a/port/src/game/texture.cpp
++++ b/port/src/game/texture.cpp
+@@ -33,5 +33,9 @@
+ #include "tim2.hpp"
+ 
++namespace dc::render {
++void SeasonSource(std::string_view texture_name, std::string_view document); // Seasons mod, seasons.cpp
++}
++
+ namespace dc::game {
+ 
+ using namespace dc::data;
+@@ -588,6 +588,9 @@
+         if (!baked && !canvas_backing && !resolution_error.empty()) {
+             std::println(stderr, "texture: using source decoder for non-indexed {}: {}", name, resolution_error);
+         }
++        if (baked) {
++            dc::render::SeasonSource(name, *document); // Seasons mod: which place's picture this is
++        }
+     }
+     if (image == nullptr) {
+         tbp = PortCreatePlaceholder(name, width, height, bpp, PortTextureOwner::Manager, &cbp);

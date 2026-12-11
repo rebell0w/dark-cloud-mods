@@ -1,7 +1,8 @@
 // Seasons mod: a calendar that runs on the save's Adventure Days, and season versions of the towns' textures.
 // Spring is the game's own look. Summer deepens the greens, autumn turns them orange and red, winter covers
-// them with snow (and dusts the ground). Only Norune, Matataki, Queens and Muska Lacka change (textures/gedit/
-// e01-e04): Yellow Drops on the moon, interiors and every dungeon (the Dark Heaven Castle too) stay as they are.
+// them with snow (and dusts the ground). Norune, Matataki, Queens and Muska Lacka change (e01-e04 pictures), and so
+// do Goro's clearing, Treant's clearing (dead and flooded) and Wise Owl Forest (see Turns): Yellow Drops on the
+// moon, interiors and the other dungeons (the Dark Heaven Castle too) stay as they are.
 
 #include <nlohmann/json.hpp>
 
@@ -44,19 +45,27 @@ constexpr int kDaysPerSeason = 10; // Adventure Days; a town day is 3-6 minutes,
 
 enum Season { kSpring, kSummer, kAutumn, kWinter };
 
-struct Source {
-    std::string              folder; // textures/gedit/e01/
-    std::vector<std::string> levels; // PNGs, biggest first
-};
-
 struct Made {
-    int               season = -1;
+    int                season = -1;
+    std::string        document;
     gfx::TextureHandle texture = gfx::kNullTexture;
 };
 
-std::unordered_map<std::string, Source> g_sources; // town texture name -> its picture
-std::unordered_map<std::string, Made>   g_made;
-std::uint64_t                           g_generation = ~0ull;
+using Levels = std::vector<std::string>; // a picture's PNGs, biggest first
+
+// Texture name -> the document its picture was last loaded from (SeasonSource, from texture.cpp). Names repeat
+// between places with different pictures (Treant's clearing has its own e01b23 and d02b01), so the picture is
+// always read from the document the place loaded.
+std::unordered_map<std::string, std::string>                               g_document;
+std::unordered_map<std::string, std::unordered_map<std::string, Levels>>   g_pictures; // document -> name -> levels
+std::unordered_map<std::string, Made>                                      g_made;
+std::uint64_t                                                              g_generation = ~0ull;
+
+std::string Lower(std::string_view text) {
+    std::string out(text);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return std::tolower(c); });
+    return out;
+}
 
 void Forget() {
     for (auto &[name, made] : g_made) {
@@ -65,46 +74,77 @@ void Forget() {
         }
     }
     g_made.clear();
+    g_pictures.clear();
 }
 
-void Index() {
-    g_sources.clear();
-    for (const std::string &doc : dc::data::DataReadListFiles()) {
-        // textures/gedit/e0N/<doc>.json, N 1-4, not sub-folders (chara)
-        if (doc.size() < 20 || !doc.starts_with("textures/gedit/e0") || doc[17] < '1' || doc[17] > '4' ||
-            doc[18] != '/' || !doc.ends_with(".json") || doc.find('/', 19) != std::string::npos) {
-            continue;
-        }
+const Levels *PictureLevels(const std::string &document, const std::string &name) {
+    auto [pictures, fresh] = g_pictures.try_emplace(document);
+    if (fresh) {
         std::vector<std::uint8_t> bytes;
-        if (!dc::data::DataReadReadFile(doc, bytes)) {
-            continue;
-        }
-        const Json json = Json::parse(bytes.begin(), bytes.end(), nullptr, false);
-        if (json.is_discarded() || !json.contains("entries") || !json["entries"].is_array()) {
-            continue;
-        }
-        for (const Json &entry : json["entries"]) {
-            if (!entry.is_object() || !entry.contains("pictures") || !entry["pictures"].is_array() ||
-                entry["pictures"].empty() || !entry["pictures"][0].is_object()) {
-                continue;
-            }
-            std::string name = entry.value("name", "");
-            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
-            // e01b.. ground and backdrop, e01t.. the town's parts (houses, trees); not e01s.. (sky)
-            if (name.size() < 4 || (name[3] != 'b' && name[3] != 't')) {
-                continue;
-            }
-            Source source{doc.substr(0, 19), {}};
-            for (const Json &level : entry["pictures"][0].value("levels", Json::array())) {
-                if (level.is_string()) {
-                    source.levels.push_back(level.get<std::string>());
+        const Json json = dc::data::DataReadReadFile(document, bytes) ? Json::parse(bytes.begin(), bytes.end(), nullptr, false)
+                                                                      : Json();
+        if (json.is_object() && json.contains("entries") && json["entries"].is_array()) {
+            for (const Json &entry : json["entries"]) {
+                if (!entry.is_object() || !entry.contains("pictures") || !entry["pictures"].is_array() ||
+                    entry["pictures"].empty() || !entry["pictures"][0].is_object()) {
+                    continue;
                 }
-            }
-            if (!source.levels.empty()) {
-                g_sources[name] = std::move(source);
+                Levels levels;
+                for (const Json &level : entry["pictures"][0].value("levels", Json::array())) {
+                    if (level.is_string()) {
+                        levels.push_back(level.get<std::string>());
+                    }
+                }
+                if (!levels.empty()) {
+                    pictures->second[Lower(entry.value("name", ""))] = std::move(levels);
+                }
             }
         }
     }
+    const auto found = pictures->second.find(name);
+    return found == pictures->second.end() ? nullptr : &found->second;
+}
+
+enum Turn { kStays, kTurns, kDeadTurns };
+
+// Which pictures change with the season, by the place they were loaded for. Yellow Drops (e05), interiors
+// (gedit/interior), figures (chara/), effects, skies and every other dungeon stay as they are.
+Turn Turns(const std::string &name, const std::string &document) {
+    if (name.size() < 4 || name[3] == 's') { // e01s.., s03s..: skies
+        return kStays;
+    }
+    // e01b.. ground and backdrop, e01t.. the town's parts (houses, trees), wherever a map draws with them (Brownboo)
+    const bool town_name =
+        name[0] == 'e' && name[1] == '0' && name[2] >= '1' && name[2] <= '4' && (name[3] == 'b' || name[3] == 't');
+    const std::size_t slash = document.rfind('/');
+    if (document.starts_with("textures/gedit/") && document.find('/', 15) == slash) { // a map's own folder
+        if (town_name) {
+            return kTurns;
+        }
+        const std::string_view map = std::string_view(document).substr(15, slash - 15);
+        const std::string_view file = std::string_view(document).substr(slash + 1);
+        if (file.starts_with("effect") || file.starts_with("lensfler")) {
+            return kStays;
+        }
+        if (map == "s01" || map == "s47" || map == "s03") { // Goro's clearing, Treant's clearing once flooded
+            return kTurns;
+        }
+        if (map == "s23") { // Treant's clearing before the water comes back: dead wood and dry earth
+            return kDeadTurns;
+        }
+        return kStays;
+    }
+    // Wise Owl Forest, the one dungeon under the open sky: its floors' own pictures
+    if (dc::game::MapNo == 201 && document.starts_with("textures/dun/mpd_pack/d02")) {
+        return kTurns;
+    }
+    return kStays;
+}
+
+Turn TurnsNow(std::string_view texture_name, std::string &name) {
+    name = Lower(texture_name);
+    const auto document = g_document.find(name);
+    return document == g_document.end() ? kStays : Turns(name, document->second);
 }
 
 float Lattice(int x, int y) {
@@ -171,7 +211,9 @@ bool FallenLeaf(float u, float v, float out[3]) {
 // One level of a picture (rgba, w x h, renderer alpha) in place. `ground`: an e0Nb texture. `desert`: Muska Lacka,
 // whose palms and agaves stay as they are all year (only the sand gets a winter dusting). `earth`: the packed earth
 // of Norune's house mounds (e01t03), which turns as a whole: drier in summer, fallen leaves in autumn, snow in winter.
-void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool ground, bool desert, bool earth) {
+// `dead`: Treant's clearing before the flood, nothing green to turn: sun-bleached in summer, damp and dark in
+// autumn (no leaves: its trees have none), snow in winter like any other place.
+void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool ground, bool desert, bool earth, bool dead) {
     const std::size_t count = static_cast<std::size_t>(w) * h;
     double            sum = 0;
     std::size_t       solid = 0;
@@ -190,11 +232,11 @@ void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool groun
             float         hue, sat, val;
             ToHsv(c, hue, sat, val);
             const float leaf = desert ? 0.0f : Foliage(hue, sat);
-            float       amount = earth ? 1.0f : leaf;
-            if (earth && season == kSummer) {
+            float       amount = earth || dead ? 1.0f : leaf;
+            if ((earth || dead) && season == kSummer) {
                 FromHsv(hue - 5, sat * 0.72f, std::min(1.0f, val * 1.1f), out); // sun-baked: paler, drier
-            } else if (earth && season == kAutumn) {
-                if (!FallenLeaf((x + 0.5f) / w, (y + 0.5f) / h, out)) {
+            } else if ((earth || dead) && season == kAutumn) {
+                if (dead || !FallenLeaf((x + 0.5f) / w, (y + 0.5f) / h, out)) {
                     FromHsv(hue - 6, std::min(1.0f, sat * 1.1f), val * 0.92f, out); // damp, a little darker
                 }
             } else if (season == kSummer) {
@@ -226,14 +268,15 @@ void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool groun
     }
 }
 
-gfx::TextureHandle Make(const std::string &name, const Source &source, int season,
-                        const gfx::TextureInfo &original) {
+gfx::TextureHandle Make(const std::string &name, const std::string &document, const Levels &source, int season,
+                        bool dead, const gfx::TextureInfo &original) {
+    const std::string                      folder = document.substr(0, document.rfind('/') + 1);
     std::vector<std::vector<std::uint8_t>> levels;
     int                                    width = 0, height = 0;
-    for (const std::string &level : source.levels) {
+    for (const std::string &level : source) {
         std::vector<std::uint8_t> png, rgba;
         int                       w = 0, h = 0;
-        if (!dc::data::DataReadReadFile(source.folder + level, png) || !dc::platform::PngDecodeRgba(png, w, h, rgba)) {
+        if (!dc::data::DataReadReadFile(folder + level, png) || !dc::platform::PngDecodeRgba(png, w, h, rgba)) {
             break;
         }
         if (levels.empty()) {
@@ -242,7 +285,7 @@ gfx::TextureHandle Make(const std::string &name, const Source &source, int seaso
         } else if (w != std::max(1, width >> levels.size()) || h != std::max(1, height >> levels.size())) {
             break; // an HD level 0 over old-size mips: the HD levels are enough
         }
-        Paint(rgba, w, h, season, name[3] == 'b', name[2] == '4', name == "e01t03");
+        Paint(rgba, w, h, season, name[3] == 'b', name.starts_with("e04"), name == "e01t03", dead);
         levels.push_back(std::move(rgba));
     }
     if (levels.empty()) {
@@ -299,46 +342,49 @@ int SeasonNow() {
     return dc::game::SaveData->GetDay() / kDaysPerSeason % 4;
 }
 
+// texture.cpp: the picture of `texture_name` was just loaded from `document` (textures/gedit/s23/s2302_img-....json).
+void SeasonSource(std::string_view texture_name, std::string_view document) {
+    g_document[Lower(texture_name)] = std::string(document);
+}
+
 void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) {
-    if (texture_name.size() < 4 || texture_name[0] != 'e' || texture_name[1] != '0' || texture_name[2] < '1' ||
-        texture_name[2] > '4') {
-        return;
-    }
     // KZ_SEASON_BANNER=1 shows the "Adventure Day" banner over and over, to look at the season line under it.
     static const bool banner = std::getenv("KZ_SEASON_BANNER") != nullptr;
     if (banner && dc::game::draw_day_flag == 0) {
         dc::game::EdStartDrawDay();
     }
-    if (g_generation != dc::data::DataReadGeneration()) { // first use, or a live reload changed the data
-        g_generation = dc::data::DataReadGeneration();
-        Forget();
-        Index();
-    }
     const int season = SeasonNow();
     if (season == kSpring) {
         return;
     }
-    if (season == kWinter && texture_name[2] == '4') { // Muska Lacka: frost only on desert nights (19:00-6:00)
+    std::string name;
+    const Turn  turn = TurnsNow(texture_name, name);
+    if (turn == kStays) {
+        return;
+    }
+    if (season == kWinter && name.starts_with("e04")) { // Muska Lacka: frost only on desert nights (19:00-6:00)
         const float hour = dc::game::EdGetClock();
         if (hour >= 6.0f && hour < 19.0f) {
             return;
         }
     }
-    std::string name(texture_name);
-    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
-    const auto source = g_sources.find(name);
-    if (source == g_sources.end()) {
-        return;
+    if (g_generation != dc::data::DataReadGeneration()) { // first use, or a live reload changed the data
+        g_generation = dc::data::DataReadGeneration();
+        Forget();
     }
-    Made &made = g_made[name];
-    if (made.season != season) {
+    const std::string &document = g_document[name];
+    Made              &made = g_made[name];
+    if (made.season != season || made.document != document) {
         if (made.texture != gfx::kNullTexture) {
             gfx::DestroyTexture(made.texture);
         }
-        const auto original = gfx::GetTextureInfo(binding.texture);
-        made.texture = original && !Animated(texture_name) ? Make(name, source->second, season, *original)
-                                                           : gfx::kNullTexture;
+        const auto    original = gfx::GetTextureInfo(binding.texture);
+        const Levels *levels = PictureLevels(document, name);
+        made.texture = original && levels && !Animated(texture_name)
+                           ? Make(name, document, *levels, season, turn == kDeadTurns, *original)
+                           : gfx::kNullTexture;
         made.season = season;
+        made.document = document;
     }
     if (made.texture != gfx::kNullTexture) {
         binding.texture = made.texture;
@@ -346,7 +392,7 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
     }
 }
 
-// Winter: snow lies on whatever faces the sky in Norune, Matataki and Queens: roofs, ledges, fences, treetops. The
+// Winter: snow lies on whatever faces the sky in the places that turn (not Muska Lacka): roofs, ledges, treetops. The
 // shader whitens a surface by how much it faces up (mesh.vert and draw_body.glsl, patched by
 // patches/with/Modern Grass & Relief/winter_snow.patch, which builds on that mod's per-pixel normal). The draw's
 // specular carries "up" in the object's own space and the snow's depth: mesh.vert never reads specular otherwise
@@ -354,8 +400,8 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
 // Lacka (e04) gets none, and figures (Toan, villagers) are never named e0N.
 void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::MeshConstants &constants) {
     constexpr std::uint32_t kMeshSnow = 1u << 24; // mesh.vert kSnow
-    if (texture_name.size() < 4 || texture_name[0] != 'e' || texture_name[1] != '0' || texture_name[2] < '1' ||
-        texture_name[2] > '3' || texture_name[3] == 'b' || SeasonNow() != kWinter) {
+    std::string             name;
+    if (SeasonNow() != kWinter || TurnsNow(texture_name, name) == kStays || name[3] == 'b' || name.starts_with("e04")) {
         return;
     }
     // model is column-major (model[column][row]): the world height of an object-space normal n is
@@ -379,7 +425,8 @@ namespace dc::game {
 // Seasons mod: "Summer • Day 3" under the "Adventure Day" banner, in its lettering. The season names come
 // from data/textures/seasons/season_words.png (rows of 32 texels, made by tools/season_words.py); the dot,
 // digits and "Day" from the banner's own sheet.
-void SeasonDayLine(CTexture *sheet, int alpha) {
+// center_x/top in the 640x448 UI, scale of the banner sheet's size.
+void SeasonDayLineAt(CTexture *sheet, int alpha, int center_x, int top, float scale) {
     struct Words {
         gfx::TextureHandle texture = gfx::kNullTexture;
         int                width[5] = {}; // logical texels of each row: Spring, Summer, Autumn, Winter, Day
@@ -419,8 +466,8 @@ void SeasonDayLine(CTexture *sheet, int alpha) {
         return;
     }
 
-    constexpr float kScale = 0.8f; // a little smaller than the banner: it reads as its subtitle
-    constexpr int   kTop = 0x106;  // under the banner's bar (0xFC)
+    const float     kScale = scale;
+    const int       kTop = top;
     const int       season = dc::render::SeasonNow();
     const int       day = SaveData->GetDay() % dc::render::kDaysPerSeason + 1;
     const bool      english = LanguageCode == LANG_ENGLISH_US || LanguageCode == LANG_ENGLISH_UK;
@@ -430,7 +477,7 @@ void SeasonDayLine(CTexture *sheet, int alpha) {
     const int       digits = day >= 10 ? 2 : 1;
     const int       width = words.width[season] + 12 + dot.width + day_width + 0xC + digits * 0x18;
     auto            px = [&](int v) { return static_cast<int>(static_cast<float>(v) * kScale + 0.5f); };
-    int             x = 0x140 - px(width) / 2;
+    int             x = center_x - px(width) / 2;
     const auto      a = static_cast<std::uint8_t>(std::clamp(alpha, 0, 0x80));
 
     auto word = [&](int row) { // a row of season_words.png at x
@@ -470,5 +517,8 @@ void SeasonDayLine(CTexture *sheet, int alpha) {
         sprite(CRect_i_(0x18 * (v % 5), 0x20 * (v / 5), 0x18, 0x20), -2);
     }
 }
+
+// Under the Adventure Day banner, a little smaller: it reads as its subtitle.
+void SeasonDayLine(CTexture *sheet, int alpha) { SeasonDayLineAt(sheet, alpha, 0x140, 0x106, 0.8f); }
 
 } // namespace dc::game
