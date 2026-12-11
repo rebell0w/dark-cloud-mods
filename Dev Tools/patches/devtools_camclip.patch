@@ -1,0 +1,102 @@
+--- a/port/src/game/dev_console.cpp
++++ b/port/src/game/dev_console.cpp
+@@ -57,7 +57,7 @@
+ 
+ namespace {
+ 
+-constexpr std::size_t kLogLines = 200;     // kept for scrolling back
++constexpr std::size_t kLogLines = 1000;    // kept for scrolling back
+ constexpr std::size_t kShownLines = 18;    // drawn above the input line
+ constexpr std::size_t kLineChars = 96;     // a longer printed line wraps
+ constexpr std::size_t kInputChars = 120;
+@@ -370,7 +370,7 @@
+     std::string_view text;
+ };
+ 
+-constexpr std::array<Usage, 48> kUsage = {{
++constexpr std::array<Usage, 49> kUsage = {{
+     {"help ?", "help [command]: every command, or how one works"},
+     {"where", "where: the map, mode, floor and where you stand (in a dungeon also the monsters left)"},
+     {"items", "items <part of a name>: item numbers and names, e.g. items sword"},
+@@ -396,6 +396,7 @@
+     {"flypose", "flypose [joint x y z]: the floating pose's joint angles (degrees); alone: the whole pose"},
+     {"fov", "fov [5-150]: the camera's field of view (flying: Z/X)"},
+     {"roll", "roll [degrees]: tilts the free camera (flying: Q/E, R resets)"},
++    {"camclip", "camclip: freecam / orbit cut away what comes close to the camera, as the game does (off by default)"},
+     {"dof", "dof <near> [far] [1-4] | auto [s] | off: depth of field"},
+     {"smooth", "smooth: the free camera eases in and out (for recording)"},
+     {"hud", "hud: hides or shows the HUD (flying: H); with freecam / orbit on, cutscene text boxes too"},
+@@ -417,7 +418,7 @@
+     {"unbind", "unbind <key>: takes a bind off"},
+     {"clear", "clear: empties this log"},
+     {"close exit", "close: shuts the console (` or Esc do too)"},
+-    {"keys", "Typing: Left/Right, Ctrl+Left/Right a word, Home/End, Backspace/Delete (Ctrl: a word), PgUp/PgDn scroll"},
++    {"keys", "Typing: Left/Right, Ctrl+Left/Right a word, Home/End, Backspace/Delete (Ctrl: a word), PgUp/PgDn or mouse wheel scroll"},
+     {"history", "Up/Down: earlier commands (kept in dev_history.txt)"},
+ }};
+ 
+@@ -858,6 +859,9 @@
+     float fov = 0.0f;               // degrees across; 0: the game's
+     float game_projection = 800.0f; // the game's own projection, kept while ours is set
+     float set_projection = 0.0f;    // ours as last set; 0: none
++    bool  camclip = false;          // camclip: keep the game's near plane (4-10 away), which cuts what the camera nears
++    float game_near = 5.0f;         // the game's near plane, kept while ours is set
++    float set_near = 0.0f;          // ours as last set; 0: none
+     float speed = 2.0f;             // free camera: units a frame (a town is thousands across, the player 14 tall)
+     float distance = 60.0f;         // orbit: from the player's chest
+     float body[3] = {};             // noclip: where the player is kept
+@@ -913,10 +917,17 @@
+     const float game = GameProjection();
+     const bool  ours = V.camera != 0 && V.fov > 0.0f;
+     const float want = ours ? ProjectionOf(V.fov) : game;
+-    if (MGGetProjection() != want) {
+-        MGSetProjection(want);
++    const float now_near = mgRenderInfo.near[2];
++    if (V.set_near == 0.0f || now_near != V.set_near) {
++        V.game_near = now_near;
++    }
++    const bool  close = V.camera != 0 && !V.camclip && V.game_near > 1.0f;
++    const float want_near = close ? 1.0f : V.game_near; // 1: what the dungeons use, depth still holds far off
++    if (MGGetProjection() != want || now_near != want_near) {
++        MGSetRenderInfo(want, want_near, mgRenderInfo.far[2]);
+     }
+     V.set_projection = ours ? want : 0.0f;
++    V.set_near = close ? want_near : 0.0f;
+ }
+ 
+ // The player being walked: in a town or house the character, in a dungeon its frame (what the game moves).
+@@ -1858,6 +1869,10 @@
+         Camera(args);
+     } else if (command == "fov") {
+         Fov(args);
++    } else if (command == "camclip") {
++        V.camclip = !V.camclip;
++        Print(V.camclip ? "camclip on: freecam / orbit keep the game's near cut (what the camera gets close to vanishes)"
++                        : "camclip off: freecam / orbit see right up to the lens");
+     } else if (command == "roll") {
+         Roll(args);
+     } else if (command == "dof") {
+@@ -2039,10 +2054,10 @@
+ // ---------------------------------------------------------------- auto fill
+ 
+ // The commands Tab offers: Execute's, without their second names.
+-constexpr std::array<std::string_view, 46> kCommands = {
++constexpr std::array<std::string_view, 47> kCommands = {
+     "help",   "where",  "items",  "give",  "gold",   "heal",   "regen", "warp",   "unlock", "story",
+     "atla",   "flag",   "intflag", "pos",  "camera", "freecam", "orbit", "freeze", "noclip", "fly",   "flypose",
+-    "fov",    "roll",   "dof",    "smooth", "hud",   "campos", "slowmo", "speed", "clear", "close",
++    "fov",    "roll",   "camclip", "dof",    "smooth", "hud",   "campos", "slowmo", "speed", "clear", "close",
+     "kill",   "key",    "map",    "ai",    "stat",   "weapon", "exec",  "echo",   "bind",   "unbind",
+     "weather", "season", "day",   "spawn", "photo"};
+ 
+@@ -2439,6 +2454,10 @@
+     }
+     if (Repeat("PageDown", C.pgdn_held)) {
+         C.scroll = C.scroll > kShownLines / 2 ? C.scroll - kShownLines / 2 : 0;
++    }
++    if (const float wheel = InputTakeMenuMouse().wheel; wheel != 0.0f) { // 3 lines a notch, up = older
++        const long long to = static_cast<long long>(C.scroll) + std::lround(wheel * 3.0f);
++        C.scroll = static_cast<std::size_t>(std::clamp<long long>(to, 0, static_cast<long long>(older)));
+     }
+     if (Edge("Tab", C.tab_was)) {
+         AutoFill();
