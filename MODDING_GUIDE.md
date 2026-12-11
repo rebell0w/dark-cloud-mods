@@ -144,8 +144,11 @@ decided by the ground's texture name. A mod changes it with one file, `data\gras
   `glow: true` draws it unlit, as bright in the dark.
 - **motes**: by the town's main ground texture (Norune `e01b01`, Matataki `e02b01`, Queens `e03b03`, Muska Lacka
   `e04b01`, Yellow Drops `e05b01`), a list of `{"type": ...}`; `{"off": true}` for none. Types: `pollen`,
-  `fireflies`, `dust`, `spores`, `butterflies`. Fields: `count`, `size`, `radius` (around the camera), `low`/`high`
-  (above Toan's feet), `speed`, `colours`.
+  `fireflies`, `dust`, `spores`, `butterflies`, `birds` (flocks wheeling high up), `flock` (birds that fly in, land
+  on flat things near Toan such as roads, fences and crate tops, hop and peck, and fly off when he comes close).
+  Fields: `count`, `size`, `radius` (around the camera), `low`/`high` (above Toan's feet), `speed`, `colours`. For a
+  `flock`: `count` is the most birds in one, `size` a bird's length, `speed` its flight, and `colours` come in threes
+  (back, belly, beak and legs), one three per look.
 - `distance` is how far grass is drawn (world units; Toan is about 15 tall). With a shader pack each blade is drawn
   about three times (its shadow too), so a lower distance helps a slow machine.
 - To find a texture's name: start the game with `KZ_GRASS_LOG=1` set; the log lists every ground texture of the
