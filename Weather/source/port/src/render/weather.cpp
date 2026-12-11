@@ -64,6 +64,7 @@
 
 namespace dc::render {
 int SeasonNow(); // Seasons mod, render/seasons.cpp: called only with that mod on (see SeasonShown)
+void GrassSetFoulWeather(bool foul); // Modern Grass & Relief, render/grass.cpp: called only with that mod on (see BirdsAway)
 }
 
 namespace dc::game {
@@ -153,6 +154,12 @@ enum { kSpring, kSummer, kAutumn, kWinter };
 // while that mod is on, makes this return its SeasonNow().
 int SeasonShown() {
     return -1;
+}
+
+// Steady rain, a storm or a sandstorm: Modern Grass & Relief's town birds stay away. patches/with/Modern Grass &
+// Relief, applied only while that mod is on, makes this tell them (GrassSetFoulWeather).
+void BirdsAway(bool foul) {
+    (void)foul;
 }
 
 struct Odds {
@@ -2651,6 +2658,21 @@ int HouseOfRoom() {
     return -1;
 }
 
+// Whether another room of this house (its basement: i01h05 -> i01h051) loads `name` from its own script: the
+// llamas live down there, and the game puts them there itself, rain or not.
+bool LivesInOtherRoom(std::string_view name) {
+    std::string directory = EdInInfo->name; // "gedit/e01/in/i01h05/i01h05e"
+    directory.resize(std::min(directory.size(), directory.rfind('/')));
+    for (char n = '1'; n <= '9'; n++) {
+        std::vector<std::uint8_t> script;
+        if (dc::data::DataReadReadFile(directory + n + "/event.stb", script) &&
+            std::string_view(reinterpret_cast<const char *>(script.data()), script.size()).find(name) != std::string_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Seats the house's people who are home out of the rain (the game's own test, EdCheckVillagerIn: their house stands,
 // their Atla is in it, no scene has them out), a few steps into the room facing Toan as he comes in; up to three,
 // and only while the room's character memory has plenty of room for them (running out would stop the game).
@@ -2689,7 +2711,7 @@ void SeatResidents(int town) {
         std::vector<std::uint8_t> chr;
         char directory[64];
         GetEditDataDir(directory);
-        if (here || slot < 0 || !dc::data::DataReadReadFile(std::format("{}chara/{}.chr", directory, info.name), chr)) {
+        if (here || slot < 0 || LivesInOtherRoom(info.name) || !dc::data::DataReadReadFile(std::format("{}chara/{}.chr", directory, info.name), chr)) {
             continue;
         }
         CDataAlloc2<1> &arena = SeatArena();
@@ -2800,6 +2822,7 @@ bool WeatherDraw(int town) {
     const Weather w = Current(town);
     Advance(w);
     WeatherSound(w);
+    BirdsAway(w.wet * (1.0f - w.snow) >= 0.3f || w.storm >= 0.5f || w.sand >= 0.4f);
     SendHome(town);
     const Textures &tex = Make();
     const View      view = ViewNow();
