@@ -5129,8 +5129,16 @@ bool CarveModel(render::Draw3DVisual &built, sceVu0FMATRIX world, const std::vec
             const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
             const auto     w = corners(a, b, c);
             if (!ground) { // the fence: gone over the trench
-                const float x = (w[0][0] + w[1][0] + w[2][0]) / 3.0f, z = (w[0][2] + w[1][2] + w[2][2]) / 3.0f;
-                if (std::ranges::none_of(channels, [&](const Channel &ch) { return ch.InTrench(x, z, 14.0f); })) {
+                // Corners, edge middles and centre: a long board spanning the trench has its corners and centre on the banks.
+                auto over = [&](float x, float z) {
+                    return std::ranges::any_of(channels, [&](const Channel &ch) { return ch.InTrench(x, z, 14.0f); });
+                };
+                bool hit = over((w[0][0] + w[1][0] + w[2][0]) / 3.0f, (w[0][2] + w[1][2] + w[2][2]) / 3.0f);
+                for (int k = 0; k < 3 && !hit; k++) {
+                    const auto &p = w[k], &q = w[(k + 1) % 3];
+                    hit = over(p[0], p[2]) || over((p[0] + q[0]) * 0.5f, (p[2] + q[2]) * 0.5f);
+                }
+                if (!hit) {
                     carved.insert(carved.end(), {a, b, c});
                 }
                 continue;
