@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,11 @@
 #include "platform/png_image.hpp"
 #include "render/draw3d.hpp"
 #include "render/texture_registry.hpp"
+
+namespace dc::game {
+extern int GameMode; // the town's mode (editmapscript.hpp): 4, 5, 6 and 10 are Georama editing and its menus
+extern float NowTime; // the town's clock (editloop.hpp), 0..12; the hour shown is NowTime * 2 + 10 (InvertTime)
+}
 
 namespace dc::render {
 
@@ -60,8 +66,12 @@ struct Kind {
     std::vector<std::array<float, 4>> only; // parts of its picture it grows on (u0 v0 u1 v1, 0..1); none: all of it
 };
 
-/** Little things in the air around the camera (pollen, fireflies, blowing sand, spores, butterflies). */
-enum MoteType { kPollen = 1, kFireflies = 2, kDust = 3, kSpores = 4, kButterflies = 5 };
+/**
+ * Little things in the air around the camera (pollen, fireflies, blowing sand, spores, butterflies, birds high up),
+ * and flocks that come down near the player (kFlock: they land on roads, decks and crate tops, hop and peck, and fly
+ * off when he comes close; `colours` holds three per look: back, belly, beak and legs; `size` is a bird's length).
+ */
+enum MoteType { kPollen = 1, kFireflies = 2, kDust = 3, kSpores = 4, kButterflies = 5, kBirds = 6, kFlock = 7 };
 
 struct Motes {
     int              type = kPollen;
@@ -259,20 +269,21 @@ Settings Defaults() {
         s.kinds[name] = {meadow, flowers};
     }
     s.kinds["e01b05"] = {lush, flowers};
-    // The flat sandy rim round a pond: the meadow runs on onto it in thinning tufts (no straight edge where it starts).
+    // The flat sandy rim round a pond or river: the meadow runs on over it unbroken (sparse tufts there looked like a
+    // bald strip, user 2026-12-11) and thins out before the drop to the water (the drop is a path's edge: too steep).
     Kind rim = meadow;
-    rim.patches = 0.5f;
-    rim.patch_size = 10.0f;
-    rim.slope = 0.9f;
-    rim.height = 3.2f;
+    rim.slope = 0.8f;
+    rim.height = 3.6f;
     // Its picture is a sheet: sand top left and bottom right, also a bridge's planks, a pit's wall and the river bed.
     rim.only = {{0.125f, 0.0f, 0.5f, 0.5f}, {0.5f, 0.7f, 1.0f, 1.0f}};
     s.kinds["e01b15"] = {rim};
-    // A house's raised gravel yard: short grass in clumps, thinner than the meadow (its steps and paths stay clear).
-    Kind yard = rim;
-    yard.patches = 0.6f;
-    yard.patch_size = 14.0f;
-    yard.height = 2.8f;
+    // A house's raised gravel yard: short grass over most of it and down its sides, a few bare patches of gravel (its
+    // steps and paths stay clear). Was 60% in clumps: too bare, user 2026-12-11.
+    Kind yard = meadow;
+    yard.patches = 0.85f;
+    yard.patch_size = 12.0f;
+    yard.slope = 0.6f;
+    yard.height = 3.2f;
     s.kinds["e01t03"] = {yard};
     Motes butterflies;
     butterflies.type = kButterflies;
@@ -284,7 +295,29 @@ Settings Defaults() {
     butterflies.speed = 8.0f;
     // cabbage white, brimstone, a blue, an orange and a brown (lit by the scene, like the flowers)
     butterflies.colours = {{0.93f, 0.92f, 0.84f}, {0.95f, 0.86f, 0.44f}, {0.50f, 0.62f, 0.90f}, {0.90f, 0.55f, 0.24f}, {0.62f, 0.42f, 0.24f}};
-    s.motes["e01b01"] = {butterflies};
+    Motes birds; // small flocks wheeling high over the town
+    birds.type = kBirds;
+    birds.count = 24;
+    birds.size = 1.6f;
+    birds.radius = 400.0f;
+    birds.low = 70.0f;
+    birds.high = 130.0f;
+    birds.speed = 14.0f;
+    birds.colours = {{0.16f, 0.14f, 0.13f}, {0.24f, 0.20f, 0.17f}};
+    Motes sparrows; // little flocks that come down on the roads and yards
+    sparrows.type = kFlock;
+    sparrows.count = 7;
+    sparrows.size = 1.5f;
+    sparrows.speed = 22.0f;
+    sparrows.colours = {{0.46f, 0.33f, 0.21f}, {0.80f, 0.74f, 0.64f}, {0.30f, 0.26f, 0.22f},  // house sparrow
+                        {0.52f, 0.42f, 0.30f}, {0.86f, 0.80f, 0.70f}, {0.36f, 0.30f, 0.24f}}; // a paler one
+    Motes pigeons = sparrows;
+    pigeons.count = 5;
+    pigeons.size = 2.3f;
+    pigeons.speed = 18.0f;
+    pigeons.colours = {{0.48f, 0.50f, 0.56f}, {0.62f, 0.63f, 0.68f}, {0.78f, 0.42f, 0.42f},  // rock dove, pink feet
+                       {0.56f, 0.46f, 0.40f}, {0.70f, 0.64f, 0.60f}, {0.76f, 0.44f, 0.42f}}; // a brown one
+    s.motes["e01b01"] = {butterflies, birds, sparrows, pigeons};
 
     // Matataki: a forest floor of grass, ferns and bluebells; fireflies.
     Kind ferns;
@@ -319,13 +352,29 @@ Settings Defaults() {
     fireflies.high = 22.0f;
     fireflies.speed = 3.0f;
     fireflies.colours = {{0.78f, 1.0f, 0.35f}};
-    s.motes["e02b01"] = {fireflies};
+    Motes finches = sparrows; // small forest finches on the decks and paths
+    finches.count = 6;
+    finches.size = 1.3f;
+    finches.colours = {{0.40f, 0.42f, 0.24f}, {0.84f, 0.74f, 0.36f}, {0.32f, 0.28f, 0.22f},  // greenfinch-ish
+                       {0.50f, 0.34f, 0.24f}, {0.86f, 0.56f, 0.40f}, {0.30f, 0.26f, 0.22f}}; // chaffinch-ish
+    s.motes["e02b01"] = {fireflies, finches};
 
     // Queens: a stone port; no plants on its paving. A few butterflies.
     Motes white_butterflies = butterflies;
     white_butterflies.count = 7;
     white_butterflies.colours = {{0.93f, 0.92f, 0.84f}, {0.95f, 0.86f, 0.44f}};
-    s.motes["e03b03"] = {white_butterflies};
+    Motes gulls = birds; // the port's gulls, lower and whiter
+    gulls.count = 16;
+    gulls.size = 2.0f;
+    gulls.low = 40.0f;
+    gulls.high = 90.0f;
+    gulls.colours = {{0.92f, 0.92f, 0.90f}, {0.80f, 0.82f, 0.84f}};
+    Motes harbour_gulls = sparrows; // gulls coming down on the quays
+    harbour_gulls.count = 4;
+    harbour_gulls.size = 3.2f;
+    harbour_gulls.speed = 20.0f;
+    harbour_gulls.colours = {{0.66f, 0.70f, 0.76f}, {0.95f, 0.95f, 0.93f}, {0.95f, 0.78f, 0.25f}};
+    s.motes["e03b03"] = {white_butterflies, gulls, harbour_gulls, pigeons};
 
     // Muska Lacka: dry desert tufts; blowing sand.
     Kind tufts;
@@ -355,7 +404,18 @@ Settings Defaults() {
     dust.high = 9.0f;
     dust.speed = 45.0f;
     dust.colours = {{0.86f, 0.76f, 0.56f}};
-    s.motes["e04b01"] = {dust};
+    Motes kites = birds; // a few birds of prey circling wide over the desert
+    kites.count = 4;
+    kites.size = 2.4f;
+    kites.low = 90.0f;
+    kites.high = 150.0f;
+    kites.speed = 10.0f;
+    Motes doves = sparrows; // sandy desert doves
+    doves.count = 5;
+    doves.size = 2.0f;
+    doves.speed = 20.0f;
+    doves.colours = {{0.66f, 0.56f, 0.44f}, {0.84f, 0.74f, 0.64f}, {0.70f, 0.40f, 0.38f}};
+    s.motes["e04b01"] = {dust, kites, doves};
 
     // Yellow Drops: glowing mushrooms; spores rising.
     Kind mushrooms;
@@ -465,7 +525,7 @@ void ReadMotes(const Json &j, Motes &m) {
     if (j.contains("type") && j["type"].is_string()) {
         const std::string type = j["type"].get<std::string>();
         m.type = type == "fireflies" ? kFireflies : type == "dust" ? kDust : type == "spores" ? kSpores
-                 : type == "butterflies" ? kButterflies : kPollen;
+                 : type == "butterflies" ? kButterflies : type == "birds" ? kBirds : type == "flock" ? kFlock : kPollen;
     }
     auto num = [&](const char *key, float &out) {
         if (j.contains(key) && j[key].is_number()) {
@@ -722,6 +782,32 @@ struct FlatFace {
     std::shared_ptr<const GroundPicture> picture; // its texture, to leave out see-through texels (null: solid)
 };
 
+// A bird of a flock that comes down near the player (world space).
+struct GroundBird {
+    enum { kComing, kDown, kGoing, kGone };
+    int    state = kComing;
+    float  p[3] = {};                // its feet
+    float  heading = 0.0f;           // radians, 0 along +x
+    float  from[3] = {}, to[3] = {}; // a flight's (or a hop's) ends
+    double t0 = 0.0, t1 = 0.0;       // a flight's start and end
+    int    move = 0;                 // on the ground: 0 standing, 1 pecking, 2 hopping
+    double move_t = 0.0, next = 0.0; // when that move began; when it makes its next
+    float  length = 2.0f;            // world units, beak to tail
+    float  phase = 0.0f;
+};
+
+struct Flock {
+    std::vector<GroundBird> birds;
+    int           look = 0;          // which three colours
+    double        next = -1.0;       // when the next flock comes down (negative: not yet set)
+    double        leave = 0.0;       // they go of their own accord then
+    std::uint32_t rng = 0x2545f491u;
+    float         player[3] = {};
+    double        player_time = -100.0;
+    float         speed = 0.0f;      // the player's, world units a second
+    double        logged = 0.0;
+};
+
 } // namespace
 
 struct GrassField {
@@ -732,6 +818,7 @@ struct GrassField {
     std::vector<FlatFace> flat; // grows nothing itself: its flat faces, to cover growing ground where it lies
     mutable std::uint64_t cover_epoch = 0; // the covers its plants were last checked against
     mutable std::size_t   cover_seen = 0;
+    std::string             motes_name; // the town's main ground texture (its flocks outlive a remake of the ground)
     ~GrassField();
 };
 
@@ -739,19 +826,24 @@ namespace {
 
 // Where things lie on growing ground (world): no plants under their solid texels. A drawing of a thing (its visual at
 // one place) counts once it has stayed put a moment. People, monsters and items never cover (their textures are
-// figures'), so no bald spot where someone stood.
-// shortcut: a thing that stays put a while and only then moves leaves its cover behind until the town is left; fine
-// for rugs, roads and yards.
+// figures'), so no bald spot where someone stood. Georama editing notes none (a part carried about would leave bald
+// patches wherever it paused, user 2026-12-11). A drawing whose place is in view near the camera but that is no
+// longer drawn there (a part moved or taken away) loses its covers (JudgeCovers); off-screen things are not drawn
+// either, so they keep theirs (no grass popping up on roads behind the camera).
 struct Cover {
     float                                w[3][3];
     float                                uv[3][2];
     std::shared_ptr<const GroundPicture> picture;
     float                                lo[2], hi[2]; // x/z box
     const void                          *owner;
+    std::uint64_t                        key = 0; // its drawing (CoverOwner::placed)
 };
 struct CoverOwner {
     std::set<std::uint64_t>         placed;  // its drawings that cover
     std::map<std::uint64_t, double> pending; // drawings seen once, by when
+    std::map<std::uint64_t, double>               seen;  // placed drawings: when last drawn
+    std::map<std::uint64_t, std::array<float, 4>> where; // placed drawings: their middle (world) and reach
+    std::map<std::uint64_t, float>                unseen; // placed drawings: seconds in view near by, not drawn
 };
 std::mutex                                 g_cover_mutex; // taken after g_mutex, never before it
 std::vector<Cover>                         g_covers;
@@ -759,8 +851,72 @@ std::map<const void *, CoverOwner>         g_cover_owners;
 std::vector<std::array<float, 4>>          g_cover_events; // x/z boxes where covers came or went
 std::uint64_t                              g_cover_epoch = 1;
 std::atomic<double>                        g_grass_drawn{-100.0}; // growing ground last drawn (else no covers)
+double                                     g_covers_judged = 0.0;
 // Lying on the ground or over it lower than the blades reach (a bridge's deck over its bank): this near it.
 constexpr float                            kCoverBelow = 1.0f, kCoverAbove = 6.0f;
+
+bool GeoramaEditing() {
+    const int mode = dc::game::GameMode;
+    return mode == 4 || mode == 5 || mode == 6 || mode == 10;
+}
+
+// A scene pass of the ground (its view `planes` and `camera` in its own space, `inverse`: world to it): a drawing
+// that covers, whose middle is in view within `near` for half a second without it being drawn there (moved in
+// Georama editing, taken away), loses its covers. Off-screen things are not drawn either, so they keep theirs.
+void JudgeCovers(const float planes[5][4], const float camera[3], const float *inverse, float scale, float near, double now) {
+    std::lock_guard lock(g_cover_mutex);
+    if (GeoramaEditing() || now - g_covers_judged < 0.1) {
+        return;
+    }
+    const float dt = static_cast<float>(std::min(0.2, now - g_covers_judged));
+    g_covers_judged = now;
+    std::array<float, 4> box = {1e30f, 1e30f, -1e30f, -1e30f};
+    for (auto &[owner, record] : g_cover_owners) {
+        for (auto it = record.where.begin(); it != record.where.end();) {
+            const std::uint64_t key = it->first;
+            const auto         &w = it->second;
+            if (const auto seen = record.seen.find(key); seen != record.seen.end() && now - seen->second < 0.25) {
+                record.unseen.erase(key);
+                ++it;
+                continue;
+            }
+            float c[3];
+            for (int r = 0; r < 3; r++) {
+                c[r] = inverse[r] * w[0] + inverse[4 + r] * w[1] + inverse[8 + r] * w[2] + inverse[12 + r];
+            }
+            const float dx = c[0] - camera[0], dy = c[1] - camera[1], dz = c[2] - camera[2];
+            bool        in_view = std::sqrt(dx * dx + dy * dy + dz * dz) < near;
+            for (int p = 0; in_view && p < 5; p++) {
+                in_view = planes[p][0] * c[0] + planes[p][1] * c[1] + planes[p][2] * c[2] + planes[p][3] > 0.0f;
+            }
+            float &unseen = record.unseen[key];
+            unseen = in_view ? unseen + dt : 0.0f;
+            if (unseen < 0.5f) {
+                ++it;
+                continue;
+            }
+            const void *const who = owner;
+            std::erase_if(g_covers, [&](const Cover &cover) {
+                if (cover.owner != who || cover.key != key) {
+                    return false;
+                }
+                box = {std::min(box[0], cover.lo[0]), std::min(box[1], cover.lo[1]), std::max(box[2], cover.hi[0]),
+                       std::max(box[3], cover.hi[1])};
+                return true;
+            });
+            record.placed.erase(key);
+            record.seen.erase(key);
+            record.unseen.erase(key);
+            it = record.where.erase(it);
+        }
+    }
+    if (box[0] <= box[2]) {
+        g_cover_events.push_back(box);
+        if (std::getenv("KZ_GRASS_LOG") != nullptr) {
+            std::fprintf(stderr, "grass: covers of something no longer there gone at x %.0f..%.0f z %.0f..%.0f\n", box[0], box[2], box[1], box[3]);
+        }
+    }
+}
 
 void ForgetCovers(const void *owner) { // with g_cover_mutex held
     std::array<float, 4> box = {1e30f, 1e30f, -1e30f, -1e30f};
@@ -820,7 +976,11 @@ void NoteCovers(const GrassField &field, const float *m) {
         std::lock_guard lock(g_cover_mutex);
         CoverOwner     &owner = g_cover_owners[&field];
         if (owner.placed.contains(key)) {
+            owner.seen[key] = now;
             return;
+        }
+        if (GeoramaEditing()) {
+            return; // a part carried about, or the editor's view of the town: nothing new covers
         }
         const auto seen = owner.pending.find(key);
         if (seen == owner.pending.end()) {
@@ -833,6 +993,7 @@ void NoteCovers(const GrassField &field, const float *m) {
         }
         owner.pending.erase(seen);
         owner.placed.insert(key);
+        owner.seen[key] = now;
     }
     std::vector<Cover> added;
     for (const FlatFace &f : field.flat) {
@@ -841,15 +1002,31 @@ void NoteCovers(const GrassField &field, const float *m) {
             continue;
         }
         c.owner = &field;
+        c.key = key;
         added.push_back(std::move(c));
     }
     if (added.empty()) {
         return;
     }
     std::lock_guard lock(g_cover_mutex);
-    // The same thing seen again a hair apart (as the Georama camera draws the town): those faces already cover.
+    {
+        float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+        for (const Cover &c : added) {
+            for (const auto &w : c.w) {
+                for (int r = 0; r < 3; r++) {
+                    lo[r] = std::min(lo[r], w[r]);
+                    hi[r] = std::max(hi[r], w[r]);
+                }
+            }
+        }
+        const float half[3] = {(hi[0] - lo[0]) * 0.5f, (hi[1] - lo[1]) * 0.5f, (hi[2] - lo[2]) * 0.5f};
+        g_cover_owners[&field].where[key] = {lo[0] + half[0], lo[1] + half[1], lo[2] + half[2],
+                                             std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2])};
+    }
+    // The same thing seen again a hair apart (as the Georama camera draws the town): those faces already cover, and
+    // now belong to this drawing (the one seen lately).
     std::erase_if(added, [&](const Cover &c) {
-        return std::ranges::any_of(g_covers, [&](const Cover &o) {
+        return std::ranges::any_of(g_covers, [&](Cover &o) {
             if (o.owner != c.owner || std::fabs(o.lo[0] - c.lo[0]) > 0.5f || std::fabs(o.lo[1] - c.lo[1]) > 0.5f) {
                 return false;
             }
@@ -860,6 +1037,7 @@ void NoteCovers(const GrassField &field, const float *m) {
                     }
                 }
             }
+            o.key = c.key;
             return true;
         });
     });
@@ -878,27 +1056,27 @@ void NoteCovers(const GrassField &field, const float *m) {
     g_cover_events.push_back(box);
 }
 
-// Is (x, y, z) (world) under cover c's solid part, lying right on it?
-bool UnderCover(const Cover &c, float x, float y, float z) {
+// How much of (x, y, z) (world) cover c's solid part hides, lying right on it: 0 (not at all) to 1.
+float CoverShare(const Cover &c, float x, float y, float z) {
     if (x < c.lo[0] || x > c.hi[0] || z < c.lo[1] || z > c.hi[1]) {
-        return false;
+        return 0.0f;
     }
     const float d = (c.w[1][0] - c.w[0][0]) * (c.w[2][2] - c.w[0][2]) - (c.w[2][0] - c.w[0][0]) * (c.w[1][2] - c.w[0][2]);
     if (std::fabs(d) < 1e-9f) {
-        return false;
+        return 0.0f;
     }
     const float a = ((x - c.w[0][0]) * (c.w[2][2] - c.w[0][2]) - (c.w[2][0] - c.w[0][0]) * (z - c.w[0][2])) / d;
     const float b = ((c.w[1][0] - c.w[0][0]) * (z - c.w[0][2]) - (x - c.w[0][0]) * (c.w[1][2] - c.w[0][2])) / d;
     if (a < 0.0f || b < 0.0f || a + b > 1.0f) {
-        return false;
+        return 0.0f;
     }
     const float w0 = 1.0f - a - b;
     const float cy = c.w[0][1] * w0 + c.w[1][1] * a + c.w[2][1] * b;
     if (cy < y - kCoverBelow || cy > y + kCoverAbove) {
-        return false;
+        return 0.0f;
     }
     if (!c.picture) {
-        return true;
+        return 1.0f;
     }
     const GroundPicture &pic = *c.picture;
     const float u = c.uv[0][0] * w0 + c.uv[1][0] * a + c.uv[2][0] * b, v = c.uv[0][1] * w0 + c.uv[1][1] * a + c.uv[2][1] * b;
@@ -914,7 +1092,12 @@ bool UnderCover(const Cover &c, float x, float y, float z) {
             seen++;
         }
     }
-    return solid * 2 > seen;
+    return static_cast<float>(solid) / static_cast<float>(seen);
+}
+
+// Is (x, y, z) (world) under cover c's solid part (more than half of it)?
+bool UnderCover(const Cover &c, float x, float y, float z) {
+    return CoverShare(c, x, y, z) > 0.5f;
 }
 
 // The covers that came or went since `field` last looked: its plants under them hidden (or shown again), and the
@@ -1018,8 +1201,11 @@ void ApplyCovers(const GrassField &field, const float *m, const float *inverse) 
                         for (int r = 0; r < 3; r++) {
                             w[r] = m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
                         }
+                        // Two roads' faded edges overlapping at a seam add up to solid dirt: no grass band there.
+                        float clear = 1.0f;
                         for (const int c : nearby) {
-                            if (UnderCover(covers[c], w[0], w[1], w[2])) {
+                            clear *= 1.0f - CoverShare(covers[c], w[0], w[1], w[2]);
+                            if (clear < 0.5f) {
                                 under = 1;
                                 break;
                             }
@@ -1089,8 +1275,19 @@ void Capture(Draw3DVisual &visual) {
         };
         std::map<std::array<std::int32_t, 6>, std::pair<int, std::array<float, 4>>> edges; // bit 1: grows, bit 2: does not
         for (const Draw3DStrip &strip : visual.strips) {
-            const bool grows = settings.kinds.contains(Lower(strip.texture_name));
+            const auto found = settings.kinds.find(Lower(strip.texture_name));
+            const bool kind_grows = found != settings.kinds.end();
             for (uint32_t i = strip.first_index; i + 2 < strip.first_index + strip.index_count && i + 2 < visual.indices.size(); i += 3) {
+                // Too steep to grow on (a bank's drop to the water) is a path's edge too: the grass thins out before it.
+                bool grows = kind_grows;
+                if (grows && !strip.ground_transition && !found->second.empty()) {
+                    const float *a = visual.vertices[visual.indices[i]].position, *b = visual.vertices[visual.indices[i + 1]].position,
+                                *c = visual.vertices[visual.indices[i + 2]].position;
+                    const float u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+                    const float face[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+                    const float length = std::sqrt(face[0] * face[0] + face[1] * face[1] + face[2] * face[2]);
+                    grows = length < 1e-6f || std::fabs(face[1]) >= found->second.front().slope * length;
+                }
                 for (int e = 0; e < 3; e++) {
                     const float *a = visual.vertices[visual.indices[i + e]].position;
                     const float *b = visual.vertices[visual.indices[i + (e + 1) % 3]].position;
@@ -1172,6 +1369,7 @@ void Capture(Draw3DVisual &visual) {
         if (const auto air = settings.motes.find(name); air != settings.motes.end() && field->motes.empty() && !air->second.empty()) {
             field->motes_strip = s;
             field->motes = air->second;
+            field->motes_name = name;
         }
         if (kind == settings.kinds.end() || strip.ground_transition) {
             continue;
@@ -1570,13 +1768,15 @@ float Wrap(float a, float m) {
 
 // The town's air, around the camera (object space of the ground; `right` and `up` the camera's, scaled by world
 // units). Each mote is where its seed and the time put it: nothing is kept between frames.
-void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const float camera[3], float ground_y, const float right[3],
+void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const float camera[3], float ground_y, bool ground_known, const float right[3],
               const float up[3],
               const float wind[3], float scale, float time, std::vector<gfx::Vertex3D> &vertices, std::vector<uint32_t> &indices) {
     const float box = m.radius / scale, low = m.low / scale, span = (m.high - m.low) / scale;
     for (int i = 0; i < m.count; i++) {
         std::uint32_t s = Hash(static_cast<std::uint32_t>(i) * 0x9e3779b9u + static_cast<std::uint32_t>(index) * 0x85ebca6bu + 0x1234u);
-        const float   u1 = Unit(s), u2 = Unit(s), u3 = Unit(s), u4 = Unit(s), u5 = Unit(s);
+        float         u1 = Unit(s), u2 = Unit(s), u3 = Unit(s);
+        const float   u4 = Unit(s), u5 = Unit(s);
+        float         bird_heading = 0.0f;
         const Rgb    &rgb = m.colours[static_cast<std::size_t>(u5 * m.colours.size()) % m.colours.size()];
         const float   ph = u4 * 6.2831853f;
         float         dx = 0.0f, dz = 0.0f, y = low + span * u3, size = m.size / scale, bright = 1.0f, stretch = 0.0f;
@@ -1615,6 +1815,19 @@ void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const 
             dz = std::sin(time * 0.31f * (1.0f + u5) + ph * 1.7f) * v * 2.0f + std::sin(time * 2.7f + ph * 3.0f) * 0.6f / scale;
             y += (std::sin(time * 1.3f + ph) * 1.2f + std::sin(time * 3.7f + ph * 4.0f) * 0.4f) / scale;
             break;
+        case kBirds: { // flocks of up to 8 wheeling in wide circles, drifting across the sky
+            std::uint32_t f = Hash(static_cast<std::uint32_t>(i / 8) * 0x27d4eb2du + static_cast<std::uint32_t>(index) * 0x165667b1u + 0x77u);
+            u1 = Unit(f);
+            u2 = Unit(f);
+            const float fy = Unit(f), fph = Unit(f) * 6.2831853f, turn = Unit(f) < 0.5f ? -1.0f : 1.0f;
+            const float circle = (30.0f + 40.0f * Unit(f)) / scale, w = v / circle * turn; // radians a second
+            const float a = time * w + fph, drift = v * 0.3f * time;
+            dx = std::cos(a) * circle + std::cos(fph) * drift + (u4 - 0.5f) * 14.0f / scale;
+            dz = std::sin(a) * circle + std::sin(fph) * drift + (u5 - 0.5f) * 14.0f / scale;
+            y = low + span * (fy * 0.8f + u3 * 0.2f) + std::sin(time * 0.4f + ph) * 2.0f / scale;
+            bird_heading = std::atan2(std::cos(a) * w * circle + std::sin(fph) * v * 0.3f, -std::sin(a) * w * circle + std::cos(fph) * v * 0.3f);
+            break;
+        }
         default:
             break;
         }
@@ -1625,7 +1838,7 @@ void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const 
         p[2] = camera[2] - box + Wrap(u2 * 2.0f * box + dz - (camera[2] - box), 2.0f * box);
         float ground = ground_y;
         bool  over = false;
-        for (const StripGrass &grass : field.strips) {
+        for (const StripGrass &grass : m.type == kBirds ? std::span<const StripGrass>{} : std::span<const StripGrass>(field.strips)) { // birds: over the player's ground
             const int i = static_cast<int>(std::floor((p[0] - grass.x0) / grass.cell)), j = static_cast<int>(std::floor((p[2] - grass.z0) / grass.cell));
             if (i >= 0 && j >= 0 && i < grass.columns && j < grass.rows) {
                 const Cell &cell = grass.cells[static_cast<std::size_t>(j) * grass.columns + i];
@@ -1639,6 +1852,9 @@ void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const 
         if (!over && m.type == kFireflies) { // they keep to the growing ground
             continue;
         }
+        if (!over && !ground_known && m.type == kButterflies) { // Georama: no Toan, ground_y is only the camera's height
+            continue;
+        }
         p[1] = ground + y;
         const float ex = p[0] - camera[0], ez = p[2] - camera[2];
         const float edge = std::clamp((box - std::sqrt(ex * ex + ez * ez)) / (box * 0.25f), 0.0f, 1.0f); // no popping at the box's edge
@@ -1646,6 +1862,9 @@ void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const 
         if (m.type == kButterflies) {
             const float ey = p[1] - camera[1], near = std::sqrt(ex * ex + ey * ey + ez * ez) * scale; // world units
             size *= std::clamp((near - 5.0f) / 8.0f, 0.0f, 1.0f);
+            // Fewer the higher the camera over their ground: each gives up somewhere 40-150 up (Georama's is 600+).
+            const float above = (camera[1] - ground) * scale, gives_up = 40.0f + 110.0f * Unit(s);
+            size *= std::clamp((gives_up - above) / 20.0f, 0.0f, 1.0f);
         }
         if (size <= 1e-5f) {
             continue;
@@ -1724,6 +1943,42 @@ void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const 
             indices.insert(indices.end(), {f, f + 2, f + 1, f, f + 1, f + 3, f, f + 4, f + 1, f, f + 1, f + 5});
             continue;
         }
+        if (m.type == kBirds) { // a dark swept "m" seen from below: two bent wings beating, now and then gliding
+            const float hx = std::cos(bird_heading), hz = std::sin(bird_heading), sx = -hz, sz = hx;
+            const float glide = std::clamp((std::sin(time * 0.5f + ph * 2.1f) - 0.2f) * 3.0f, 0.0f, 1.0f);
+            const float beat = std::sin(time * 9.0f + ph * 7.0f) * (1.0f - glide);
+            const float inner = 0.15f + 0.45f * beat, outer = -0.1f + 0.8f * beat; // wing rise, per unit of span
+            const float bank = std::sin(time * 0.7f + ph) * 0.15f;
+            const float wing_n[3] = {0.0f, 1.0f, 0.0f};
+            const float body_rgb[3] = {rgb[0] * 0.8f, rgb[1] * 0.8f, rgb[2] * 0.8f};
+            auto at = [&](float along, float out, float rise, float q[3]) {
+                q[0] = p[0] + (hx * along + sx * out) * size;
+                q[1] = p[1] + (rise + out * bank) * size;
+                q[2] = p[2] + (hz * along + sz * out) * size;
+            };
+            const uint32_t f = static_cast<uint32_t>(vertices.size());
+            float q[3];
+            at(0.35f, 0.0f, 0.0f, q); // beak
+            vertices.push_back(Vert(q, wing_n, c, body_rgb, 1.0f));
+            at(-0.45f, 0.0f, 0.0f, q); // tail
+            vertices.push_back(Vert(q, wing_n, c, body_rgb, 1.0f));
+            for (int side = -1; side <= 1; side += 2) {
+                // root front, elbow (swept forward), tip (swept back), root back
+                at(0.15f, side * 0.08f, 0.0f, q);
+                vertices.push_back(Vert(q, wing_n, c, lit_rgb, 1.0f));
+                at(0.12f, side * 0.5f, inner * 0.5f, q);
+                vertices.push_back(Vert(q, wing_n, c, lit_rgb, 1.0f));
+                at(-0.25f, side * 1.0f, inner * 0.5f + outer * 0.5f, q);
+                vertices.push_back(Vert(q, wing_n, c, lit_rgb, 1.0f));
+                at(-0.15f, side * 0.08f, 0.0f, q);
+                vertices.push_back(Vert(q, wing_n, c, lit_rgb, 1.0f));
+            }
+            indices.insert(indices.end(), {f, f + 2, f + 1, f, f + 1, f + 6}); // the body
+            for (uint32_t w = f + 2; w <= f + 6; w += 4) { // each wing: root, elbow, tip
+                indices.insert(indices.end(), {w, w + 1, w + 3, w + 1, w + 2, w + 3});
+            }
+            continue;
+        }
         // A small hexagon facing the camera (a streak along the wind for blown sand).
         const float centre_rgb[3] = {std::min(2.0f, rgb[0] * 1.2f), std::min(2.0f, rgb[1] * 1.2f), std::min(2.0f, rgb[2] * 1.2f)};
         vertices.push_back(Vert(p, n, c, centre_rgb, bright));
@@ -1737,6 +1992,476 @@ void AddMotes(const Motes &m, std::size_t index, const GrassField &field, const 
         }
         for (int k = 0; k < 6; k++) {
             indices.insert(indices.end(), {first, first + 1 + k, first + 1 + (k + 1) % 6});
+        }
+    }
+}
+
+// ---- Flocks that come down near the player (kFlock) ----
+
+// The height of cover c at world (x, z), if (x, z) is over it.
+bool CoverHeight(const Cover &c, float x, float z, float &y) {
+    if (x < c.lo[0] || x > c.hi[0] || z < c.lo[1] || z > c.hi[1]) {
+        return false;
+    }
+    const float d = (c.w[1][0] - c.w[0][0]) * (c.w[2][2] - c.w[0][2]) - (c.w[2][0] - c.w[0][0]) * (c.w[1][2] - c.w[0][2]);
+    if (std::fabs(d) < 1e-9f) {
+        return false;
+    }
+    const float a = ((x - c.w[0][0]) * (c.w[2][2] - c.w[0][2]) - (c.w[2][0] - c.w[0][0]) * (z - c.w[0][2])) / d;
+    const float b = ((c.w[1][0] - c.w[0][0]) * (z - c.w[0][2]) - (x - c.w[0][0]) * (c.w[1][2] - c.w[0][2])) / d;
+    if (a < 0.0f || b < 0.0f || a + b > 1.0f) {
+        return false;
+    }
+    y = c.w[0][1] * (1.0f - a - b) + c.w[1][1] * a + c.w[2][1] * b;
+    return true;
+}
+
+// The top of the solid flat things (roads, decks, crate tops: the covers) at world (x, z) with heights in [lo, hi],
+// or NaN. With g_cover_mutex held.
+float CoverTopLocked(float x, float z, float lo, float hi) {
+    float best = std::numeric_limits<float>::quiet_NaN();
+    for (const Cover &c : g_covers) {
+        float y;
+        if (CoverHeight(c, x, z, y) && y >= lo && y <= hi && !(y <= best) && UnderCover(c, x, y, z)) {
+            best = y;
+        }
+    }
+    return best;
+}
+
+float CoverTop(float x, float z, float lo, float hi) {
+    std::lock_guard lock(g_cover_mutex);
+    return CoverTopLocked(x, z, lo, hi);
+}
+
+// Somewhere for a flock to come down: on a flat solid thing 35-110 from the player, mostly ahead of the camera.
+bool PickSpot(Flock &f, const float player[3], const float ahead[2], float out[3]) {
+    std::lock_guard lock(g_cover_mutex);
+    std::vector<const Cover *> near;
+    for (const Cover &c : g_covers) {
+        const float cx = (c.lo[0] + c.hi[0]) * 0.5f - player[0], cz = (c.lo[1] + c.hi[1]) * 0.5f - player[2];
+        const float d = std::sqrt(cx * cx + cz * cz), dy = c.w[0][1] - player[1];
+        if (d > 30.0f && d < 115.0f && dy > -12.0f && dy < 40.0f && (c.hi[0] - c.lo[0]) * (c.hi[1] - c.lo[1]) > 4.0f) {
+            near.push_back(&c);
+        }
+    }
+    for (int tries = 0; tries < 40 && !near.empty(); tries++) {
+        const Cover &c = *near[static_cast<std::size_t>(Unit(f.rng) * near.size()) % near.size()];
+        float a = Unit(f.rng), b = Unit(f.rng);
+        if (a + b > 1.0f) {
+            a = 1.0f - a;
+            b = 1.0f - b;
+        }
+        const float x = c.w[0][0] + (c.w[1][0] - c.w[0][0]) * a + (c.w[2][0] - c.w[0][0]) * b;
+        const float z = c.w[0][2] + (c.w[1][2] - c.w[0][2]) * a + (c.w[2][2] - c.w[0][2]) * b;
+        const float dx = x - player[0], dz = z - player[2], d = std::sqrt(dx * dx + dz * dz);
+        if (d < 35.0f || d > 110.0f || (tries < 28 && (dx * ahead[0] + dz * ahead[1]) < 0.35f * d)) {
+            continue;
+        }
+        const float y = c.w[0][1] * (1.0f - a - b) + c.w[1][1] * a + c.w[2][1] * b;
+        const float top = CoverTopLocked(x, z, y - 0.5f, y + 8.0f); // something lying over it: that, then
+        if (top != top) {
+            continue; // a see-through texel
+        }
+        out[0] = x;
+        out[1] = top;
+        out[2] = z;
+        return true;
+    }
+    return false;
+}
+
+void StartFlock(Flock &f, const Motes &m, const float player[3], const float ahead[2], double now, bool log) {
+    float centre[3];
+    if (!PickSpot(f, player, ahead, centre)) {
+        f.next = now + 3.0;
+        return;
+    }
+    const int looks = std::max<int>(1, static_cast<int>(m.colours.size() / 3));
+    f.look = static_cast<int>(Unit(f.rng) * looks) % looks;
+    const int   n = std::clamp(2 + static_cast<int>(Unit(f.rng) * (m.count - 1)), 1, std::max(1, m.count));
+    const float from_angle = Unit(f.rng) * 6.2831853f;
+    for (int i = 0; i < n; i++) {
+        float spot[3] = {centre[0], centre[1], centre[2]};
+        if (i > 0) { // spread about the first, on the same level
+            bool found = false;
+            for (int tries = 0; tries < 8 && !found; tries++) {
+                const float a = Unit(f.rng) * 6.2831853f, r = (1.0f + 0.7f * n) * m.size * 0.6f * (0.3f + 0.7f * Unit(f.rng));
+                const float x = centre[0] + std::cos(a) * r, z = centre[2] + std::sin(a) * r;
+                const float y = CoverTop(x, z, centre[1] - 1.5f, centre[1] + 1.5f);
+                bool        crowded = false;
+                for (const GroundBird &o : f.birds) {
+                    crowded = crowded || (o.to[0] - x) * (o.to[0] - x) + (o.to[2] - z) * (o.to[2] - z) < m.size * m.size * 0.8f;
+                }
+                if (y == y && !crowded) {
+                    spot[0] = x;
+                    spot[1] = y;
+                    spot[2] = z;
+                    found = true;
+                }
+            }
+            if (!found) {
+                continue;
+            }
+        }
+        GroundBird b;
+        b.length = m.size * (0.88f + 0.24f * Unit(f.rng));
+        b.phase = Unit(f.rng) * 6.2831853f;
+        const float a = from_angle + (Unit(f.rng) - 0.5f) * 0.5f, far = 75.0f + 25.0f * Unit(f.rng);
+        std::memcpy(b.to, spot, sizeof(spot));
+        b.from[0] = spot[0] + std::cos(a) * far;
+        b.from[1] = spot[1] + 45.0f + 20.0f * Unit(f.rng);
+        b.from[2] = spot[2] + std::sin(a) * far;
+        std::memcpy(b.p, b.from, sizeof(b.p));
+        b.heading = std::atan2(spot[2] - b.from[2], spot[0] - b.from[0]);
+        const float dx = spot[0] - b.from[0], dy = spot[1] - b.from[1], dz = spot[2] - b.from[2];
+        b.t0 = now + i * 0.22 + Unit(f.rng) * 0.5;
+        b.t1 = b.t0 + std::sqrt(dx * dx + dy * dy + dz * dz) / std::max(m.speed, 1.0f);
+        f.birds.push_back(b);
+    }
+    f.leave = now + (std::getenv("KZ_FLOCK_STAY") != nullptr ? 1e9 : 40.0 + 50.0 * Unit(f.rng)); // (a test: they stay till startled)
+    if (log) {
+        std::fprintf(stderr, "grass: a flock of %zu (size %.1f) coming down at %.0f %.0f %.0f, landing in %.1f s\n", f.birds.size(), m.size,
+                     centre[0], centre[1], centre[2], f.birds.empty() ? 0.0 : f.birds.back().t1 - now);
+    }
+}
+
+void TakeOff(GroundBird &b, Flock &f, float dir_x, float dir_z, double when) {
+    const float a = std::atan2(dir_z, dir_x) + (Unit(f.rng) - 0.5f) * 0.9f, far = 110.0f + 40.0f * Unit(f.rng);
+    std::memcpy(b.from, b.p, sizeof(b.from));
+    b.to[0] = b.p[0] + std::cos(a) * far;
+    b.to[1] = b.p[1] + 60.0f + 35.0f * Unit(f.rng);
+    b.to[2] = b.p[2] + std::sin(a) * far;
+    b.t0 = when;
+    b.t1 = when + 3.6 + Unit(f.rng) * 1.2;
+    b.state = GroundBird::kGoing;
+}
+
+// A town's flocks (one per motes entry, kFlock ones used), kept apart from its ground's visual, which is made again
+// now and then: the birds stay where they are. Gone once the town is left a while.
+struct TownFlocks {
+    std::vector<Flock> flocks;
+    double             seen = -100.0;
+};
+std::mutex                        g_flock_mutex; // taken before g_cover_mutex
+std::map<std::string, TownFlocks> g_flocks;
+std::atomic<double>               g_foul_weather{-100.0}; // when the Weather mod last said it rains hard here
+
+// No birds about from 20:00 to 04:00 (the game's night is 21:00-03:00), or while the Weather mod says it rains,
+// storms or blows sand.
+bool BirdsAway(double now) {
+    const float clock = dc::game::NowTime;
+    return (clock >= 5.0f && clock < 9.0f) || now - g_foul_weather.load() < 1.0;
+}
+
+// A tick of a flock (scene passes only): coming down, hopping and pecking, and off when the player comes close.
+void UpdateFlock(Flock &f, const Motes &m, const float player[3], bool player_known, const float ahead[2], double now, bool unwelcome) {
+    const bool log = std::getenv("KZ_GRASS_LOG") != nullptr;
+    if (player_known) {
+        const double dt = now - f.player_time;
+        if (dt > 0.03) {
+            if (dt < 1.0) {
+                const float dx = player[0] - f.player[0], dy = player[1] - f.player[1], dz = player[2] - f.player[2];
+                f.speed = f.speed * 0.6f + 0.4f * std::sqrt(dx * dx + dy * dy + dz * dz) / static_cast<float>(dt);
+            }
+            std::memcpy(f.player, player, sizeof(f.player));
+            f.player_time = now;
+        }
+    }
+    if (f.birds.empty()) {
+        if (f.next < 0.0) {
+            f.next = now + 3.0 + 8.0 * Unit(f.rng);
+        } else if (now >= f.next && player_known && !unwelcome) {
+            StartFlock(f, m, player, ahead, now, log);
+        }
+        return;
+    }
+    // Startled within this of the player (further when he runs or jumps at them), or gone of their own accord.
+    const float scare = std::clamp(13.0f + f.speed * 0.15f, 13.0f, 34.0f) + m.size * 2.0f;
+    bool        spooked = false;
+    for (const GroundBird &b : f.birds) {
+        const float dx = b.p[0] - f.player[0], dz = b.p[2] - f.player[2];
+        spooked = spooked || (b.state == GroundBird::kDown && player_known && dx * dx + dz * dz < scare * scare &&
+                              std::fabs(b.p[1] - f.player[1]) < 25.0f);
+    }
+    const bool leaving = now > f.leave || unwelcome; // in their own time, or at nightfall or as the rain sets in
+    float      away[2] = {std::cos(f.look + 1.0f), std::sin(f.look + 1.0f)}; // leaving calmly: all one way
+    if (spooked) {
+        float cx = 0.0f, cz = 0.0f;
+        for (const GroundBird &b : f.birds) {
+            cx += b.p[0] / f.birds.size();
+            cz += b.p[2] / f.birds.size();
+        }
+        const float dx = cx - f.player[0], dz = cz - f.player[2], d = std::max(std::sqrt(dx * dx + dz * dz), 1e-3f);
+        away[0] = dx / d;
+        away[1] = dz / d;
+    }
+    bool all_gone = true, took_off = false;
+    for (GroundBird &b : f.birds) {
+        took_off = took_off || ((spooked || leaving) && (b.state == GroundBird::kDown || b.state == GroundBird::kComing));
+        switch (b.state) {
+        case GroundBird::kComing:
+            if (now >= b.t1) {
+                b.state = GroundBird::kDown;
+                std::memcpy(b.p, b.to, sizeof(b.p));
+                b.move = 0;
+                b.next = now + 0.3 + 0.8 * Unit(f.rng);
+            } else if (spooked || leaving) { // still in the air: turn away at once
+                const float s = static_cast<float>(std::clamp((now - b.t0) / (b.t1 - b.t0), 0.0, 1.0));
+                const float h = 1.0f - (1.0f - s) * (1.0f - s);
+                for (int d = 0; d < 3; d++) {
+                    b.p[d] = b.from[d] + (b.to[d] - b.from[d]) * h;
+                }
+                if (now < b.t0) {
+                    b.state = GroundBird::kGone;
+                } else {
+                    TakeOff(b, f, away[0], away[1], now);
+                }
+            }
+            break;
+        case GroundBird::kDown:
+            if (b.move == 2 && now >= b.move_t + 0.26) { // a hop lands
+                std::memcpy(b.p, b.to, sizeof(b.p));
+                b.move = 0;
+            }
+            if (spooked || leaving) {
+                if (b.move == 2) {
+                    std::memcpy(b.p, b.to, sizeof(b.p));
+                }
+                const float dx = b.p[0] - f.player[0], dz = b.p[2] - f.player[2], d = std::sqrt(dx * dx + dz * dz);
+                const double delay = spooked ? std::clamp((d - scare * 0.5f) / scare, 0.0f, 1.0f) * 0.35 + Unit(f.rng) * 0.12
+                                             : Unit(f.rng) * 2.5;
+                TakeOff(b, f, away[0], away[1], now + delay);
+                break;
+            }
+            if (now >= b.next && b.move != 2) {
+                const float r = Unit(f.rng);
+                b.move_t = now;
+                if (r < 0.42f) { // peck, two or three times
+                    b.move = 1;
+                    b.next = now + 0.4 + 0.35 * Unit(f.rng);
+                } else if (r < 0.75f) { // hop on a little, maybe turning
+                    const float h = b.heading + (Unit(f.rng) - 0.5f) * 1.6f, step = b.length * (0.4f + 0.6f * Unit(f.rng));
+                    const float x = b.p[0] + std::cos(h) * step, z = b.p[2] + std::sin(h) * step;
+                    const float y = CoverTop(x, z, b.p[1] - 1.0f, b.p[1] + 1.0f);
+                    b.heading = h;
+                    if (y == y) {
+                        std::memcpy(b.from, b.p, sizeof(b.from));
+                        b.to[0] = x;
+                        b.to[1] = y;
+                        b.to[2] = z;
+                        b.move = 2;
+                    } else {
+                        b.move = 0;
+                    }
+                    b.next = now + 0.3 + 0.9 * Unit(f.rng);
+                } else { // stand and look about
+                    b.move = 0;
+                    b.heading += (Unit(f.rng) - 0.5f) * 2.4f;
+                    b.next = now + 0.6 + 1.6 * Unit(f.rng);
+                }
+            }
+            break;
+        case GroundBird::kGoing:
+            if (now >= b.t1) {
+                b.state = GroundBird::kGone;
+            }
+            break;
+        default:
+            break;
+        }
+        all_gone = all_gone && b.state == GroundBird::kGone;
+    }
+    if (log && (took_off || all_gone || now - f.logged > 3.0)) {
+        int counts[4] = {};
+        for (const GroundBird &b : f.birds) {
+            counts[std::clamp(b.state, 0, 3)]++;
+        }
+        std::fprintf(stderr, "grass: flock %p (size %.1f): %d coming, %d down, %d going, %d gone; player %.0f %.0f %.0f moving %.0f%s\n",
+                     static_cast<const void *>(&f), m.size, counts[0], counts[1], counts[2], counts[3], f.player[0], f.player[1], f.player[2],
+                     f.speed, spooked ? ", startled" : leaving ? ", leaving" : "");
+        f.logged = now;
+    }
+    if (all_gone) {
+        f.birds.clear();
+        f.next = now + 12.0 + 22.0 * Unit(f.rng);
+    }
+}
+
+// The flock's birds as small solid figures (world built, drawn in the ground's object space: `inverse`).
+void AddFlock(const Flock &f, const Motes &m, double now, const float *inverse, std::vector<gfx::Vertex3D> &vertices,
+              std::vector<uint32_t> &indices) {
+    if (m.colours.size() < 3) {
+        return;
+    }
+    const std::size_t look = static_cast<std::size_t>(f.look) * 3 % (m.colours.size() / 3 * 3);
+    const Rgb &back = m.colours[look], &belly = m.colours[look + 1], &accent = m.colours[look + 2];
+    Clump c{};
+    c.colour[0] = c.colour[1] = c.colour[2] = 255; // untextured: 255 is full
+    c.colour[3] = 128;
+    for (const GroundBird &b : f.birds) {
+        if (b.state == GroundBird::kGone || (b.state == GroundBird::kComing && now < b.t0)) {
+            continue;
+        }
+        float       base[3] = {b.p[0], b.p[1], b.p[2]};
+        float       heading = b.heading, pitch = 0.0f, size = 1.0f, peck = 0.0f, crouch = 0.0f;
+        bool        flying = false, legs = true;
+        float       beat = 0.0f, spread = 0.0f; // wings: up-down (-1..1), and 0 folded .. 1 spread
+        const float time = static_cast<float>(now);
+        if ((b.state == GroundBird::kComing || b.state == GroundBird::kGoing) && now >= b.t0) {
+            const float s = static_cast<float>(std::clamp((now - b.t0) / (b.t1 - b.t0), 0.0, 1.0));
+            const bool  coming = b.state == GroundBird::kComing;
+            const float h = coming ? 1.0f - (1.0f - s) * (1.0f - s) : s * std::sqrt(s);       // slowing down / speeding up
+            const float v = coming ? h : 1.0f - (1.0f - s) * (1.0f - s);                       // leaving: up steeply first
+            base[0] = b.from[0] + (b.to[0] - b.from[0]) * h;
+            base[1] = b.from[1] + (b.to[1] - b.from[1]) * v;
+            base[2] = b.from[2] + (b.to[2] - b.from[2]) * h;
+            heading = std::atan2(b.to[2] - b.from[2], b.to[0] - b.from[0]);
+            flying = true;
+            spread = 1.0f;
+            const float flare = coming ? std::clamp((s - 0.78f) / 0.22f, 0.0f, 1.0f) : 0.0f;
+            const float glide = coming ? std::clamp((std::sin(time * 0.8f + b.phase) + 0.2f) * 2.0f, 0.0f, 1.0f) * (1.0f - flare) *
+                                             std::clamp((s - 0.15f) * 5.0f, 0.0f, 1.0f)
+                                       : 0.0f;
+            const float rate = coming ? 11.0f + 8.0f * flare : 15.0f;
+            beat = std::sin(time * rate * (6.2831853f / 4.0f) / (b.length * 0.5f + 0.5f) + b.phase) * (1.0f - glide) + 0.25f * glide;
+            pitch = coming ? 0.55f * flare : 0.35f * (1.0f - s);
+            legs = coming && flare > 0.4f;
+            if (coming && s > 0.97f) { // folding up on touching down
+                spread = (1.0f - s) / 0.03f;
+            }
+            if (!coming) {
+                size = 1.0f - std::clamp((s - 0.8f) / 0.2f, 0.0f, 1.0f); // far off: gone by the end
+                if (s < 0.08f) {
+                    spread = s / 0.08f;
+                }
+            }
+        } else { // on the ground
+            if (b.state == GroundBird::kGoing) {
+                crouch = 1.0f; // about to go
+            }
+            if (b.move == 1) {
+                const float k = static_cast<float>((now - b.move_t) / 0.16);
+                peck = k < 2.5f ? std::max(0.0f, std::sin(3.14159265f * k)) : 0.0f;
+            } else if (b.move == 2) {
+                const float k = static_cast<float>(std::clamp((now - b.move_t) / 0.26, 0.0, 1.0));
+                for (int d = 0; d < 3; d++) {
+                    base[d] = b.from[d] + (b.to[d] - b.from[d]) * k;
+                }
+                base[1] += b.length * 0.3f * std::sin(3.14159265f * k);
+                crouch = 0.4f * (1.0f - k);
+            }
+        }
+        if (size <= 0.01f) {
+            continue;
+        }
+        const float L = b.length * size;
+        const float fx = std::cos(heading), fz = std::sin(heading), sx = -fz, sz = fx; // ahead, and its right
+        const float cp = std::cos(pitch), sp = std::sin(pitch);
+        const float look_side = flying ? 0.0f : std::sin(time * 1.3f + b.phase) * std::sin(time * 0.53f + b.phase * 2.0f) * 0.6f;
+        auto emit = [&](float along, float rise, float out, float na, float nr, float no, const float rgb[3]) {
+            // pitched about the body's middle (nose up)
+            const float a = along * cp - (rise - 0.42f) * sp, r = 0.42f + along * sp + (rise - 0.42f) * cp - crouch * 0.12f;
+            const float w[3] = {base[0] + (fx * a + sx * out) * L, base[1] + r * L, base[2] + (fz * a + sz * out) * L};
+            const float nla = na * cp - nr * sp, nlr = na * sp + nr * cp;
+            float       n[3] = {fx * nla + sx * no, nlr, fz * nla + sz * no}, p[3], on[3];
+            for (int d = 0; d < 3; d++) {
+                p[d] = inverse[d] * w[0] + inverse[4 + d] * w[1] + inverse[8 + d] * w[2] + inverse[12 + d];
+                on[d] = inverse[d] * n[0] + inverse[4 + d] * n[1] + inverse[8 + d] * n[2];
+            }
+            Normalize(on);
+            vertices.push_back(Vert(p, on, c, rgb, 1.0f));
+            return static_cast<uint32_t>(vertices.size() - 1);
+        };
+        // A rounded lump along the body's axis (poles front and back), darker on top.
+        auto blob = [&](float ca, float cr, float co, float ra, float rr, float ro, const Rgb &top, const Rgb &under) {
+            const uint32_t first = static_cast<uint32_t>(vertices.size());
+            for (int t = 0; t <= 4; t++) {
+                const float th = t * 0.78539816f, ct = std::cos(th), st = std::sin(th);
+                const int   around = (t == 0 || t == 4) ? 1 : 6;
+                for (int k = 0; k < around; k++) {
+                    const float ph = k * 1.0471976f, cf = std::cos(ph), sf = std::sin(ph);
+                    const float mix = std::clamp(0.5f + 0.7f * cf * st, 0.0f, 1.0f);
+                    const float rgb[3] = {under[0] + (top[0] - under[0]) * mix, under[1] + (top[1] - under[1]) * mix,
+                                          under[2] + (top[2] - under[2]) * mix};
+                    emit(ca + ct * ra, cr + cf * st * rr, co + sf * st * ro, ct / ra, cf * st / rr, sf * st / ro, rgb);
+                }
+            }
+            for (uint32_t k = 0; k < 6; k++) {
+                const uint32_t k1 = (k + 1) % 6;
+                indices.insert(indices.end(), {first, first + 1 + k, first + 1 + k1});
+                for (uint32_t ring = 0; ring < 2; ring++) {
+                    const uint32_t a0 = first + 1 + ring * 6, b0 = a0 + 6;
+                    indices.insert(indices.end(), {a0 + k, b0 + k, b0 + k1, a0 + k, b0 + k1, a0 + k1});
+                }
+                indices.insert(indices.end(), {first + 19, first + 13 + k1, first + 13 + k});
+            }
+        };
+        const Rgb dark_back = {back[0] * 0.78f, back[1] * 0.78f, back[2] * 0.78f};
+        const Rgb head_top = {back[0] * 0.9f, back[1] * 0.9f, back[2] * 0.9f};
+        // body, neck and head (the head goes down and forward to peck, and turns to look about)
+        blob(0.0f, 0.42f, 0.0f, 0.42f, 0.2f, 0.17f, back, belly);
+        const float ha = 0.34f + 0.2f * peck, hr = 0.66f - 0.48f * peck + (flying ? -0.06f : 0.0f), ho = look_side * 0.04f;
+        blob((0.22f + ha) * 0.5f, (0.5f + hr) * 0.5f, ho * 0.5f, 0.12f, 0.1f, 0.1f, back, belly);
+        blob(ha, hr, ho, 0.14f, 0.12f, 0.115f, head_top, belly);
+        {   // beak: a little cone forward (down when pecking), the way the head looks
+            const float da = std::cos(0.15f + peck * 1.1f) * std::cos(look_side), dr = -std::sin(0.15f + peck * 1.1f),
+                        dout = std::sin(look_side) * std::cos(0.15f + peck * 1.1f);
+            const float bx = ha + da * 0.11f, by = hr + dr * 0.11f, bo = ho + dout * 0.11f, len = 0.13f;
+            const float accent_rgb[3] = {accent[0], accent[1], accent[2]};
+            const uint32_t tip = emit(bx + da * len, by + dr * len, bo + dout * len, da, dr, dout, accent_rgb);
+            const uint32_t q0 = emit(bx, by + 0.035f, bo, 0.0f, 1.0f, 0.0f, accent_rgb);
+            const uint32_t q1 = emit(bx, by - 0.025f, bo - 0.03f, 0.0f, -0.3f, -1.0f, accent_rgb);
+            const uint32_t q2 = emit(bx, by - 0.025f, bo + 0.03f, 0.0f, -0.3f, 1.0f, accent_rgb);
+            indices.insert(indices.end(), {tip, q0, q1, tip, q2, q0, tip, q1, q2});
+        }
+        {   // eyes: dark dots on the head's sides
+            const float eye[3] = {0.05f, 0.04f, 0.04f};
+            for (int w = -1; w <= 1; w += 2) {
+                const float ea = ha + 0.06f, er = hr + 0.03f, eo = ho + w * 0.105f, e = 0.028f;
+                const uint32_t e0 = emit(ea + e, er, eo, 0.0f, 0.0f, static_cast<float>(w), eye);
+                const uint32_t e1 = emit(ea, er + e, eo, 0.0f, 0.0f, static_cast<float>(w), eye);
+                const uint32_t e2 = emit(ea - e, er, eo, 0.0f, 0.0f, static_cast<float>(w), eye);
+                const uint32_t e3 = emit(ea, er - e, eo, 0.0f, 0.0f, static_cast<float>(w), eye);
+                indices.insert(indices.end(), {e0, e1, e2, e0, e2, e3});
+            }
+        }
+        {   // tail: a fan out behind, raised a little as the head goes down
+            const float lift = 0.1f * peck + (flying ? -0.05f : 0.0f);
+            const float tail[3] = {back[0] * 0.72f, back[1] * 0.72f, back[2] * 0.72f};
+            const uint32_t t0 = emit(-0.32f, 0.46f, -0.06f, 0.0f, 1.0f, 0.0f, tail), t1 = emit(-0.32f, 0.46f, 0.06f, 0.0f, 1.0f, 0.0f, tail);
+            const uint32_t t2 = emit(-0.72f, 0.52f + lift, 0.13f, 0.0f, 1.0f, 0.0f, tail), t3 = emit(-0.72f, 0.52f + lift, -0.13f, 0.0f, 1.0f, 0.0f, tail);
+            indices.insert(indices.end(), {t0, t1, t2, t0, t2, t3});
+        }
+        for (int w = -1; w <= 1; w += 2) { // wings: folded along the back on the ground, spread and beating in the air
+            const float s = spread, o = static_cast<float>(w);
+            const float rise_elbow = 0.45f * beat * s, rise_tip = (0.45f * beat + 0.4f * beat) * s;
+            // root front, elbow (or shoulder), tip, root back; between folded and spread
+            const float fold[4][3] = {{0.18f, 0.58f, 0.15f}, {-0.08f, 0.62f, 0.19f}, {-0.6f, 0.52f, 0.08f}, {-0.16f, 0.66f, 0.04f}};
+            const float open[4][3] = {{0.14f, 0.52f, 0.12f}, {0.1f, 0.52f + rise_elbow, 0.6f}, {-0.3f, 0.52f + rise_tip, 1.15f},
+                                      {-0.2f, 0.52f, 0.12f}};
+            uint32_t q[4];
+            for (int k = 0; k < 4; k++) {
+                const float a = fold[k][0] + (open[k][0] - fold[k][0]) * s, r = fold[k][1] + (open[k][1] - fold[k][1]) * s;
+                const float out = (fold[k][2] + (open[k][2] - fold[k][2]) * s) * o;
+                const float rgb[3] = {k == 2 ? dark_back[0] * 0.85f : dark_back[0], k == 2 ? dark_back[1] * 0.85f : dark_back[1],
+                                      k == 2 ? dark_back[2] * 0.85f : dark_back[2]};
+                q[k] = emit(a, r, out, 0.0f, 1.0f, o * 0.3f * (1.0f - s), rgb);
+            }
+            indices.insert(indices.end(), {q[0], q[1], q[3], q[1], q[2], q[3]});
+        }
+        if (legs) { // thin legs down to the ground, crossed so they show from any side
+            const float leg[3] = {accent[0] * 0.8f, accent[1] * 0.8f, accent[2] * 0.8f};
+            for (int w = -1; w <= 1; w += 2) {
+                const float o = w * 0.07f, t = 0.022f, foot = crouch * 0.12f; // the feet stay down as it crouches
+                const uint32_t a0 = emit(0.0f, 0.26f, o - t, 0.0f, 0.0f, 1.0f, leg), a1 = emit(0.0f, 0.26f, o + t, 0.0f, 0.0f, 1.0f, leg);
+                const uint32_t a2 = emit(0.06f, foot, o + t, 0.0f, 0.0f, 1.0f, leg),
+                               a3 = emit(0.06f, foot, o - t, 0.0f, 0.0f, 1.0f, leg);
+                const uint32_t b0 = emit(-t, 0.26f, o, 1.0f, 0.0f, 0.0f, leg), b1 = emit(t, 0.26f, o, 1.0f, 0.0f, 0.0f, leg);
+                const uint32_t b2 = emit(0.06f + t, foot, o, 1.0f, 0.0f, 0.0f, leg),
+                               b3 = emit(0.06f - t, foot, o, 1.0f, 0.0f, 0.0f, leg);
+                indices.insert(indices.end(), {a0, a1, a2, a0, a2, a3, b0, b1, b2, b0, b2, b3});
+            }
         }
     }
 }
@@ -1758,6 +2483,12 @@ GrassField::~GrassField() {
                 }
             }
         }
+    }
+}
+
+void GrassSetFoulWeather(bool foul) {
+    if (foul) {
+        g_foul_weather = Now();
     }
 }
 
@@ -1880,6 +2611,9 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         }
         return true;
     };
+    if (!shadow_pass) {
+        JudgeCovers(planes, camera, model_inverse, scale, fine_reach, started);
+    }
     int waits = 0, holes = 0; // squares drawn as before while their level is built; squares with nothing to draw
     // A cell's (or a coarse square's) two meshes, built at a level when missing or at another level, while there is
     // time left in this draw (`must`: at least one each draw). True when it has meshes to draw (maybe the old level).
@@ -2259,12 +2993,35 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         Normalize(right);
         Normalize(up);
         const float ground_y = player_known ? player[1] : camera[1] - 20.0f / scale;
-        for (int lit = 0; lit < 2; lit++) { // the glowing air, then the butterflies
+        for (int lit = 0; lit < 2; lit++) { // the glowing air, then the butterflies and birds
             near_vertices.clear();
             near_indices.clear();
             for (std::size_t i = 0; i < field.motes.size(); i++) {
-                if ((field.motes[i].type == kButterflies) == (lit == 1)) {
-                    AddMotes(field.motes[i], i, field, camera, ground_y, right, up, wind, scale, time, near_vertices, near_indices);
+                if (field.motes[i].type == kFlock) { // birds coming down near the player: lit, solid
+                    if (lit == 1) {
+                        std::lock_guard flock_lock(g_flock_mutex);
+                        TownFlocks     &town = g_flocks[field.motes_name];
+                        if (town.flocks.size() != field.motes.size() || started - town.seen > 5.0) { // (back) in town
+                            town.flocks.assign(field.motes.size(), Flock{});
+                            for (std::size_t k = 0; k < town.flocks.size(); k++) {
+                                town.flocks[k].rng = Hash(static_cast<std::uint32_t>(k) * 0x9e3779b9u + 0x51u); // the same each visit (where they land still varies)
+                            }
+                        }
+                        town.seen = started;
+                        if (!shadow_pass) {
+                            float ahead[2] = {player_world[0] - camera_world[0], player_world[2] - camera_world[2]};
+                            const float length = std::sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1]);
+                            ahead[0] = length > 1e-3f ? ahead[0] / length : 1.0f;
+                            ahead[1] = length > 1e-3f ? ahead[1] / length : 0.0f;
+                            UpdateFlock(town.flocks[i], field.motes[i], player_world, player_known, ahead, started, BirdsAway(started));
+                        }
+                        AddFlock(town.flocks[i], field.motes[i], started, model_inverse, near_vertices, near_indices);
+                    }
+                    continue;
+                }
+                const bool solid = field.motes[i].type == kButterflies || field.motes[i].type == kBirds;
+                if (solid == (lit == 1)) {
+                    AddMotes(field.motes[i], i, field, camera, ground_y, player_known, right, up, wind, scale, time, near_vertices, near_indices);
                 }
             }
             if (!near_indices.empty()) {

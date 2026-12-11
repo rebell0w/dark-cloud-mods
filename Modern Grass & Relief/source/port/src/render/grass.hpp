@@ -43,4 +43,10 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
 /** Where the player stands (world), once a tick while walking: blades part around it. */
 void GrassSetPlayer(const float world[3]);
 
+/**
+ * Weather mod (weather_birds.patch): called each frame it rains hard, storms or blows sand in the town. The town
+ * birds leave and none come down until a second after it stops being called.
+ */
+void GrassSetFoulWeather(bool foul);
+
 } // namespace dc::render
