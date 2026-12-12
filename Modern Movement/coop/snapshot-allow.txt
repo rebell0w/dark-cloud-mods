@@ -41,3 +41,7 @@
 !ps2:dc::game::(anonymous_namespace)::ClimbMotions(*)::failed
 !ps2:*ModernSeat*(*)::log
 !ps2:*ScanPart(*)::log
+# Modded co-op: the solid props (modern_props.patch). Scratch list, and each copy's own cache of the models' pieces keyed by
+# its own visuals' addresses (carried, a joiner would read through the host's pointers):
+!ps2:dc::game::(anonymous_namespace)::AddProps(*)::props
+!ps2:dc::game::(anonymous_namespace)::PiecesOf(*)::cache
