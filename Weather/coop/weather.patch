@@ -52,10 +52,10 @@ index 483281a..d834e84 100644
  
  // Whether the weather keeps the townsfolk at home: steady rain or a blizzard, not a drizzle or a gentle snowfall.
  // The game's own villager schedule asks (EdSelectVillager, through weather_villagers.patch): nobody goes out on the
-@@ -2554,7 +2554,7 @@ bool WeatherDraw(int town) {
-     const Weather w = Current(town);
+@@ -2929,7 +2929,7 @@ bool WeatherDraw(int town) {
      Advance(w);
      WeatherSound(w);
+     BirdsAway(w.wet * (1.0f - w.snow) >= 0.3f || w.storm >= 0.5f || w.sand >= 0.4f);
 -    SendHome(town);
 +    // Co-op build: townsfolk stay on their round in the rain (SendHome moves them, from the draw, on one copy only).
      const Textures &tex = Make();
