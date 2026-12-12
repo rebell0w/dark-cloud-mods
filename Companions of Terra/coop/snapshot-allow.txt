@@ -12,3 +12,7 @@
 !ps2:dc::game::companions::(anonymous_namespace)::s_opening
 # Scratch list, filled each call:
 !ps2:dc::game::companions::FloorY(*)::polys
+# Modded co-op 0.3.1.15: the menu's pet and the hinted pet point into s_home (this PC's heap). Carried, a joiner whose
+# catch-up came while the host talked to a pet read the host's address. Each copy finds them again from its own pets.
+!ps2:dc::game::companions::(anonymous_namespace)::s_talk
+!ps2:dc::game::companions::(anonymous_namespace)::s_hint
