@@ -1,8 +1,8 @@
 {
   "name": "Distant Hills",
-  "version": "0.2",
+  "version": "0.3",
   "author": "rebel",
-  "description": "Code mod. Far-off hills and mountains beyond the towns' own hills, where the land used to end against bare sky: rolling foothills rising to ridged mountains (snow on the highest peaks) past Norune and Matataki, and sand ridges past Muska Lacka. They are scenery only, never walked on or in the way. They fade into the haze with distance, follow the time of day through the town's own fog colour, and grey out under the Weather mod's overcast in rain and snow. With the Seasons mod on they turn with the season: browner in autumn, snowy in winter. Needs a rebuild (Build & Play). Start the game with KZ_BACKDROP=0 to turn them off.",
+  "description": "Code mod. Far-off hills and mountains beyond the towns' own hills, where the land used to end against bare sky: rolling foothills rising to ridged mountains (snow on the highest peaks) past Norune and Matataki (Norune's tall, jagged and snowy like the game's early concept art), and sand ridges past Muska Lacka. High in the sky, far off, the Dark Heaven Castle floats on its rock in a ring of dark storm clouds, slowly bobbing, where the game's world map puts it from each town (south-east of Norune, east of Matataki and Muska Lacka, and from Queens across the clouds). They are scenery only, never walked on or in the way. They fade into the haze with distance, follow the time of day through the town's own fog colour, and grey out under the Weather mod's overcast in rain and snow. With the Seasons mod on they turn with the season: browner in autumn, snowy in winter. Needs a rebuild (Build & Play). Start the game with KZ_BACKDROP=0 to turn them off.",
   "requires": [],
   "load_after": [],
   "incompatible": [],
