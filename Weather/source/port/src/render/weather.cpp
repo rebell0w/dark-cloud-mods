@@ -17,6 +17,7 @@
 // Interiors and dungeons don't call it.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -91,6 +92,13 @@ std::uint32_t Hash(std::uint32_t x) {
 float Unit(std::uint32_t &s) {
     s = Hash(s + 0x9e3779b9u);
     return static_cast<float>(s >> 8) / 16777216.0f;
+}
+
+// sin within about 0.001, for the per-drop patterns of the rain (thousands a frame).
+float FastSin(float x) {
+    x -= 2.0f * kPi * std::floor(x / (2.0f * kPi) + 0.5f); // to -pi..pi
+    const float y = 4.0f / kPi * x - 4.0f / (kPi * kPi) * x * std::abs(x);
+    return y + 0.225f * (y * std::abs(y) - y);
 }
 
 float Wrap(float a, float m) {
@@ -664,6 +672,26 @@ const Textures &Make() {
     return t;
 }
 
+// KZ_WEATHER_PROF=1: how long each part takes on the game's thread, averaged over 120 calls, to stderr.
+struct Prof {
+    const char                           *name;
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    explicit Prof(const char *n) : name(n) {}
+    ~Prof() {
+        static const bool on = std::getenv("KZ_WEATHER_PROF") != nullptr;
+        if (!on) {
+            return;
+        }
+        static std::unordered_map<std::string_view, std::pair<double, int>> parts;
+        auto &[total, n] = parts[name];
+        total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        if (++n == 120) {
+            std::fprintf(stderr, "weather: %s %.2f ms a frame\n", name, total / n);
+            total = 0.0, n = 0;
+        }
+    }
+};
+
 // ---- Drawing in the world ---------------------------------------------------------------------
 
 struct Mesh {
@@ -713,11 +741,18 @@ void Ribbon(Mesh &m, const float a[3], const float b[3], float width, const floa
 }
 
 // A flat ring on the ground, r0 inside to r1 outside, fading towards its inner edge.
-void Ring(Mesh &m, float cx, float y, float cz, float r0, float r1, const float rgb[3], float alpha) {
-    for (int k = 0; k < 10; k++) {
-        const float a0 = 2.0f * kPi * k / 10.0f, a1 = 2.0f * kPi * (k + 1) / 10.0f;
-        const float p0[3] = {cx + r0 * std::cos(a0), y, cz + r0 * std::sin(a0)}, p1[3] = {cx + r1 * std::cos(a0), y, cz + r1 * std::sin(a0)};
-        const float p2[3] = {cx + r1 * std::cos(a1), y, cz + r1 * std::sin(a1)}, p3[3] = {cx + r0 * std::cos(a1), y, cz + r0 * std::sin(a1)};
+void Ring(Mesh &m, float cx, float y, float cz, float r0, float r1, const float rgb[3], float alpha, int step = 1) {
+    static const auto turn = [] { // the eleven points round, worked out once
+        std::array<std::array<float, 2>, 11> t{};
+        for (int k = 0; k <= 10; k++) {
+            t[k] = {std::cos(2.0f * kPi * k / 10.0f), std::sin(2.0f * kPi * k / 10.0f)};
+        }
+        return t;
+    }();
+    for (int k = 0; k < 10; k += step) { // step 2: five sides, for rings a few pixels wide
+        const float c0 = turn[k][0], s0 = turn[k][1], c1 = turn[k + step][0], s1 = turn[k + step][1];
+        const float p0[3] = {cx + r0 * c0, y, cz + r0 * s0}, p1[3] = {cx + r1 * c0, y, cz + r1 * s0};
+        const float p2[3] = {cx + r1 * c1, y, cz + r1 * s1}, p3[3] = {cx + r0 * c1, y, cz + r0 * s1};
         Vert(m, p0, 0, 0, rgb, alpha * 0.3f);
         Vert(m, p1, 0, 0, rgb, alpha);
         Vert(m, p2, 0, 0, rgb, alpha);
@@ -818,6 +853,18 @@ bool GridCell(float x, float z, Cell &out) {
 bool Watery(int built) {
     return built == MAP_PARTS_SUBTYPE_RIVER || built == MAP_PARTS_SUBTYPE_LAKE || built == MAP_PARTS_SUBTYPE_ON_RIVER ||
            built == MAP_PARTS_SUBTYPE_BRIDGE;
+}
+
+// Can the camera see a point d (from the camera) give or take `margin`? A wide cone round the view, so it never
+// clips what is on screen (wider camera options included); it skips the rain and splashes behind and beside it.
+bool InView(const View &v, float dx, float dy, float dz, float margin) {
+    const float along = dx * v.forward[0] + dy * v.forward[1] + dz * v.forward[2];
+    if (along < -margin) {
+        return false;
+    }
+    const float side = std::abs(dx * v.right[0] + dy * v.right[1] + dz * v.right[2]);
+    const float up = std::abs(dx * v.up[0] + dy * v.up[1] + dz * v.up[2]);
+    return side <= 1.7f * along + margin && up <= 1.1f * along + margin;
 }
 
 View ViewNow() {
@@ -937,19 +984,22 @@ bool HighestSurface(float x, float y, float z, float &out) {
     return found;
 }
 
-// Fill in the columns around Toan, nearest first, `budget` new ones a frame. Forgotten on a new town and while the
-// Georama is being edited (parts move).
+// Fill in the columns around Toan, nearest first, `budget` new ones a frame: out to where splashes land, which sit on
+// these tops. Forgotten on a new town and while the Georama is being edited (parts move).
 void UpdateCover(int town, const View &view, int budget) {
-    if (g_cover.town != town || GameMode != ED_MODE_WALK || g_cover.top.size() > 400000) {
+    Prof prof("cover");
+    const bool editing = GameMode == ED_MODE_GEORAMA || GameMode == ED_MODE_GEORAMA_MENU_INIT || GameMode == ED_MODE_GEORAMA_MENU ||
+                         GameMode == ED_MODE_RETURN_MENU_GEORAMA;
+    if (g_cover.town != town || editing || g_cover.top.size() > 400000) {
         g_cover.top.clear();
         g_cover.town = town;
-        if (GameMode != ED_MODE_WALK) {
+        if (editing) {
             return;
         }
     }
     static std::vector<std::pair<int, int>> order; // column offsets out to the rain's reach, nearest first
     if (order.empty()) {
-        constexpr int kR = 34; // 100 units
+        constexpr int kR = 46; // 140 units
         for (int dz = -kR; dz <= kR; dz++) {
             for (int dx = -kR; dx <= kR; dx++) {
                 if (dx * dx + dz * dz <= kR * kR) {
@@ -959,9 +1009,15 @@ void UpdateCover(int town, const View &view, int budget) {
         }
         std::ranges::sort(order, {}, [](const auto &o) { return o.first * o.first + o.second * o.second; });
     }
-    const int fx = static_cast<int>(std::floor(view.feet[0] / kCoverCell)), fz = static_cast<int>(std::floor(view.feet[1] / kCoverCell));
+    const int  fx = static_cast<int>(std::floor(view.feet[0] / kCoverCell)), fz = static_cast<int>(std::floor(view.feet[1] / kCoverCell));
+    static int done_x = INT32_MIN, done_z = INT32_MIN; // every column round there known: nothing to look for
+    if (fx == done_x && fz == done_z && !g_cover.top.empty()) {
+        return;
+    }
+    done_x = fx, done_z = fz;
     for (const auto &[dx, dz] : order) {
         if (budget <= 0) {
+            done_x = INT32_MIN; // more to find next frame
             break;
         }
         const std::int64_t key = CoverKey(fx + dx, fz + dz);
@@ -1143,6 +1199,7 @@ PuddleSpot FindPuddle(int cx, int cz, std::uint32_t s) {
 // the far ones). They show the overcast sky, brighter where the view grazes them, grow and fade with the wet, and
 // ring with drops while it rains. Spots are found a few hundred a frame and kept, so walking costs nothing new.
 void DrawPuddles(const View &view, const Weather &w, float rain, const float light[3], const Textures &tex) {
+    Prof prof("puddles");
     if (g_puddles.town != w.town) {
         g_puddles.spots.clear();
         g_puddles.town = w.town;
@@ -1152,7 +1209,7 @@ void DrawPuddles(const View &view, const Weather &w, float rain, const float lig
     if (wet <= 0.0f) {
         return;
     }
-    constexpr float kReach = 340.0f, kRings = 110.0f; // from the camera; drops ring only the near ones
+    constexpr float kReach = 340.0f, kRings = 150.0f; // from the camera; drops ring them as far as splashes land
     const double    tick = static_cast<double>(g_motion.tick);
     const float     sky[3] = {150.0f * light[0] * 128.0f / 255.0f, 157.0f * light[1] * 128.0f / 255.0f, 170.0f * light[2] * 128.0f / 255.0f};
     const float     ring_rgb[3] = {205.0f * light[0], 212.0f * light[1], 225.0f * light[2]};
@@ -1161,14 +1218,15 @@ void DrawPuddles(const View &view, const Weather &w, float rain, const float lig
         return; // the camera is too high over the town (the Georama editor's view) to make them out
     }
     int             budget = 300; // spots found or looked at again this frame
-    Mesh            margin, m, rings;
+    static Mesh     margin, m, rings; // kept between frames
+    margin.v.clear(), margin.i.clear(), m.v.clear(), m.i.clear(), rings.v.clear(), rings.i.clear();
     const int       x0 = static_cast<int>(std::floor((view.cam[0] - reach_xz) / kPuddleCell)), x1 = static_cast<int>(std::floor((view.cam[0] + reach_xz) / kPuddleCell));
     const int       z0 = static_cast<int>(std::floor((view.cam[2] - reach_xz) / kPuddleCell)), z1 = static_cast<int>(std::floor((view.cam[2] + reach_xz) / kPuddleCell));
     for (int cz = z0; cz <= z1; cz++) {
         for (int cx = x0; cx <= x1; cx++) {
             const float mx = (static_cast<float>(cx) + 0.5f) * kPuddleCell - view.cam[0], mz = (static_cast<float>(cz) + 0.5f) * kPuddleCell - view.cam[2];
-            if (mx * mx + mz * mz > (reach_xz + kPuddleCell) * (reach_xz + kPuddleCell) || mx * view.forward[0] + mz * view.forward[2] < -2.0f * kPuddleCell) {
-                continue; // out of reach or behind the camera
+            if (mx * mx + mz * mz > (reach_xz + kPuddleCell) * (reach_xz + kPuddleCell) || !InView(view, mx, view.ground - view.cam[1], mz, 2.0f * kPuddleCell)) {
+                continue; // out of reach or out of sight
             }
             std::uint32_t s;
             if (!PuddleSeed(cx, cz, w.town, s)) {
@@ -1236,7 +1294,7 @@ void DrawPuddles(const View &view, const Weather &w, float rain, const float lig
                 const float   a = Unit(at_drop) * 2.0f * kPi, rr = std::sqrt(Unit(at_drop)) * size * 0.6f;
                 const float   r1 = 0.15f + 0.9f * phase;
                 Ring(rings, x + std::cos(a) * rr, y + 0.02f, z + std::sin(a) * rr, r1 * 0.8f, r1, ring_rgb,
-                     std::pow(1.0f - phase, 1.4f) * 70.0f * std::min(1.0f, rain * 1.5f) * (1.0f - Smooth(kRings - 30.0f, kRings, dist)));
+                     std::pow(1.0f - phase, 1.4f) * 70.0f * std::min(1.0f, rain * 1.5f) * (1.0f - Smooth(kRings - 35.0f, kRings, dist)));
             }
         }
     }
@@ -1402,6 +1460,7 @@ void DrawFootprints(int town, const Weather &w, const View &view, const float li
 }
 
 void DrawRain(const View &view, const Weather &w, float amount, const float light[3], const Textures &tex) {
+    Prof prof("rain+splashes");
     const float  storm = w.storm;
     const double tick = static_cast<double>(g_motion.tick);
     const float  slant = RainSlant(w);
@@ -1412,14 +1471,16 @@ void DrawRain(const View &view, const Weather &w, float amount, const float ligh
     auto        sheets = [&](float x, float z) {
         const float along = (x * wx + z * wz) - static_cast<float>(tick) * (0.5f + 1.2f * storm);
         const float across = -x * wz + z * wx;
-        const float n = 0.5f + 0.5f * std::sin(0.035f * along + 1.7f * std::sin(0.013f * across + 0.002f * static_cast<float>(tick)));
+        const float n = 0.5f + 0.5f * FastSin(0.035f * along + 1.7f * FastSin(0.013f * across + 0.002f * static_cast<float>(tick)));
         return 0.6f + 0.6f * n * n;
     };
     // Gusts turn the slant: slow, and a little different from place to place.
     auto gust = [&](float x, float z) {
-        return 1.0f + 0.35f * std::sin(0.011f * x + 0.017f * z + 0.021f * static_cast<float>(tick)) * (0.4f + w.gust);
+        return 1.0f + 0.35f * FastSin(0.011f * x + 0.017f * z + 0.021f * static_cast<float>(tick)) * (0.4f + w.gust);
     };
-    Mesh m;
+    static Mesh m; // kept between frames, so the storm's tens of thousands of vertices don't allocate each time
+    m.v.clear();
+    m.i.clear();
     // Three layers, each a box of drops falling and drifting with the wind, wrapped around a centre that follows
     // Toan (the camera sits 70-100 behind him, ~15 tall):
     //   near: few, big and blurred, passing right by the lens; main: around him; far: fine, out to the haze, where
@@ -1430,8 +1491,8 @@ void DrawRain(const View &view, const Weather &w, float amount, const float ligh
     };
     const Layer layers[3] = {
         {260.0f, 22.0f, 40.0f, 0.0f, 2.4f, 0.10f, 0.0f, 16.0f, 2.0f, 6.0f, 22.0f, 30.0f, 0x51edu},          // near the lens
-        {5200.0f, 75.0f, 80.0f, 25.0f, 1.0f, 0.05f, 0.0014f, 52.0f, 12.0f, 30.0f, 140.0f, 190.0f, 0x3a11u}, // around Toan
-        {3200.0f, 230.0f, 160.0f, 60.0f, 2.6f, 0.05f, 0.0016f, 26.0f, 150.0f, 185.0f, 300.0f, 360.0f, 0x9f3u}, // far
+        {4400.0f, 75.0f, 80.0f, 25.0f, 1.0f, 0.05f, 0.0014f, 57.0f, 12.0f, 30.0f, 140.0f, 190.0f, 0x3a11u}, // around Toan
+        {2300.0f, 230.0f, 160.0f, 60.0f, 2.6f, 0.05f, 0.0016f, 32.0f, 150.0f, 185.0f, 300.0f, 360.0f, 0x9f3u}, // far: fewer, a little stronger (each drop costs a frame's time)
     };
     for (int l = 0; l < 3; l++) {
         const Layer &L = layers[l];
@@ -1452,81 +1513,125 @@ void DrawRain(const View &view, const Weather &w, float amount, const float ligh
             const double  ax = x0 + speed * drift * g_motion.rain[0] - (centre[0] - half), az = z0 + speed * drift * g_motion.rain[1] - (centre[1] - half);
             const float   a[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), top - static_cast<float>(WrapD(fall, span)),
                                   centre[1] - half + static_cast<float>(WrapD(az, 2.0f * half))};
-            if (Covered(a[0], a[1], a[2], 0.5f)) {
-                continue; // under the arch, the porch, the eaves
-            }
             const float dx = a[0] - view.cam[0], dy = a[1] - view.cam[1], dz = a[2] - view.cam[2];
+            if (!InView(view, dx, dy, dz, 12.0f)) {
+                continue; // most of the box is behind or beside the camera
+            }
             const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
             const float fade = Smooth(L.from, L.to, dist) * (1.0f - Smooth(L.fade_in, L.fade_out, dist));
-            if (fade <= 0.0f) {
-                continue;
+            if (fade <= 0.0f || (l != 2 && Covered(a[0], a[1], a[2], 0.5f))) { // the far layer lies past the cover map
+                continue; // too near or far to show, or under the arch, the porch, the eaves
             }
             const float len = speed * (1.3f + 0.3f * storm) * L.len * (0.6f + 0.8f * Unit(s) + 0.6f * big);
             const float tilt = slant * drift * gust(a[0], a[2]);
             const float b[3] = {a[0] + w.wind[0] * tilt * len, a[1] - len, a[2] + w.wind[1] * tilt * len};
             // Mostly faint, a few catching the light.
-            const float bright = 0.35f + 0.65f * std::pow(Unit(s), 2.2f);
+            const float glint = Unit(s);
+            const float bright = 0.35f + 0.65f * glint * glint;
             const float alpha = L.alpha * bright * (1.0f + 0.6f * big) * std::min(1.0f, 0.4f + amount) * fade * sheets(a[0], a[2]);
             const float width = (L.width + dist * L.widen) * (0.75f + 0.7f * big) * 2.2f; // the soft edge eats about half
             Ribbon(m, a, b, width, view.cam, rgb, alpha, alpha);
         }
     }
-    DrawWorld(m, tex.streak, true, true);
+    {
+        Prof prof_submit("rain submit");
+        DrawWorld(m, tex.streak, true, true);
+    }
+    if (std::getenv("KZ_WEATHER_PROF") != nullptr && w.frame % 120 == 0) {
+        std::fprintf(stderr, "weather: %zu rain streaks drawn\n", m.v.size() / 4);
+    }
     m.v.clear();
     m.i.clear();
+    Prof prof_splash("splashes");
     // Splashes: as each drop lands, a few droplets spray out a few centimetres (Toan is ~15 units, so 1 unit is about
     // 10 cm) and fall back within about six frames, and a faint thin ring spreads and is gone in a fifth of a second.
-    // Tinted like the rain and see-through. On the Georama grid they sit on its ground (none on water); off it, at
-    // his feet.
-    const int   splashes = static_cast<int>((700.0f + 500.0f * storm) * amount);
-    const float reach = 45.0f;
-    const float px = view.feet[0], pz = view.feet[1];
-    const float ring_rgb[3] = {rgb[0], rgb[1], rgb[2]};
+    // Tinted like the rain and see-through. They land all over the ground the camera sees, at fixed spots on the
+    // 3-unit columns of the cover map (two to a column, each at its own pace), so they stay with the ground as Toan
+    // walks, fewer far off where they are specks. Each sits on the column's top surface (ground, road, mound, roof);
+    // none on water, none where neither is known.
+    constexpr float kSplashReach = 150.0f;
+    const float     per_slot = std::min(1.0f, (700.0f + 500.0f * storm) * amount * kCoverCell * kCoverCell / (2.0f * 90.0f * 90.0f)); // as thick near as ever
+    const float     splash_xz = std::sqrt(std::max(0.0f, kSplashReach * kSplashReach - (view.cam[1] - view.ground) * (view.cam[1] - view.ground)));
+    const float     ring_rgb[3] = {rgb[0], rgb[1], rgb[2]};
     constexpr float kGravity = 0.06f;  // world units a frame, a frame
     constexpr float kRingLife = 12.0f; // frames
-    for (int i = 0; i < splashes; i++) {
-        std::uint32_t s = static_cast<std::uint32_t>(i) * 0xc2b2ae35u + 0x51u;
-        const float   period = 16.0f + 22.0f * Unit(s);
-        const double  when = tick + Unit(s) * period;
-        const auto    cycle = static_cast<std::uint32_t>(when / period);
-        const float   phase = static_cast<float>(WrapD(when, period)) / period;
-        std::uint32_t at = Hash(s ^ (cycle * 0x9e3779b9u));
-        const float   cx = px + (Unit(at) * 2.0f - 1.0f) * reach, cz = pz + (Unit(at) * 2.0f - 1.0f) * reach;
-        float         y = view.ground + 0.05f;
-        if (Cell cell; GridCell(cx, cz, cell)) {
-            if (Watery(cell.built)) {
+    const int       gx0 = static_cast<int>(std::floor((view.cam[0] - splash_xz) / kCoverCell)), gx1 = static_cast<int>(std::floor((view.cam[0] + splash_xz) / kCoverCell));
+    const int       gz0 = static_cast<int>(std::floor((view.cam[2] - splash_xz) / kCoverCell)), gz1 = static_cast<int>(std::floor((view.cam[2] + splash_xz) / kCoverCell));
+    for (int gz = gz0; splash_xz > 0.0f && gz <= gz1; gz++) {
+        for (int gx = gx0; gx <= gx1; gx++) {
+            const float mx = (static_cast<float>(gx) + 0.5f) * kCoverCell - view.cam[0], mz = (static_cast<float>(gz) + 0.5f) * kCoverCell - view.cam[2];
+            const float flat = std::sqrt(mx * mx + mz * mz);
+            if (flat > splash_xz || mx * view.forward[0] + mz * view.forward[2] < -6.0f) {
+                continue; // out of reach or behind the camera
+            }
+            if (!InView(view, mx, view.ground - view.cam[1], mz, 6.0f)) {
                 continue;
             }
-            if (cell.built == -1 || cell.built == MAP_PARTS_SUBTYPE_ROAD) {
-                const float at[3] = {cx, cell.y, cz};
-                y = cell.y + Raised(cell, at) + 0.05f;
+            const float thin = 1.0f - 0.8f * Smooth(100.0f, kSplashReach, flat); // full round Toan (70-100 out)
+            float top = -1e9f; // the column's highest collision surface (a mound, a roof), once looked up
+            bool  looked = false;
+            for (int slot = 0; slot < 2; slot++) {
+                std::uint32_t s = Hash(static_cast<std::uint32_t>(gx) * 0x8da6b343u ^ static_cast<std::uint32_t>(gz) * 0xd8163841u ^ (slot + 1u) * 0x51ed27u);
+                if (Unit(s) > per_slot * thin) {
+                    continue;
+                }
+                if (!looked) {
+                    looked = true;
+                    if (const auto it = g_cover.top.find(CoverKey(gx, gz)); it != g_cover.top.end()) {
+                        top = it->second;
+                    }
+                }
+                const float   period = 16.0f + 22.0f * Unit(s);
+                const double  when = tick + Unit(s) * period;
+                const auto    cycle = static_cast<std::uint32_t>(when / period);
+                const float   phase = static_cast<float>(WrapD(when, period)) / period;
+                std::uint32_t at = Hash(s ^ (cycle * 0x9e3779b9u));
+                const float   cx = (static_cast<float>(gx) + Unit(at)) * kCoverCell, cz = (static_cast<float>(gz) + Unit(at)) * kCoverCell;
+                // On what stands above the town's ground there (a mound, a roof), else on the ground itself (open ground
+                // has no collision of its own), the road as drawn, lifted. Neither known: no splash, rather than one in
+                // the air.
+                Cell        cell;
+                const bool  on_grid = GridCell(cx, cz, cell);
+                float       y = top + 0.05f;
+                if (on_grid && Watery(cell.built)) {
+                    continue;
+                }
+                if (on_grid && top < cell.y + 0.5f) {
+                    const float at_cell[3] = {cx, cell.y, cz};
+                    y = cell.y + (cell.built == -1 || cell.built == MAP_PARTS_SUBTYPE_ROAD ? Raised(cell, at_cell) : 0.0f) + 0.05f;
+                } else if (top < -1e8f) {
+                    continue;
+                }
+                const float age = phase * period; // frames since this drop landed
+                if (age >= kRingLife) {
+                    continue;
+                }
+                const float dx = cx - view.cam[0], dy = y - view.cam[1], dz = cz - view.cam[2];
+                const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const float strength = std::min(1.0f, 0.4f + amount) * (1.0f - Smooth(120.0f, kSplashReach, dist)); // the camera is 70-100 back
+                const float ring_t = age / kRingLife;
+                const float r1 = 0.15f + 0.85f * std::sqrt(ring_t);
+                Ring(m, cx, y, cz, r1 - 0.06f - 0.04f * ring_t, r1, ring_rgb, (1.0f - ring_t) * (1.0f - ring_t) * 52.0f * strength, 2);
+                // The spray: each droplet a short streak along its arc, from where it was a frame ago to where it is now.
+                const int drops = 3 + static_cast<int>(Unit(at) * 3.0f);
+                for (int k = 0; k < drops; k++) {
+                    const float ang = 2.0f * kPi * (static_cast<float>(k) + Unit(at)) / static_cast<float>(drops);
+                    const float out = 0.05f + 0.07f * Unit(at), up = 0.11f + 0.08f * Unit(at);
+                    const float t1 = age + 0.5f, t0 = std::max(0.0f, t1 - 1.0f);
+                    const float h1 = up * t1 - 0.5f * kGravity * t1 * t1, h0 = up * t0 - 0.5f * kGravity * t0 * t0;
+                    if (h1 < 0.0f) {
+                        continue; // landed again
+                    }
+                    const float c = std::cos(ang), sn = std::sin(ang);
+                    const float a[3] = {cx + c * out * t0, y + h0, cz + sn * out * t0};
+                    const float b[3] = {cx + c * out * t1, y + h1, cz + sn * out * t1};
+                    Ribbon(m, a, b, 0.025f + dist * 0.0009f, view.cam, ring_rgb, 28.0f * strength, 62.0f * strength);
+                }
             }
         }
-        const float age = phase * period; // frames since this drop landed
-        if (age >= kRingLife || Covered(cx, y, cz, 4.0f)) {
-            continue;
-        }
-        const float dx = cx - view.cam[0], dy = y - view.cam[1], dz = cz - view.cam[2];
-        const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-        const float strength = std::min(1.0f, 0.4f + amount) * (1.0f - Smooth(120.0f, 170.0f, dist)); // the camera is 70-100 back
-        const float ring_t = age / kRingLife;
-        const float r1 = 0.15f + 0.85f * std::sqrt(ring_t);
-        Ring(m, cx, y, cz, r1 - 0.06f - 0.04f * ring_t, r1, ring_rgb, (1.0f - ring_t) * (1.0f - ring_t) * 52.0f * strength);
-        // The spray: each droplet a short streak along its arc, from where it was a frame ago to where it is now.
-        const int drops = 3 + static_cast<int>(Unit(at) * 3.0f);
-        for (int k = 0; k < drops; k++) {
-            const float ang = 2.0f * kPi * (static_cast<float>(k) + Unit(at)) / static_cast<float>(drops);
-            const float out = 0.05f + 0.07f * Unit(at), up = 0.11f + 0.08f * Unit(at);
-            const float t1 = age + 0.5f, t0 = std::max(0.0f, t1 - 1.0f);
-            const float h1 = up * t1 - 0.5f * kGravity * t1 * t1, h0 = up * t0 - 0.5f * kGravity * t0 * t0;
-            if (h1 < 0.0f) {
-                continue; // landed again
-            }
-            const float c = std::cos(ang), sn = std::sin(ang);
-            const float a[3] = {cx + c * out * t0, y + h0, cz + sn * out * t0};
-            const float b[3] = {cx + c * out * t1, y + h1, cz + sn * out * t1};
-            Ribbon(m, a, b, 0.025f + dist * 0.0009f, view.cam, ring_rgb, 28.0f * strength, 62.0f * strength);
-        }
+    }
+    if (std::getenv("KZ_WEATHER_PROF") != nullptr && w.frame % 120 == 0) {
+        std::fprintf(stderr, "weather: %zu splash quads drawn\n", m.v.size() / 4);
     }
     DrawWorld(m, gfx::kNullTexture, true, true);
 }
@@ -2813,6 +2918,7 @@ void WeatherIndoors(int town) {
 // The weather in the town, drawn after it and its effects, before the HUD; false while it hides the sun (no lens
 // flare then).
 bool WeatherDraw(int town) {
+    Prof prof("all");
     g_figures_soaked = 0.0f; // the town's world is drawn: the HUD's figures stay as they are
     const bool sun_out = !InTown(town) || SunOut();
     g_shadow.on = false;
