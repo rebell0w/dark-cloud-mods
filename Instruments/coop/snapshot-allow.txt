@@ -11,6 +11,9 @@
 !ps2:dc::game::(anonymous_namespace)::g_devices
 !ps2:dc::game::(anonymous_namespace)::g_frames
 !ps2:dc::game::(anonymous_namespace)::g_sink*
+# the MIDI library's functions (winmm, loaded on first use) and its tried flag: this PC's own addresses. Carried, a joiner
+# took the host's "tried" and the host's winmm addresses and called into a DLL not loaded there (crash 0x7ffb...).
+!ps2:dc::game::(anonymous_namespace)::W_(.*
 !ps2:dc::game::(anonymous_namespace)::BankHash(int)::known
 !ps2:*InstrumentLookDraw(*)::force
 !ps2:*InstrumentLookDraw(*)::keep_playing
