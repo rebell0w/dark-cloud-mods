@@ -1,8 +1,8 @@
 diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
-index 66801fb..d4a06e5 100644
+index 360ac8e..7fe536f 100644
 --- a/port/src/app/gameloop.cpp
 +++ b/port/src/app/gameloop.cpp
-@@ -1223,7 +1223,8 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+@@ -1264,7 +1264,8 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
              GiveOnArrival();
              DebugStartTraceWhere(); // debug start: DC_DEBUG_START_TRACE's place lines for the tests
              // coop-wave1a: this copy's own player's first-person view (local input), not the world's one-player modes
@@ -13,10 +13,10 @@ index 66801fb..d4a06e5 100644
              // Jep (co-op), coop-fishdesync: while linked the game's pad keeps its vibration on, every copy alike (each player's own
              // option, config word 7, made the game's pad differ: a copy of it is in co-op records the checksum reads); this copy's
 diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
-index 60bc486..b25d45c 100644
+index 05ef97f..f53fd26 100644
 --- a/port/src/game/dun/movechara.cpp
 +++ b/port/src/game/dun/movechara.cpp
-@@ -243,7 +243,7 @@ void DunMoveChara() {
+@@ -245,7 +245,7 @@ void DunMoveChara() {
      if (BtEventMode != 0 && EdEventInfo.projection > 0.0f) {
          MGSetRenderInfo(EdEventInfo.projection, 1.0f, static_cast<float>(0xFFFF));
      } else {
@@ -26,10 +26,10 @@ index 60bc486..b25d45c 100644
  
      sceVu0CopyVector(pos, CharaFrame->position);
 diff --git a/port/src/game/ebattle.cpp b/port/src/game/ebattle.cpp
-index 71e817e..406b3ca 100644
+index 5397e8f..8e933ce 100644
 --- a/port/src/game/ebattle.cpp
 +++ b/port/src/game/ebattle.cpp
-@@ -152,6 +152,12 @@ float camera_near_dist = 70.0f;
+@@ -162,6 +162,12 @@ float camera_near_dist = 70.0f;
  /** Farthest the editor camera goes from the character. */
  float camera_far_dist = 80.0f;
  
@@ -42,7 +42,7 @@ index 71e817e..406b3ca 100644
  void draw_ok_loop();
  
  namespace {
-@@ -160,7 +166,7 @@ namespace {
+@@ -170,7 +176,7 @@ namespace {
  constexpr int kFanfareSound = 0x2F;
  
  /** First-person view's turn per tick at full stick deflection, in radians. */
@@ -51,7 +51,7 @@ index 71e817e..406b3ca 100644
  
  /**
   * Stores one motion and its frame range for the event-battle sequence.
-@@ -1078,14 +1084,8 @@ float EdGetRYf(int mode) {
+@@ -1088,14 +1094,8 @@ float EdGetRYf(int mode) {
          if (camera == nullptr) {
              return stick;
          }
@@ -68,7 +68,7 @@ index 71e817e..406b3ca 100644
      }
  
      return 0.0f;
-@@ -1252,6 +1252,20 @@ void InitEyeCamera(CCharacter *character) {
+@@ -1262,6 +1262,20 @@ void InitEyeCamera(CCharacter *character) {
      viewAngleV = 0.0f;
  }
  
@@ -89,7 +89,7 @@ index 71e817e..406b3ca 100644
  /**
   * Reports whether a villager's model is set up and enabled for drawing.
   */
-@@ -1267,15 +1281,14 @@ void EyeCamera(CCamera *camera, CCharacter *character, int right_stick) {
+@@ -1277,15 +1291,14 @@ void EyeCamera(CCamera *camera, CCharacter *character, int right_stick) {
      float      stick_x = 0.0f;
      float      stick_y = 0.0f;
      const bool unlocked = (chara_mode & 3) == 0;
@@ -108,7 +108,7 @@ index 71e817e..406b3ca 100644
      }
  
      if (stick_x > 0.0f) {
-@@ -1294,18 +1307,19 @@ void EyeCamera(CCamera *camera, CCharacter *character, int right_stick) {
+@@ -1304,18 +1317,19 @@ void EyeCamera(CCamera *camera, CCharacter *character, int right_stick) {
          }
      }
  
@@ -131,7 +131,7 @@ index 71e817e..406b3ca 100644
              sceVu0FVECTOR rotation;
              character->GetRotation(rotation);
              rotation[1] = heading;
-@@ -1390,12 +1404,21 @@ int foot = 0;
+@@ -1883,12 +1897,21 @@ float EdAirGround(float y) {
  
  int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *out_info, CCPoly *polys, int poly_num, int mode) {
      auto move = InputGetKeyboardMovement();
@@ -155,7 +155,7 @@ index 71e817e..406b3ca 100644
          auto *chara = static_cast<CMainChara *>(EdMoveCharaInfo.chara);
          if (chara->move_info.landed) {
              sceVu0FVECTOR normal;
-@@ -1411,10 +1434,10 @@ int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *
+@@ -1904,10 +1927,10 @@ int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *
      const int result = MoveCheck(pos, velocity, out_pos, out_info, polys, poly_num, mode);
      if (walking && !EdMoveCharaInfo.interior && out_info->landed) {
          walked += hypotf(out_pos[0] - pos[0], out_pos[2] - pos[2]);
@@ -168,7 +168,7 @@ index 71e817e..406b3ca 100644
          }
      } else {
          walked = 0.0f;
-@@ -2432,6 +2455,8 @@ void EdMoveChara() {
+@@ -2975,6 +2998,8 @@ void EdMoveChara() {
              view_camera->SetRef(eye_ref);
              viewMode = !viewMode;
              InitEyeCamera(chara);
@@ -177,7 +177,7 @@ index 71e817e..406b3ca 100644
          } else {
              viewMode = !viewMode;
          }
-@@ -2447,7 +2472,8 @@ void EdMoveChara() {
+@@ -2990,7 +3015,8 @@ void EdMoveChara() {
      int left_clear = 1;
      int right_clear = 1;
  
@@ -187,7 +187,7 @@ index 71e817e..406b3ca 100644
          EdCameraWallInfo wall_info;
  
          EdCameraWalls(camera, ground, shallow, EdMoveCharaInfo.fishing, 1, &wall_info);
-@@ -2467,13 +2493,7 @@ void EdMoveChara() {
+@@ -3010,13 +3036,7 @@ void EdMoveChara() {
              ry = coop::CameraRY(0, ry);
          }
  
@@ -202,7 +202,7 @@ index 71e817e..406b3ca 100644
  
          if (rx > 0.0f && left_clear != 0) {
              camera->AddAngle(0.03f * -rx);
-@@ -2502,7 +2522,7 @@ void EdMoveChara() {
+@@ -3045,7 +3065,7 @@ void EdMoveChara() {
          }
  
          // With the right stick at rest the camera swings round behind a walking character.
@@ -211,7 +211,7 @@ index 71e817e..406b3ca 100644
              float turn = lx;
  
              if (ly > 0.05f) {
-@@ -2547,30 +2567,8 @@ void EdMoveChara() {
+@@ -3090,30 +3110,8 @@ void EdMoveChara() {
          }
  
          if (EdDebugCameraFlag == 0) {
@@ -244,7 +244,7 @@ index 71e817e..406b3ca 100644
          } else {
              if (PadOn(0x1000) != 0) {
                  reference[1] += 2.0f;
-@@ -2613,7 +2611,8 @@ void EdMoveChara() {
+@@ -3156,7 +3154,8 @@ void EdMoveChara() {
          ED_EVENT_PARAM *param = &EdMoveCharaInfo.param;
  
          if (EdGetEvent(points, point_count, param, here, heading, time) != 0) {
@@ -254,7 +254,7 @@ index 71e817e..406b3ca 100644
                  int item = param->point->side;
                  int refused = EdCheckGetItem(item);
  
-@@ -2642,7 +2641,7 @@ void EdMoveChara() {
+@@ -3185,7 +3184,7 @@ void EdMoveChara() {
              if (param->kind == ED_EVENT_POINT_LADDER_BOTTOM || param->kind == ED_EVENT_POINT_LADDER_TOP) {
                  EdEventInfo.draw_exclamation_mark = true;
  
@@ -263,7 +263,7 @@ index 71e817e..406b3ca 100644
                      EdInitHashigo(&EdEventInfo, param);
                      system_event_no = 1;
                  }
-@@ -2655,12 +2654,12 @@ void EdMoveChara() {
+@@ -3198,12 +3197,12 @@ void EdMoveChara() {
              near_villager = -1;
          }
  
@@ -278,12 +278,13 @@ index 71e817e..406b3ca 100644
              if (near_villager >= 0) {
                  if (EdTalkModeInit(&EdVillager[near_villager], -1) != 0) {
                      event_no = 0x100;
-@@ -2672,6 +2671,11 @@ void EdMoveChara() {
+@@ -3215,6 +3214,12 @@ void EdMoveChara() {
              }
          }
  
-+        // Modern Camera: a talk, event or ladder begun in the town's first person plays from the walk camera.
-+        if (interior == 0 && viewMode != 0 && (event_no > 0 || system_event_no > 0)) {
++        // Modern Camera: an event or ladder begun in the town's first person plays from the walk camera;
++        // a plain talk (0x100) stays in first person (editloop's ED_MODE_TALK keeps the eye camera).
++        if (interior == 0 && viewMode != 0 && ((event_no > 0 && event_no != 0x100) || system_event_no > 0)) {
 +            TownEyeOff(camera, chara);
 +        }
 +
@@ -291,10 +292,10 @@ index 71e817e..406b3ca 100644
          EdMoveCharaInfo.system_event_no = system_event_no;
          EdMoveCharaInfo.acted = acted;
 diff --git a/port/src/game/edit_in.cpp b/port/src/game/edit_in.cpp
-index a5b576a..8a481ca 100644
+index 9ddc355..b94c6ab 100644
 --- a/port/src/game/edit_in.cpp
 +++ b/port/src/game/edit_in.cpp
-@@ -127,7 +127,7 @@ void DrawWaterSurface(CCamera *camera);
+@@ -128,7 +128,7 @@ void DrawWaterSurface(CCamera *camera);
  void SetCameraPos(CFrame *frame, CCamera *camera, CCharacter *chara);
  
  /** Whether the camera stays at the interior's fixed camera markers. */
@@ -303,7 +304,7 @@ index a5b576a..8a481ca 100644
  
  /** Which of the three follow distances the camera is at. */
  int EdIn_camera_dist_mode = 1;
-@@ -696,9 +696,9 @@ int EditInLoop() {
+@@ -697,9 +697,9 @@ int EditInLoop() {
      }
  
      if (!EdCheckViewMode()) {
@@ -316,10 +317,10 @@ index a5b576a..8a481ca 100644
  
      EdIn_Chara->GetPosition(position);
 diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
-index b236924..a8ccbd7 100644
+index ed8f9ca..7ddbcea 100644
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -1767,10 +1767,10 @@ int EditLoop() {
+@@ -1776,10 +1776,10 @@ int EditLoop() {
  
      if (GameMode != ED_MODE_EVENT) {
          if (CoopTownEyeOnThisScreen()) {
@@ -332,7 +333,30 @@ index b236924..a8ccbd7 100644
              MGScisioringForce(0);
          }
      }
-@@ -2610,6 +2610,9 @@ int EditLoop() {
+@@ -2241,7 +2241,8 @@ int EditLoop() {
+             goto_return_menu = 0;
+             break;
+         case ED_MODE_TALK:
+-            NowCamera = static_cast<CCamera *>(&TalkCamera);
++            // Modern Camera: a talk begun in first person stays in first person.
++            NowCamera = EdCheckViewMode() != 0 ? static_cast<CCamera *>(&ViewCamera) : static_cast<CCamera *>(&TalkCamera);
+             {
+                 int queued = start_event_no; // coop-worlds: a talk's event is the player's
+                 TalkMode();
+@@ -2250,7 +2251,11 @@ int EditLoop() {
+                 }
+             }
+             MainEditMode();
+-            NowCamera->Step(1);
++
++            if (EdCheckViewMode() == 0) {
++                NowCamera->Step(1);
++            }
++
+             draw_npc_cursor = 0;
+             draw_clock = 0;
+             break;
+@@ -2630,6 +2635,9 @@ int EditLoop() {
  
      TownZoomEnd();
      TownMouseApply(NowCamera, pEditGround, MapNo, GameMode);
@@ -342,7 +366,7 @@ index b236924..a8ccbd7 100644
  
  town_frame: // coop-menuflash
      CoopTownFadeTick(); // coop-daytrans: the event fade steps here, not in the draw (a copy drawing its own menu skipped it)
-@@ -4992,7 +4995,8 @@ void MoveChara() {
+@@ -5042,7 +5050,8 @@ void MoveChara() {
          if (param->kind == ED_EVENT_POINT_DOOR) {
              if (std::string_view(param->point->destination) == "dungeon") {
                  RunEvent(130, &MainCamera);
