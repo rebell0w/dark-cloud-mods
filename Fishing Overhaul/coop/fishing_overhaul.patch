@@ -177,7 +177,7 @@ index 71e817e..0a2bc37 100644
                  if (fishing_st_cnt > 120) {
                      EdFishingWalkHelpMes(FishingGetEsaItemNo());
                  }
-@@ -1917,10 +1933,20 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+@@ -1917,10 +1933,26 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
  
                  break;
              }
@@ -197,10 +197,16 @@ index 71e817e..0a2bc37 100644
 +                }
 +
 +                if (fight > 0 && fishing_st_cnt > 120 && ReadBGSync() == 0) {
++                    // Fishing Overhaul mod: the fish read again as it lands (read at the bite, a long fight let other reads take the buffer:
++                    // in co-op the other player's fishing body was held up, or nothing but the hook)
++                    if (const CFish *fish = FishingGetBattleFish(); fish != nullptr && GetFishFileName(fish->fish_kind) != nullptr) {
++                        StartReadBG();
++                        LoadFileBG(GetFishFileName(fish->fish_kind), reinterpret_cast<u_long128 *>(read_buffer), nullptr);
++                    }
                      BG_READ_INFO  *read_info = GetReadBGFile(0);
                      u_int         *fish_data = nullptr;
                      CDataAlloc2<1> arena(-1);
-@@ -1939,9 +1965,11 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+@@ -1939,9 +1971,11 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
                      SndSePlay(SE_FISHING_BITE, -1, 0);
                  }
  
@@ -213,7 +219,7 @@ index 71e817e..0a2bc37 100644
              case ED_FISHING_LANDED:
                  chara_fishing = ED_FISHING_RESULT;
                  chara->SetMotion(10, 6);
-@@ -1984,6 +2012,11 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+@@ -1984,6 +2018,11 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
                              int fish_points;
                              int fish_kind = FishingGetAngleFishSize(&size, &fish_points);
  
@@ -225,7 +231,7 @@ index 71e817e..0a2bc37 100644
                              if (fish_kind < 0) {
                                  fishing_mes = ED_FISHING_MES_DONE;
                              } else {
-@@ -2000,6 +2033,7 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+@@ -2000,6 +2039,7 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
                                  EditMes1.values[0] = size;
                                  EditMes1.values[1] = fish_points;
                                  EditMes1.values[2] = SaveData->GetFishingPoint();
@@ -233,7 +239,7 @@ index 71e817e..0a2bc37 100644
                                  EditMes1.tail_on = false;
                                  EditMes1.auto_pos = MES_POS_TOP_LEFT;
                                  EditMes1.MakeMesWin(2000);
-@@ -2018,6 +2052,10 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
+@@ -2018,6 +2058,10 @@ void EdFishingStepIn(CCharacter *chara, CCameraFollow *camera, float *pos, EdFis
  
                              break;
                          case ED_FISHING_MES_DONE:
@@ -244,7 +250,7 @@ index 71e817e..0a2bc37 100644
                              SndBgmFadeIn(60, fishing_bgm_vol, 0);
                              chara->SetMotion(0, 0);
                              chara_fishing = ED_FISHING_FINISH;
-@@ -2171,5 +2209,6 @@ void EdFishingStateRanges(void (*add)(void *at, std::size_t bytes, const char *n
+@@ -2171,5 +2215,6 @@ void EdFishingStateRanges(void (*add)(void *at, std::size_t bytes, const char *n
      add(&fishing_mes, sizeof fishing_mes, "fishing_mes", context);
      add(&fishing_bgm_vol, sizeof fishing_bgm_vol, "fishing_bgm_vol", context);
      add(&fishing_st_cnt, sizeof fishing_st_cnt, "fishing_st_cnt", context);

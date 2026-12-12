@@ -69,7 +69,7 @@
 +
                  if (st_cnt > 120) {
                      EdFishingWalkHelpMes(FishingGetEsaItemNo());
-@@ -2299,8 +2311,18 @@
+@@ -2299,8 +2311,24 @@
                  break;
              }
 -            case ED_FISHING_BATTLE:
@@ -89,9 +89,15 @@
 +                }
 +
 +                if (fight > 0 && st_cnt > 120 && ReadBGSync() == 0) {
++                    // Fishing Overhaul mod: the fish read again as it lands (read at the bite, a long fight let other reads take the buffer:
++                    // in co-op the other player's fishing body was held up, or nothing but the hook)
++                    if (const CFish *fish = FishingGetBattleFish(); fish != nullptr && GetFishFileName(fish->fish_kind) != nullptr) {
++                        StartReadBG();
++                        LoadFileBG(GetFishFileName(fish->fish_kind), reinterpret_cast<u_long128 *>(read_buffer), nullptr);
++                    }
                      BG_READ_INFO  *read_info = GetReadBGFile(0);
                      u_int         *fish_data = nullptr;
-@@ -2321,7 +2343,9 @@
+@@ -2321,7 +2349,9 @@
                  }
  
 -                GamePad.SetVibration(1, rand() % 40 + 80, 10);
@@ -102,7 +108,7 @@
 +            }
              case ED_FISHING_LANDED:
                  chara_fishing = ED_FISHING_RESULT;
-@@ -2366,4 +2390,9 @@
+@@ -2366,4 +2396,9 @@
                              int fish_kind = FishingGetAngleFishSize(&size, &fish_points);
  
 +                            if (fish_kind >= 0 && FishingCaught(size)) { // Fishing Overhaul mod: into the fish guide
@@ -112,13 +118,13 @@
 +
                              if (fish_kind < 0) {
                                  fishing_mes = ED_FISHING_MES_DONE;
-@@ -2382,4 +2411,5 @@
+@@ -2382,4 +2417,5 @@
                                  EditMes1.values[1] = fish_points;
                                  EditMes1.values[2] = SaveData->GetFishingPoint();
 +                                FishingCatchMes(); // Fishing Overhaul mod: a kind of its own is named, not its model
                                  EditMes1.tail_on = false;
                                  EditMes1.auto_pos = MES_POS_TOP_LEFT;
-@@ -2400,4 +2430,8 @@
+@@ -2400,4 +2436,8 @@
                              break;
                          case ED_FISHING_MES_DONE:
 +                            if (FishingKeepStep()) { // Fishing Overhaul mod: keep it in the aquarium, or let it go
