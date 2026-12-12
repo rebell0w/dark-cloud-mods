@@ -1,0 +1,44 @@
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -17,6 +17,10 @@
+ 
+ using namespace dc::game;
+ 
++int  SeasonNow();                                                              // Seasons mod, seasons.cpp
++void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding); // Seasons mod, seasons.cpp
++void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::MeshConstants &constants); // Seasons mod: winter snow on what faces up
++
+ namespace {
+ 
+ constexpr uint32_t kBlockTag = 0x44334443; // "CD3D"
+@@ -266,6 +270,8 @@
+                 }
+                 u_long tex1 = strip.tex1 ? strip.tex1 : *reinterpret_cast<const u_long *>(&mgTEX1Env);
+                 binding.filter = (tex1 >> 5) & 1 ? gfx::Filter::Linear : gfx::Filter::Nearest;
++                SeasonBinding(TexManager.GetTexture(handle)->name, binding); // Seasons mod: the town's season look
++                SeasonSnow(TexManager.GetTexture(handle)->name, model, constants); // Seasons mod: winter snow on roofs and ledges
+             }
+         }
+         gfx::DrawState strip_state = state;
+--- a/port/src/game/texture.cpp
++++ b/port/src/game/texture.cpp
+@@ -37,5 +37,9 @@
+ #include "tim2.hpp"
+ 
++namespace dc::render {
++void SeasonSource(std::string_view texture_name, std::string_view document); // Seasons mod, seasons.cpp
++}
++
+ namespace coop {
+ unsigned PlatePlantMake(); // Jep (co-op), coop-swapbtn: coop/coop_useprompt.cpp (the test's plant below)
+ } // namespace coop
+@@ -588,6 +588,9 @@
+         if (!baked && !canvas_backing && !resolution_error.empty()) {
+             std::println(stderr, "texture: using source decoder for non-indexed {}: {}", name, resolution_error);
+         }
++        if (baked) {
++            dc::render::SeasonSource(name, *document); // Seasons mod: which place's picture this is
++        }
+     }
+     if (image == nullptr) {
+         tbp = PortCreatePlaceholder(name, width, height, bpp, PortTextureOwner::Manager, &cbp);

@@ -1,0 +1,117 @@
+--- a/port/src/render/grass.cpp
++++ b/port/src/render/grass.cpp
+@@ -24,6 +24,8 @@
+ 
+ namespace dc::render {
+ 
++int SeasonNow(); // Seasons mod, seasons.cpp: 0 spring .. 3 winter
++
+ namespace {
+ 
+ using Json = nlohmann::json;
+@@ -206,6 +208,9 @@
+ };
+ 
+ std::mutex       g_mutex;
++// Seasons mod: winter (SeasonNow() == 3) while this thread draws grass: short, sparse, frosted straw; no flowers,
++// mushrooms or things in the air.
++thread_local bool g_winter = false;
+ Settings         g_settings;
+ std::uint64_t    g_settings_generation = ~0ull;
+ float            g_player[3] = {};
+@@ -1082,8 +1087,12 @@
+     // A clump's own colour: the ground's (through its texture), or the kind's; heads one of the kind's.
+     std::uint32_t pick = c.seed ^ 0xa511e9b3u;
+     // (Untextured, a vertex's colour is 255 for full, not 128 as under a texture: the kind's colours count double.)
+-    const float   unit = k.coloured ? 2.0f : 1.0f;
+-    const Rgb     own = k.coloured ? Rgb{k.colour[0] * unit, k.colour[1] * unit, k.colour[2] * unit} : Rgb{1.0f, 1.0f, 1.0f};
++    const float   unit = k.coloured || g_winter ? 2.0f : 1.0f;
++    if (g_winter && (c.seed >> 8) % 100 < 45) {
++        return; // Seasons mod: winter thins the grass out
++    }
++    const Rgb     own = g_winter ? Rgb{0.50f * unit, 0.46f * unit, 0.34f * unit} // dead straw, drawn untextured
++                      : k.coloured ? Rgb{k.colour[0] * unit, k.colour[1] * unit, k.colour[2] * unit} : Rgb{1.0f, 1.0f, 1.0f};
+     Rgb           head = k.heads.empty() ? own : k.heads[static_cast<std::size_t>(Unit(pick) * k.heads.size()) % k.heads.size()];
+     if (!k.heads.empty()) {
+         head = {head[0] * unit, head[1] * unit, head[2] * unit};
+@@ -1096,7 +1105,7 @@
+         const float angle = Unit(state_seed) * 6.2831853f;
+         const float radius = std::sqrt(Unit(state_seed)) * k.spread / scale;
+         const float tall = Unit(state_seed);
+-        const float height = k.height * (0.45f + 0.95f * tall * tall) * fade * c.grow / scale;
++        const float height = k.height * (0.45f + 0.95f * tall * tall) * fade * c.grow / scale * (g_winter ? 0.5f : 1.0f);
+         const float width = k.width * (0.7f + 0.6f * Unit(state_seed)) / scale * (simple ? 1.6f : 1.0f) * widen;
+         const float facing = Unit(state_seed) * 6.2831853f;
+         const float lean_amount = (0.15f + 0.35f * Unit(state_seed)) * k.lean;
+@@ -1180,9 +1189,16 @@
+         auto add = [&](const float p[3], float s) {
+             const float f = (k.base + (k.tip - k.base) * s) * shade * (1.0f + 0.10f * dry * s) * sheen;
+             // A little greener and less yellow than the ground, more so at the tip: living blades.
+-            const float rgb[3] = {own[0] * (1.0f - 0.10f * k.green * s) * (1.0f + 0.16f * dry),
+-                                  own[1] * (1.0f + 0.06f * k.green) * (1.0f - 0.03f * dry),
+-                                  own[2] * (1.0f - 0.22f * k.green) * (1.0f - 0.35f * dry)};
++            const float green = g_winter ? 0.0f : k.green;
++            float       rgb[3] = {own[0] * (1.0f - 0.10f * green * s) * (1.0f + 0.16f * dry),
++                                  own[1] * (1.0f + 0.06f * green) * (1.0f - 0.03f * dry),
++                                  own[2] * (1.0f - 0.22f * green) * (1.0f - 0.35f * dry)};
++            if (g_winter) { // Seasons mod: hoar frost on the upper blade, white at the tip
++                const float frost[3] = {0.90f * unit, 0.93f * unit, 0.98f * unit}, amount = 0.85f * s * s;
++                for (int i = 0; i < 3; i++) {
++                    rgb[i] += (frost[i] - rgb[i]) * amount;
++                }
++            }
+             vertices.push_back(Vert(p, lit, c, rgb, f));
+         };
+         const uint32_t first = static_cast<uint32_t>(vertices.size());
+@@ -1363,6 +1379,7 @@
+     if (!visual.grass) {
+         return;
+     }
++    g_winter = SeasonNow() == 3;
+     const double started = Now();
+     float        distance = 0.0f;
+     float        player_world[3];
+@@ -1465,7 +1482,8 @@
+         const Kind &k = grass.kind;
+         const int   halves = level == 0 ? 2 : 1;
+         cell.used = started;
+-        if (cell.mesh[0] != gfx::kNullMesh && cell.detail == static_cast<float>(level + 1)) {
++        const float detail = static_cast<float>(level + 1 + (g_winter ? 10 : 0)); // Seasons mod: winter meshes apart
++        if (cell.mesh[0] != gfx::kNullMesh && cell.detail == detail) {
+             return true;
+         }
+         if (Now() - started > 0.0025 && (built > 0 || !must)) {
+@@ -1504,7 +1522,7 @@
+                         cell.mesh[g] = gfx::CreateMesh(build_vertices, build_indices);
+                     }
+                 }
+-                cell.detail = static_cast<float>(level + 1);
++                cell.detail = detail;
+             }
+         }
+         return cell.mesh[0] != gfx::kNullMesh;
+@@ -1577,10 +1595,13 @@
+             continue;
+         }
+         const Kind &k = grass.kind;
++        if (g_winter && k.shape != kBlades) {
++            continue; // Seasons mod: no flowers or mushrooms in winter
++        }
+         // Coloured plants draw without the ground's texture; glowing ones without the light.
+-        binding = k.coloured ? &untextured : &texture;
++        binding = k.coloured || g_winter ? &untextured : &texture;
+         grass_constants.flags = (constants.flags | gfx::kMeshVertexColor) & ~kReliefBits;
+-        if (k.coloured) {
++        if (k.coloured || g_winter) {
+             grass_constants.flags &= ~gfx::kMeshWorldUv;
+         }
+         if (k.glow) {
+@@ -1821,7 +1842,7 @@
+     }
+     // The town's air, once a frame: with the strip of its main ground.
+     const GrassField &field = *visual.grass;
+-    if (!field.motes.empty() && field.motes_strip >= first_strip && field.motes_strip < first_strip + strip_count) {
++    if (!g_winter && !field.motes.empty() && field.motes_strip >= first_strip && field.motes_strip < first_strip + strip_count) {
+         float right[3], up[3];
+         for (int r = 0; r < 3; r++) { // the camera's axes, as directions in object space
+             right[r] = model_inverse[r] * view_inverse[0] + model_inverse[4 + r] * view_inverse[1] + model_inverse[8 + r] * view_inverse[2];
