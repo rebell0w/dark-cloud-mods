@@ -17,11 +17,10 @@
      for (const SolidTri &t : town_solid) {
          if (TriangleMeetsBox(t, lo, hi)) {
              return false;
-@@ -1888,6 +1888,12 @@
+@@ -1888,6 +1888,11 @@
      return result;
  }
  
-+void ModernJumpState(bool air, float vy); // modern_water.cpp: his jump pose
 +// Modern Movement water (modern_water.cpp): ponds and rivers you can go into.
 +int   ModernWaterPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos, float *velocity, bool on);
 +void  ModernWaterStep(const float *pos, float *next, float *fall_y);
@@ -30,18 +29,16 @@
  void EdMoveChara() {
      static sceVu0FVECTOR reference = {0.0f, 0.0f, 0.0f, 0.0f};
  
-@@ -2022,7 +2028,7 @@
+@@ -2022,7 +2027,7 @@
                 chara_fishing < ED_FISHING_CAST_START && EdMoveCharaInfo.fishing == 0) {
          CVector3_f_ jump;
          chara->GetVelocity(&jump);
 -        jump.y = kJumpSpeed;
--        chara->SetVelocity(jump);
--        chara->SetMotion(8, 0);
 +        jump.y = kJumpSpeed + ModernWaterJump(pos);
-+        chara->SetVelocity(jump);
-+        chara->SetMotion(0, 4); // Modern Movement: standing under the jump pose (modern_water.cpp), not the fall
+         chara->SetVelocity(jump);
+         chara->SetMotion(8, 0);
          jumped = true;
-@@ -2041,6 +2047,7 @@
+@@ -2041,6 +2046,7 @@
          static std::vector<CCPoly> town_polys(kTownPolys);
          polys = town_polys.data();
          poly_count = TownPickUpPoly(ground, polys, pos);
@@ -49,7 +46,7 @@
      } else {
          CBoxVu0 box;
          box.max[0] = 20.0f + pos[0];
-@@ -2125,6 +2132,9 @@
+@@ -2125,6 +2131,9 @@
          chara->move_info.landed = 1;
      }
  
@@ -59,18 +56,7 @@
      chara->SetPosition(next);
      fall.y += -0.1f;
  
-@@ -2158,8 +2168,9 @@
-         chara_mode |= 4;
- 
--        if (fall.y < -0.5f) {
-+        if (fall.y < -0.5f && !jumped) { // Modern Movement: a jump has its own pose
-             chara->SetMotion(8, 0);
-         }
-     }
-+    ModernJumpState(jumped, fall.y);
- 
-     if (viewMode == 0 && interior == 0) {
-@@ -2665,6 +2676,14 @@ void EdMoveChara() {
+@@ -2665,6 +2666,14 @@ void EdMoveChara() {
  
                  FishingAngleFish(-1);
  
@@ -136,7 +122,7 @@
      }
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1257 @@
+@@ -0,0 +1,1179 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -226,10 +212,6 @@
 +bool                swimming = false;  // at swimming depth in the water this step: the swim pose, not his walk
 +float               swim_speed = 0.0f; // how far he moved this step
 +int                 swim_quiet = 0;    // pose calls since the town step last ran (menus, events and other modes don't)
-+bool                jump_air = false;  // in the air after a jump (Circle) this step: the jump pose
-+float               jump_vy = 0.0f;    // his rise (+) or fall (-) speed then
-+int                 jump_quiet = 0;    // as swim_quiet, for the jump
-+float               jump_weight = 0.0f, land_weight = 0.0f;
 +
 +bool Inside(const Region &r, float x, float z, float grow) {
 +    return x >= r.lo[0] - grow && x <= r.hi[0] + grow && z >= r.lo[1] - grow && z <= r.hi[1] + grow;
@@ -750,22 +732,6 @@
 +    a.turn[kHead][2] = -24.0f - 8.0f * breath;
 +}
 +
-+/** In the air after a jump, by his rise vy: leaning into it, looking up as he rises and down for the ground as he falls. */
-+void JumpPose(Pose &a, float vy) {
-+    const float up = Smooth(0.2f, 1.3f, vy), down = Smooth(0.2f, 1.3f, -vy), top = 1.0f - up - down;
-+    a.lean = 6.0f * up + 10.0f * top + 4.0f * down;
-+    a.turn[kSpine][2] = -4.0f * up + 4.0f * top;
-+    a.turn[kHead][2] = -6.0f * up + 8.0f * down;
-+}
-+
-+/** Touching down: he leans into the knee bend (kSquat), eyes ahead. lift keeps his feet on the ground. */
-+void LandPose(Pose &a, float *lift) {
-+    a.lean = 20.0f;
-+    a.turn[kSpine][2] = 6.0f;
-+    a.turn[kHead][2] = -12.0f;
-+    *lift = -3.0f;
-+}
-+
 +// The breaststroke's arms and legs: where each bone points, in his body's terms (ahead toward his head, out to his
 +// side, down toward the bottom), at moments of the stroke. Between them it eases from one to the next.
 +struct LimbKey {
@@ -788,36 +754,6 @@
 +    {0.82f, {1.0f, 0.05f, 0.15f}, {1.0f, 0.0f, 0.1f}, {-1.0f, 0.05f, 0.08f}, {-1.0f, 0.03f, 0.0f}, {-1.0f, 0.0f, 0.15f}},
 +    {1.00f, {1.0f, 0.05f, 0.15f}, {1.0f, 0.0f, 0.1f}, {-1.0f, 0.05f, 0.08f}, {-1.0f, 0.03f, 0.0f}, {-1.0f, 0.0f, 0.15f}},
 +};
-+
-+/** Limbs eased from a to b by t. */
-+LimbKey MixLimbs(const LimbKey &a, const LimbKey &b, float t) {
-+    LimbKey            out = a;
-+    float *const       o[5] = {out.arm, out.forearm, out.thigh, out.shin, out.foot};
-+    const float *const x[5] = {a.arm, a.forearm, a.thigh, a.shin, a.foot};
-+    const float *const y[5] = {b.arm, b.forearm, b.thigh, b.shin, b.foot};
-+    for (int l = 0; l < 5; l++) {
-+        for (int i = 0; i < 3; i++) {
-+            o[l][i] = x[l][i] + (y[l][i] - x[l][i]) * t;
-+        }
-+    }
-+    return out;
-+}
-+
-+// The jump's arms and legs, aimed as the stroke's (he is upright: ahead is up, down is forward): rising, the lead leg's
-+// knee driven up and the other trailing, arms swinging up; at the top tucked, hands in front; falling, legs reaching
-+// down for the ground, arms out for balance; touching down, a knee bend that takes the landing.
-+constexpr LimbKey kRiseLead = {0.0f, {0.2f, 0.35f, 0.9f}, {0.65f, 0.05f, 0.75f}, {-0.2f, 0.08f, 0.98f}, {-1.0f, 0.03f, -0.1f}, {-0.55f, 0.0f, 0.85f}};
-+constexpr LimbKey kRiseTrail = {0.0f, {0.2f, 0.35f, 0.9f}, {0.65f, 0.05f, 0.75f}, {-0.95f, 0.06f, -0.25f}, {-0.75f, 0.03f, -0.65f}, {-0.75f, 0.0f, 0.4f}};
-+constexpr LimbKey kTuck = {0.0f, {-0.45f, 0.35f, 0.8f}, {0.75f, -0.2f, 0.6f}, {-0.2f, 0.1f, 0.97f}, {-0.95f, 0.04f, -0.3f}, {-0.45f, 0.0f, 0.9f}};
-+constexpr LimbKey kFallReach = {0.0f, {-0.15f, 0.9f, 0.35f}, {0.25f, 0.85f, 0.45f}, {-0.95f, 0.1f, 0.3f}, {-0.98f, 0.04f, -0.12f}, {-0.3f, 0.03f, 0.95f}};
-+constexpr LimbKey kSquat = {0.0f, {-0.6f, 0.3f, 0.75f}, {0.0f, 0.15f, 1.0f}, {-0.35f, 0.18f, 0.92f}, {-0.9f, 0.04f, -0.43f}, {-0.1f, 0.04f, 1.0f}};
-+
-+/** The jump's limbs at his rise speed vy, for the lead side (his left) and the trailing one. */
-+void JumpLimbs(float vy, LimbKey &lead, LimbKey &trail) {
-+    const float up = Smooth(0.2f, 1.3f, vy), down = Smooth(0.2f, 1.3f, -vy);
-+    lead = up > 0.0f ? MixLimbs(kTuck, kRiseLead, up) : MixLimbs(kTuck, kFallReach, down);
-+    trail = up > 0.0f ? MixLimbs(kTuck, kRiseTrail, up) : MixLimbs(kTuck, kFallReach, down);
-+}
 +
 +/** The stroke's limbs at p, eased between its moments. */
 +LimbKey StrokeLimbs(float p) {
@@ -972,10 +908,10 @@
 +}
 +
 +/**
-+ * Puts arms and legs on him, weight of the way: each bone aimed in his body's terms, taken from how he lies now (ahead:
-+ * up his spine; side: across his hips; down: toward his belly), each side its own.
++ * Puts the stroke's arms and legs on him, weight of the way: each bone aimed in his body's terms, taken from how he
++ * lies now (ahead: up his spine; side: across his hips; down: toward his belly).
 + */
-+void AimLimbs(const LimbKey &left_limbs, const LimbKey &right_limbs, float weight) {
++void AimLimbs(float p, float weight) {
 +    if (weight <= 0.0f || posed[kSpine].frame == nullptr || hip_left == nullptr || hip_right == nullptr) {
 +        return;
 +    }
@@ -1016,6 +952,7 @@
 +            c = -c;
 +        }
 +    }
++    const LimbKey key = StrokeLimbs(p);
 +    auto aim = [&](Joint joint, const float *body, float out) { // out: -1 his left side, 1 his right
 +        float dir[3];
 +        for (int i = 0; i < 3; i++) {
@@ -1026,8 +963,7 @@
 +        }
 +    };
 +    for (float out : {-1.0f, 1.0f}) {
-+        const bool     left_side = out < 0.0f;
-+        const LimbKey &key = left_side ? left_limbs : right_limbs;
++        const bool left_side = out < 0.0f;
 +        aim(left_side ? kArmL : kArmR, key.arm, out);
 +        aim(left_side ? kElbowL : kElbowR, key.forearm, out);
 +        aim(left_side ? kThighL : kThighR, key.thigh, out);
@@ -1230,16 +1166,6 @@
 +    was_under = under;
 +}
 +
-+/** The town step's jump, each step: whether he is in the air after a jump, rising (vy > 0) or falling. */
-+void ModernJumpState(bool air, float vy) {
-+    if (jump_air && !air && !down_in && vy >= -2.5f) {
-+        land_weight = 1.0f; // touched down (not into the water, and not so hard the game plays its heavy landing)
-+    }
-+    jump_air = air;
-+    jump_vy = vy;
-+    jump_quiet = 0;
-+}
-+
 +/** Extra jump speed out of the water, enough to climb a bank from swimming depth. */
 +float ModernWaterJump(const float *pos) {
 +    return here.valid && pos[1] < here.level - 3.0f ? 0.6f : 0.0f;
@@ -1257,16 +1183,10 @@
 +    if (++swim_quiet > 4) {
 +        swimming = false; // the town step stopped (a menu, an event, the dungeon)
 +    }
-+    if (++jump_quiet > 4) {
-+        jump_air = false;
-+        land_weight = 0.0f;
-+    }
 +    swim_weight = std::clamp(swim_weight + (swimming ? 0.06f : -0.08f), 0.0f, 1.0f);
-+    jump_weight = std::clamp(jump_weight + (jump_air ? 0.34f : -0.25f), 0.0f, 1.0f);
-+    land_weight = std::max(land_weight - 0.09f, 0.0f);
 +    const float moving = swimming ? std::clamp(swim_speed / 0.6f, 0.0f, 1.0f) : 0.0f;
 +    stroke_weight += std::clamp(moving - stroke_weight, -0.04f, 0.04f);
-+    if (swim_weight <= 0.0f && jump_weight <= 0.0f && land_weight <= 0.0f) {
++    if (swim_weight <= 0.0f) {
 +        return;
 +    }
 +    if (posed_body != frame) {
@@ -1291,16 +1211,10 @@
 +    Pose tread, stroke;
 +    TreadPose(tread, swim_clock);
 +    StrokePose(stroke, phase);
-+    // the jump's pose over the swim's (jumping out of the water), the landing's after it
-+    Pose  jump, land;
-+    float land_lift = 0.0f;
-+    JumpPose(jump, jump_vy);
-+    LandPose(land, &land_lift);
-+    const float jw = jump_weight, lw = Smooth(0.0f, 1.0f, land_weight) * (1.0f - jump_weight), sw = 1.0f - jw;
 +    // his body leans first (the joints below hang from the pelvis), then each joint turns in its own axes
 +    const float lean = (tread.lean + (stroke.lean - tread.lean) * stroke_weight) * swim_weight;
 +    const float flat = std::sin(lean * 0.0174533f);
-+    LeanBody(lean * sw + jump.lean * jw + land.lean * lw, kFlatLift * flat * flat * sw + land_lift * lw);
++    LeanBody(lean, kFlatLift * flat * flat);
 +    for (int j = 0; j < kJoints; j++) {
 +        Posed &joint = posed[j];
 +        if (joint.frame == nullptr) {
@@ -1309,8 +1223,7 @@
 +        TakeJoint(joint);
 +        float angle[3];
 +        for (int a = 0; a < 3; a++) {
-+            angle[a] = ((tread.turn[j][a] + (stroke.turn[j][a] - tread.turn[j][a]) * stroke_weight) * swim_weight * sw +
-+                        jump.turn[j][a] * jw + land.turn[j][a] * lw) * 0.0174533f;
++            angle[a] = (tread.turn[j][a] + (stroke.turn[j][a] - tread.turn[j][a]) * stroke_weight) * swim_weight * 0.0174533f;
 +        }
 +        // R = Rz Ry Rx; its rows are where the joint's own axes go, over the game's pose of them
 +        const float cx = std::cos(angle[0]), sx = std::sin(angle[0]);
@@ -1326,12 +1239,7 @@
 +        }
 +        PutJoint(joint);
 +    }
-+    const LimbKey stroke_limbs = StrokeLimbs(phase);
-+    AimLimbs(stroke_limbs, stroke_limbs, stroke_weight * swim_weight * sw);
-+    LimbKey lead, trail;
-+    JumpLimbs(jump_vy, lead, trail);
-+    AimLimbs(lead, trail, jw);
-+    AimLimbs(kSquat, kSquat, lw);
++    AimLimbs(phase, stroke_weight * swim_weight);
 +}
 +
 +/** Whether he is in the water (fishing: he fell in with the rod, which then goes away). */
