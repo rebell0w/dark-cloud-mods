@@ -1,0 +1,9 @@
+{
+  "name": "Remastered World Map",
+  "version": "0.1",
+  "author": "rebel",
+  "description": "Content mod: the world map (all six story stages) and its parchment at 4x, 2048 px instead of 512. Same art as the original, nothing redrawn: AI upscaled (Real-ESRGAN), then sharpened with extra local contrast so the towns, forests and coastlines stand out instead of looking blurry. Needs HD Textures (its loader takes the bigger pictures). Remake with dev\\remaster_map.py.",
+  "requires": [
+    "HD Textures"
+  ]
+}
