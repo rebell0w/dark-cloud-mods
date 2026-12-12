@@ -1,1 +1,116 @@
-{"parts": [{"plot": 24, "max": 3, "picture": 9, "name": 9}]}
+{
+ "parts": [
+  {
+   "plot": 24,
+   "max": 6,
+   "picture": 0,
+   "name": 120,
+   "image": "textures/georama_plus/e01p_bench.png"
+  },
+  {
+   "plot": 25,
+   "max": 8,
+   "picture": 0,
+   "name": 121,
+   "image": "textures/georama_plus/e01p_lamp.png"
+  },
+  {
+   "plot": 26,
+   "max": 16,
+   "picture": 0,
+   "name": 122,
+   "image": "textures/georama_plus/e01p_fence.png"
+  },
+  {
+   "plot": 27,
+   "max": 4,
+   "picture": 0,
+   "name": 123,
+   "image": "textures/georama_plus/e01p_barrel.png"
+  },
+  {
+   "plot": 28,
+   "max": 4,
+   "picture": 0,
+   "name": 124,
+   "image": "textures/georama_plus/e01p_crate.png"
+  },
+  {
+   "plot": 29,
+   "max": 6,
+   "picture": 0,
+   "name": 125,
+   "image": "textures/georama_plus/e01p_flower.png"
+  },
+  {
+   "plot": 30,
+   "max": 2,
+   "picture": 0,
+   "name": 126,
+   "image": "textures/georama_plus/e01p_well.png"
+  },
+  {
+   "plot": 31,
+   "max": 4,
+   "picture": 0,
+   "name": 127,
+   "image": "textures/georama_plus/e01p_sign.png"
+  },
+  {
+   "plot": 32,
+   "max": 6,
+   "picture": 0,
+   "name": 128,
+   "image": "textures/georama_plus/e01p_hay.png"
+  },
+  {
+   "plot": 33,
+   "max": 3,
+   "picture": 0,
+   "name": 129,
+   "image": "textures/georama_plus/e01p_cart.png"
+  },
+  {
+   "plot": 34,
+   "max": 4,
+   "picture": 0,
+   "name": 130,
+   "image": "textures/georama_plus/e01p_scarecrow.png"
+  },
+  {
+   "plot": 35,
+   "max": 6,
+   "picture": 0,
+   "name": 131,
+   "image": "textures/georama_plus/e01p_logs.png"
+  },
+  {
+   "plot": 36,
+   "max": 3,
+   "picture": 0,
+   "name": 132,
+   "image": "textures/georama_plus/e01p_stall.png"
+  },
+  {
+   "plot": 37,
+   "max": 4,
+   "picture": 0,
+   "name": 133,
+   "image": "textures/georama_plus/e01p_trough.png"
+  },
+  {
+   "plot": 38,
+   "max": 4,
+   "picture": 0,
+   "name": 134,
+   "image": "textures/georama_plus/e01p_table.png"
+  },
+  {
+   "plot": 39,
+   "max": 4,
+   "picture": 0,
+   "name": 135,
+   "image": "textures/georama_plus/e01p_stump.png"
+  }
+ ]
+}

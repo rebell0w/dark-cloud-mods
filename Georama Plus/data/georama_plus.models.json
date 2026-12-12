@@ -1,0 +1,194 @@
+{
+ "gedit/e01/e01p_barrel.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_barrel.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_barrel.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_barrel.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_bench.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_bench.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_bench.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_bench.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_cart.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_cart.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_cart.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_cart.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_crate.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_crate.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_crate.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_crate.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_fence.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_fence.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_fence.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_fence.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_flower.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_flower.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_flower.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_flower.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_hay.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_hay.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_hay.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_hay.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_lamp.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_lamp.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_lamp.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_lamp.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_logs.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_logs.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_logs.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_logs.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_scarecrow.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_scarecrow.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_scarecrow.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_scarecrow.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_sign.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_sign.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_sign.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_sign.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_stall.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_stall.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_stall.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_stall.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_stump.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_stump.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_stump.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_stump.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_table.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_table.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_table.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_table.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_trough.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_trough.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_trough.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_trough.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e01/e01p_well.pts#offset:352": {
+  "bundle": "gedit/e01/e01p_well.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e01/e01p_well.pts#offset:896": {
+  "bundle": "gedit/e01/e01p_well.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ }
+}

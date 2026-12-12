@@ -37,6 +37,21 @@ void                         GeoramaPlusExtraPlacedClear(int georama);
 void                         GeoramaPlusExtraPlacedAdd(int georama, const SV_GRD_PART &record);
 std::span<const SV_GRD_PART> GeoramaPlusExtraPlaced(int georama);
 
+/**
+ * The part record of a prop: gedit/eNN/<name>.pts in the data, for a part the town's scene.scn doesn't have (null
+ * when there is none). Read anew on every call, as the loader edits it in place.
+ */
+unsigned int *GeoramaPlusPartArchive(const char *name);
+
+/** Draws a mod plot's menu picture ("image" in georama_plus.json) in the 84-square cell at x, y; false: none. */
+bool GeoramaPlusDrawPicture(int georama, int plot, int x, int y, int alpha);
+
+/** The first and last name numbers (message 1000 + town * 200 + name) of the parts whose descriptions are
+ * meswin.system's, 20 messages after their names. */
+inline constexpr int kGeoramaPlusFirstName = 120;
+inline constexpr int kGeoramaPlusLastName = 135;
+inline constexpr int kGeoramaPlusDescriptionGap = 20;
+
 /** Beside each save slot, called with the quests' file (quest/host.cpp). */
 void GeoramaPlusSaveFile(const std::filesystem::path &save_directory);
 void GeoramaPlusLoadFile(const std::filesystem::path &save_directory);

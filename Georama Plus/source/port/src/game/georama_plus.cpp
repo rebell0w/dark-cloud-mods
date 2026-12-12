@@ -258,7 +258,25 @@ void DrawGrid() {
 
 // MainEditMode (every town mode but the menus) and EditMenuLoop: outside the Georama field the mouse goes back to
 // the game; leaving Georama altogether forgets the undo list.
+// Norune's ground model has a sand slab under the town ("cube2__f") whose corners stick out past the hills; walking
+// never sees them, the Georama view does. Hidden while building (draw_on 2 = not drawn), drawn again when walking.
+static void ShowSlab(CFrame *frame, bool show) {
+    for (; frame != nullptr; frame = frame->brother) {
+        if (std::strcmp(frame->name, "cube2__f") == 0) {
+            frame->attr.draw_on = show ? 1 : 2;
+        }
+        ShowSlab(frame->child, show);
+    }
+}
+
 void GeoramaPlusIdle() {
+    if (pEditGround != nullptr && pEditGround->map_no == TOWN_NORUNE) {
+        const bool building = GameMode == ED_MODE_GEORAMA || GameMode == ED_MODE_GEORAMA_MENU_INIT ||
+                              GameMode == ED_MODE_GEORAMA_MENU || GameMode == ED_MODE_RETURN_MENU_GEORAMA;
+        for (CFrame *frame : pEditGround->fixed_parts[0].frame) {
+            ShowSlab(frame, !building);
+        }
+    }
     if (GameMode != ED_MODE_GEORAMA) {
         TakeMouse(false);
     }

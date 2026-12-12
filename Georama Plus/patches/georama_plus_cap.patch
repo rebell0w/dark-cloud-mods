@@ -162,7 +162,16 @@
 +            if (step >= 30) {
                  info = &EditMapInfo->parts_work.rivers.parts[river];
              }
-@@ -5062,5 +5063,5 @@
+@@ -5032,4 +5033,8 @@
+         u_int *archive = SearchPTS(scn_data, info->name[0]);
+ 
++        if (archive == nullptr) {
++            archive = GeoramaPlusPartArchive(info->name[0]); // Georama Plus: a prop's own record
++        }
++
+         if (archive != nullptr) {
+             has_archive = 1;
+@@ -5062,5 +5067,5 @@
              if (plot != nullptr) {
                  header = reinterpret_cast<EPARTS_INFO_HEADER *>(&EPartsInfoBuff.base[static_cast<ptrdiff_t>(EPartsInfoBuff.used) * 16]);
 -                EPartsInfoBuff.Alloc((EdInitToEPInfo(reinterpret_cast<INIT_PARTSINFO *>(&EditMapInfo->parts_work.parts_defs.defs[i]), header) >> 4) + 1);
@@ -347,7 +356,13 @@
 +    for (int plot = 0; plot < kGeoramaPlots; plot++) {
          SV_EDIT_PARTS_INFO *saved_part = save_data->GetEditPartsInfo(georama_no, plot);
  
-@@ -162,5 +165,5 @@
+@@ -157,10 +160,10 @@
+         }
+ 
+-        parts[plot].obtained = saved_part->obtained;
++        parts[plot].obtained = plot >= kGeoramaRetailPlots ? 1 : saved_part->obtained; // Georama Plus: its parts need no Atla
+         parts[plot].completion_flags = saved_part->completion_flags;
+ 
          if (load_requests != 0) {
              parts[plot].placed = saved_part->placed;
 -            request[plot] = georama->request_complete[plot];
@@ -361,6 +376,84 @@
 +    for (int plot = 0; plot < kGeoramaPlots; plot++) {
          const EDIT_PARTS_ATRA *source = nullptr;
  
+@@ -195,5 +198,5 @@
+         EDITPARTS_INFO &part = parts[plot];
+         part.parts_no = plot;
+-        part.obtained = 0;
++        part.obtained = plot >= kGeoramaRetailPlots ? 1 : 0;
+         part.completion_flags = 0;
+         part.stock = source->max;
+@@ -226,5 +229,5 @@
+     EDITPARTS_INFO &part = parts[index];
+     part.parts_no = index;
+-    part.obtained = 0;
++    part.obtained = index >= kGeoramaRetailPlots ? 1 : 0;
+     part.completion_flags = 0;
+     part.placed = 0;
+--- a/port/src/game/memcard.cpp
++++ b/port/src/game/memcard.cpp
+@@ -508,14 +508,13 @@
+     }
+ 
+-    EDIT_PARTS_ATRA *parts = GetEditAtraPartsData(ground, 0);
+-
+-    if (parts == nullptr) {
+-        return 0;
+-    }
+-
++    // Georama Plus: every part the town defines, its own (24-39) too.
+     int count = 0;
+ 
+-    while (count < 40 && parts[count].max > 0) {
+-        count++;
++    for (int plot = 0; plot < kGeoramaPlots; plot++) {
++        const EDIT_PARTS_ATRA *parts = GetEditAtraPartsData(ground, plot);
++
++        if (parts != nullptr && parts->max > 0) {
++            count++;
++        }
+     }
+ 
+@@ -942,5 +941,5 @@
+     }
+ 
+-    if (draw_picture != 0) {
++    if (draw_picture != 0 && !GeoramaPlusDrawPicture(MenuAtoraSel.map_no, info->parts_no, picture_x, picture_y, alpha)) {
+         DrawMenu2DSprite(Sozai, CRect_i_(picture_x, picture_y, 0x54, 0x54), CRect_i_(u, v, 0x54, 0x54), alpha);
+     }
+@@ -1088,4 +1087,18 @@
+ }
+ 
++// Georama Plus: the description of one of the mod's parts is a system message (retail's are atrames.bin's,
++// which lang files can't add to): the window reads that buffer for it.
++int AtoraDescription(int msg_no) {
++    const int name = msg_no - 1000 - MenuAtoraSel.map_no * 200;
++
++    if (name >= kGeoramaPlusFirstName && name <= kGeoramaPlusLastName) {
++        CommonMenuMes2.SetBuff(SystemMes);
++        return msg_no + kGeoramaPlusDescriptionGap;
++    }
++
++    CommonMenuMes2.SetBuff(GetAtraMsgReadBuf);
++    return msg_no;
++}
++
+ /**
+  * Opens the board's message window on the message of the selected part.
+@@ -1095,5 +1108,5 @@
+     CommonMenuMes2.mes_made = -1;
+     int msg_no = AtoraMsgNoGet(MenuAtoraSel.map_no, MenuAtoraSel.board_pos, 0);
+-    CommonMenuMes2.MakeMesWin(msg_no >= 0 ? msg_no + 1000 : 0);
++    CommonMenuMes2.MakeMesWin(AtoraDescription(msg_no >= 0 ? msg_no + 1000 : 0));
+ }
+ 
+@@ -2067,4 +2080,6 @@
+     }
+ 
++    msg_no = AtoraDescription(msg_no);
++
+     if (CommonMenuMes2.mes_made != msg_no) {
+         CommonMenuMes2.MakeMesWin(msg_no);
 --- a/port/src/game/savedata.cpp
 +++ b/port/src/game/savedata.cpp
 @@ -11,4 +11,5 @@
