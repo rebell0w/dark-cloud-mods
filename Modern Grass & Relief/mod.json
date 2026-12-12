@@ -1,6 +1,6 @@
 {
   "name": "Modern Grass & Relief",
-  "version": "1.6",
+  "version": "1.7",
   "author": "rebel",
   "description": "Code mod. Thick grass and flowers in the towns, small flocks of birds wheeling high overhead (gulls at Queens), and real little birds around town: sparrows and pigeons (finches in Matataki, gulls at Queens, doves in Muska Lacka) fly in and land on roads, fences, decks and crate tops near you, hop about and peck, and burst away when you come close (sooner when you run at them). They roost from 8 in the evening to 4 in the morning, and with the Weather mod they stay away in steady rain, storms and sandstorms. The grass reaches to the horizon and fades in smoothly as you walk (no patches popping). Depth lighting (\"relief\") on walls and ground: light and shadow follow the cracks and stones in their pictures. Characters, monsters and items are left alone. Needs a rebuild (Build & Play). Start the game with KZ_RELIEF=0 to turn the relief off, or 1.5 (up to 1.75) for more; KZ_RELIEF_LOG=1 lists which textures get it.",
   "requires": [],

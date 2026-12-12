@@ -813,6 +813,7 @@ struct Flock {
 struct GrassField {
     std::vector<StripGrass> strips;
     std::size_t             motes_strip = std::numeric_limits<std::size_t>::max(); // drawn with this strip
+    std::size_t             cover_strip = std::numeric_limits<std::size_t>::max(); // the first with faces in `flat`
     std::vector<Motes>      motes;
     std::vector<uint32_t>   indices; // the visual's triangles (gone from it after upload), to grow again on a remake
     std::vector<FlatFace> flat; // grows nothing itself: its flat faces, to cover growing ground where it lies
@@ -844,6 +845,7 @@ struct CoverOwner {
     std::map<std::uint64_t, double>               seen;  // placed drawings: when last drawn
     std::map<std::uint64_t, std::array<float, 4>> where; // placed drawings: their middle (world) and reach
     std::map<std::uint64_t, float>                unseen; // placed drawings: seconds in view near by, not drawn
+    std::map<std::uint64_t, std::array<float, 3>> origin; // placed drawings: where their matrix puts them (world)
 };
 std::mutex                                 g_cover_mutex; // taken after g_mutex, never before it
 std::vector<Cover>                         g_covers;
@@ -907,6 +909,7 @@ void JudgeCovers(const float planes[5][4], const float camera[3], const float *i
             record.placed.erase(key);
             record.seen.erase(key);
             record.unseen.erase(key);
+            record.origin.erase(key);
             it = record.where.erase(it);
         }
     }
@@ -979,6 +982,14 @@ void NoteCovers(const GrassField &field, const float *m) {
             owner.seen[key] = now;
             return;
         }
+        // Swaying, bobbing or turning in place (a tree, a stall, windmill sails): still the drawing placed there, not
+        // a new one (or its covers would go and come again, and the grass under it blink).
+        for (const auto &[placed, o] : owner.origin) {
+            if (std::fabs(o[0] - m[12]) < 2.0f && std::fabs(o[1] - m[13]) < 2.0f && std::fabs(o[2] - m[14]) < 2.0f) {
+                owner.seen[placed] = now;
+                return;
+            }
+        }
         if (GeoramaEditing()) {
             return; // a part carried about, or the editor's view of the town: nothing new covers
         }
@@ -994,6 +1005,7 @@ void NoteCovers(const GrassField &field, const float *m) {
         owner.pending.erase(seen);
         owner.placed.insert(key);
         owner.seen[key] = now;
+        owner.origin[key] = {m[12], m[13], m[14]};
     }
     std::vector<Cover> added;
     for (const FlatFace &f : field.flat) {
@@ -1228,9 +1240,25 @@ void ApplyCovers(const GrassField &field, const float *m, const float *inverse) 
 
 namespace {
 
+// Nearly all of it dark: a pool of light added onto the ground (black adds nothing; Gaffer's lantern glow e01t37) or a
+// shadow laid on it. Neither hides the grass; a board, a rug or a road has lighter parts.
+bool DimPicture(const GroundPicture &picture) {
+    std::size_t light = 0;
+    for (std::size_t i = 0; i + 3 < picture.rgba.size(); i += 4) {
+        light += Brightness(&picture.rgba[i]) >= 64.0f;
+    }
+    return light * 100 < picture.rgba.size() / 4;
+}
+
 // A strip's faces lying flat facing up (in the visual's own space), added to `out`.
 void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, std::vector<FlatFace> &out) {
     std::shared_ptr<const GroundPicture> picture = Picture(Lower(strip.texture_name));
+    if (picture && DimPicture(*picture)) {
+        if (std::getenv("KZ_GRASS_LOG") != nullptr) {
+            std::fprintf(stderr, "grass: %s is a light or a shadow laid on the ground: covers nothing\n", strip.texture_name.c_str());
+        }
+        return;
+    }
     for (uint32_t i = strip.first_index; i + 2 < strip.first_index + strip.index_count && i + 2 < visual.indices.size(); i += 3) {
         FlatFace f{};
         float    up = 0.0f, known = 0.0f; // its normals facing up (a rug's top), not down (a shoe's sole)
@@ -1499,11 +1527,16 @@ void Capture(Draw3DVisual &visual) {
             return; // someone, or something they carry: walks about
         }
     }
-    for (const Draw3DStrip &strip : visual.strips) {
+    for (std::size_t i = 0; i < visual.strips.size(); i++) {
+        const Draw3DStrip &strip = visual.strips[i];
         if (strip.texture < 0 || strip.ground_transition || strip.texture_name.empty()) {
             continue;
         }
+        const std::size_t before = field->flat.size();
         FlatFaces(visual, strip, field->flat);
+        if (field->flat.size() > before && field->cover_strip > i) {
+            field->cover_strip = i;
+        }
     }
     if (!field->flat.empty() && field->flat.size() <= 1024) { // more: a whole floor or land, not a thing lying on it
         visual.grass = std::move(field);
@@ -2519,7 +2552,8 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
     }
     const GrassField &self = *visual.grass;
     if (self.strips.empty() && self.motes.empty()) { // grows nothing: may lie on growing ground
-        if (first_strip == 0 && !self.flat.empty()) {
+        // Once a draw, when the piece with the faces is in it (the game may draw a visual's pieces apart).
+        if (!self.flat.empty() && self.cover_strip >= first_strip && self.cover_strip < first_strip + strip_count) {
             NoteCovers(self, transform.model);
         }
         return;
