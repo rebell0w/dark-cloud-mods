@@ -1,0 +1,11 @@
+--- a/port/src/game/georama_plus_road.cpp
++++ b/port/src/game/georama_plus_road.cpp
+@@ -42,7 +42,7 @@
+ // Modern Grass & Relief, when it is on, takes the joined road as ground that grows nothing, so no grass grows through
+ // it (patches/with/Modern Grass & Relief/georama_road_grass.patch fills this in).
+ void GeoramaPlusRoadGrass(Draw3DVisual &road) {
+-    (void)road;
++    void GrassCapture(Draw3DVisual &); GrassCapture(road);
+ }
+ void GeoramaPlusRoadCapture(const Draw3DVisual &visual) {
+     // Source addresses can be reused on reload. Invalidate copies before retaining new topology.

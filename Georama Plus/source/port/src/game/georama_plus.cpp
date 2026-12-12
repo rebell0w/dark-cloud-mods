@@ -21,6 +21,7 @@
 #include <array>
 #include <cstdint>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -407,6 +408,55 @@ void GeoramaPlusDraw() {
         }
         label.Draw(320, 300);
     }
+}
+
+// CEditGround::Draw, after each placed part: in Norune, when both road plots just below the Mayor's gate steps are
+// road, the two plots are drawn again over themselves, their road bent up to the steps (they stand on the seam
+// between the two plots), after both plots so they lie on top. Then the east plot is drawn once more, shifted over the
+// seam and faded out on both sides: the two plots have different pictures, and a hard join showed as a line.
+// georama_plus_road.cpp does the bending and the fade.
+bool GeoramaPlusRoadActive = false; // drawing the bent copies
+bool GeoramaPlusRoadOverlay = false; // drawing the shifted, faded one over the seam
+void GeoramaPlusStepsRoad(CEditGround *ground, int id, float time, float *lod_distance, int lowest, int highest) {
+    constexpr float kStepsX = 0.0f, kStepsZ = 500.0f; // foot of the steps
+    if (ground->map_no != TOWN_NORUNE || ground->areas[0] == nullptr || ground->road_parts == nullptr ||
+        ground->area_visible[0] == 0 || id < 0 || id >= 128 || ground->parts[id].subtype != MAP_PARTS_SUBTYPE_ROAD) {
+        return;
+    }
+    CEditArea  *area = ground->areas[0];
+    const float half = area->GetUnitSize() * 0.5f;
+    CVector3_i_ left{}, right{};
+    area->GetPos(&left, kStepsX - half, 0.0f, kStepsZ - half);
+    area->GetPos(&right, kStepsX + half, 0.0f, kStepsZ - half);
+    if (area->GetPartsExtra(left.x, left.z) != MAP_PARTS_SUBTYPE_ROAD ||
+        area->GetPartsExtra(right.x, right.z) != MAP_PARTS_SUBTYPE_ROAD) {
+        return;
+    }
+    // Only after the last of the two is drawn: the later draw pass (1, then 2), then the later in the parts list.
+    const int a_id = area->GetPartsID(left.x, left.z), b_id = area->GetPartsID(right.x, right.z);
+    if (a_id < 0 || a_id >= 128 || b_id < 0 || b_id >= 128) {
+        return;
+    }
+    const int a_pass = ground->parts[a_id].category_no, b_pass = ground->parts[b_id].category_no;
+    const int last = a_pass != b_pass ? (a_pass > b_pass ? a_id : b_id) : std::max(a_id, b_id);
+    if (id != last) {
+        return;
+    }
+    static CMapParts copy;
+    auto draw = [&](int part, float lift, bool overlay) {
+        memcpy(static_cast<void *>(&copy), &ground->parts[part], sizeof(CMapParts));
+        sceVu0FVECTOR position;
+        ground->parts[part].GetPosition(position);
+        position[1] += lift; // over the plots' own road, not fighting it
+        copy.SetPosition(position);
+        GeoramaPlusRoadActive = true;
+        GeoramaPlusRoadOverlay = overlay;
+        copy.DrawParts(time, lod_distance, lowest, highest, nullptr);
+        GeoramaPlusRoadActive = GeoramaPlusRoadOverlay = false;
+    };
+    draw(a_id, 0.05f, false);
+    draw(b_id, 0.05f, false);
+    draw(b_id, 0.10f, true);
 }
 
 } // namespace dc::game

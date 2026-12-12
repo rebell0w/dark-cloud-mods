@@ -1,0 +1,44 @@
+--- a/port/src/game/editground.cpp
++++ b/port/src/game/editground.cpp
+@@ -987,6 +987,8 @@
+         }
+ 
+         object->DrawParts(time, lod_distance, lowest, highest, nullptr);
++        void GeoramaPlusStepsRoad(CEditGround *, int, float, float *, int, int); // Georama Plus mod: a road past the Mayor's steps runs up to them
++        GeoramaPlusStepsRoad(this, i, time, lod_distance, lowest, highest);
+         MGSetAmbient(ambient);
+     }
+ }
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -128,6 +128,8 @@
+     if (visual.cache_strip_runs_on_finish) {
+         BuildStripRuns(visual);
+     }
++    void GeoramaPlusRoadCapture(const Draw3DVisual &); // Georama Plus mod: keeps the road pieces' triangles
++    GeoramaPlusRoadCapture(visual);
+     if (visual.vertices.empty() || visual.indices.empty()) {
+         return;
+     }
+@@ -156,6 +158,12 @@
+ // shadow passes, FGE when the frame takes fog and it is not a shadow pass, ABE always.
+ void Draw3DDrawVisual(const Draw3DVisual &visual, const float model[4][4], const RenderInfo &info,
+                       [[maybe_unused]] int program) {
++    // Georama Plus mod: the road piece joining the Mayor's steps, bent and faded (an immediate copy, so this stops there)
++    const Draw3DVisual &GeoramaPlusRoadVisual(const Draw3DVisual &, const float[4][4]);
++    if (const Draw3DVisual &road = GeoramaPlusRoadVisual(visual, model); &road != &visual) {
++        Draw3DDrawVisual(road, model, info, program);
++        return;
++    }
+     if (visual.strips.empty() || (!visual.immediate && visual.mesh == gfx::kNullMesh)) {
+         return;
+     }
+@@ -266,6 +274,8 @@
+             }
+         }
+         gfx::DrawState strip_state = state;
++        void GeoramaPlusRoadState(const Draw3DVisual &, gfx::DrawState &); // Georama Plus mod: its joining road piece blends
++        GeoramaPlusRoadState(visual, strip_state);
+         if (strip.ground_transition) {
+             strip_state.alpha = {.a = 0, .b = 1, .c = 0, .d = 1, .fix = 0x80};
+             strip_state.depth_write = false;
