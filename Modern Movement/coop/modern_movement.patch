@@ -12,10 +12,10 @@ index f133ff7..a61b7fb 100644
  /**
   * The part of the screen the event battle's opening wipe has reached.
 diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
-index 9cced83..40e77d4 100644
+index 9cced83..38a5cbc 100644
 --- a/port/src/coop/coop_town.cpp
 +++ b/port/src/coop/coop_town.cpp
-@@ -130,6 +130,12 @@ struct EdCameraWallInfo {      // ebattle.cpp (coop-housecam: EdMoveChara's came
+@@ -130,6 +130,13 @@ struct EdCameraWallInfo {      // ebattle.cpp (coop-housecam: EdMoveChara's came
  void EdCameraWalls(CCameraFollow *camera, CEditGround *ground, int shallow, int fishing, int turn_at_once, EdCameraWallInfo *info);
  // ebattle.cpp (coop-herswing): EdMoveChara's swing round behind its character, run on her camera too
  void EdCameraSwingBehind(CCameraFollow *camera, float facing, int pressed, int left_clear, int right_clear, int *count);
@@ -25,10 +25,11 @@ index 9cced83..40e77d4 100644
 +float ModernWaterJump(const float *pos);
 +void  ModernWaterWalker(int slot, CCharacter *body);
 +bool  ModernWaterSwimming();
++bool  ModernWaterAt(CEditGround *ground, float x, float z); // modded co-op 0.3.1.16: the ledge guard lets him into the water
  } // namespace dc::game
  namespace dc::render {
  unsigned long PortTextureMisses(); // render/texture_registry.hpp (coop-localfix: her model's draw misses)
-@@ -166,6 +172,8 @@ struct Town {
+@@ -166,6 +173,8 @@ struct Town {
      float          shadow_light_y = 0.0f; // the light's [1][0] it was drawn under
      float          scene_light_y = 0.0f;  // and the scene's, before EdLimitShadowLight
      int            airborne = 0;     // ticks without a floor under it
@@ -37,7 +38,17 @@ index 9cced83..40e77d4 100644
      bool           has_ground = false;
      sceVu0FVECTOR  ground = {0.0f, 0.0f, 0.0f, 1.0f}; // the last ground it stood on
      bool           high_camera = false; // standing on a high-camera floor (EdMoveChara's shallow)
-@@ -4550,9 +4558,22 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+@@ -3360,6 +3369,9 @@ static bool TownLedgeHolds(int player, const float *pos, float step_x, float ste
+     if (count > 0 && GetFootPoly(probe, kLedgeDrop + 4.0f, &under, hit, polys, count, 0) != 0) {
+         return false;
+     }
++    if (ModernWaterAt(EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround, probe[0], probe[2])) {
++        return false; // Modern Movement: no floor under a pond or a river, but its water to step into
++    }
+     const long long tick = NetplayLinkTick();
+ 
+     if (said[player] != tick - 1) {
+@@ -4550,9 +4562,22 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
      sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
      MoveCheckInfo info;
  
@@ -60,7 +71,7 @@ index 9cced83..40e77d4 100644
      CurTown().velocity[1] -= 0.1f;
  
      if (CurTown().velocity[1] < -10.0f) {
-@@ -4573,6 +4594,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+@@ -4573,6 +4598,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
      if (info.landed != 0 || floor) {
          CurTown().velocity[1] = 0.0f;
          CurTown().airborne = 0;
@@ -68,7 +79,7 @@ index 9cced83..40e77d4 100644
          sceVu0CopyVector(CurTown().ground, CurTown().pos);
          CurTown().has_ground = true;
          CurTown().high_camera = info.landed != 0 && info.ground_poly.attr.area_kind == AREA_KIND_HIGH_CAMERA;
-@@ -4629,6 +4651,10 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+@@ -4629,6 +4655,10 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
      body->motion_type.motion_info->speed = Mutated("townidle") ? 0.0f : 0.05f;
      int motion = keyCtrl(lx, ly, body->motion_type.motion_info);
  
@@ -79,7 +90,7 @@ index 9cced83..40e77d4 100644
      if (motion != CurTown().motion) {
          body->motion_no = motion;
          body->motion_flags = 0;
-@@ -4652,6 +4678,9 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+@@ -4652,6 +4682,9 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
      FootstepNote(body, "her"); // coop-doorfade
      body->ShadowStep();
      body->ClothStep(0); // its cloth (Goro's cape) hangs from it, as in the dungeons
@@ -89,7 +100,7 @@ index 9cced83..40e77d4 100644
      CurTown().visible = true;
      CurTown().stood = true; // coop-nopush
      if (partner_body) {
-@@ -10936,6 +10965,20 @@ static void TownWalkerStep(int player, bool stand) {
+@@ -10936,6 +10969,20 @@ static void TownWalkerStep(int player, bool stand) {
      }
      TalkSpotForTest(player); // coop-foldhooks (every walker's)
      PlayerAtForTest(player); // coop-foldhooks (every walker's)
@@ -110,7 +121,7 @@ index 9cced83..40e77d4 100644
      TownLookStep(player, pad, held, indoors); // coop-townlook
      if (CurTown().view != 0) {
          pad.left_x = pad.left_y = 128; // (its stick looks: the body stands)
-@@ -10957,7 +11000,12 @@ static void TownWalkerStep(int player, bool stand) {
+@@ -10957,7 +11004,12 @@ static void TownWalkerStep(int player, bool stand) {
      if (own && indoors) {
          SeatIndoorCam(pad, held); // (its own copy's own room camera: the room's draw is from it, CoopTownView)
      } else if (own && CurTown().view == 0) { // (coop-townlook: retail steps its follow camera only out of the look)
@@ -2005,10 +2016,10 @@ index 0000000..5ec9ca5
 +} // namespace dc::game
 diff --git a/port/src/game/modern_water.cpp b/port/src/game/modern_water.cpp
 new file mode 100644
-index 0000000..a21e184
+index 0000000..96a4b68
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1256 @@
+@@ -0,0 +1,1277 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -3200,6 +3211,27 @@ index 0000000..a21e184
 +    SwapSwimmer(walkers[slot]);
 +    walker_in = slot;
 +    walker_body = body;
++}
++
++/**
++ * Modded co-op 0.3.1.16: whether (x, z) is in a pond's, a river piece's or a town river cell's water. Co-op's ledge guard
++ * (coop_town.cpp TownLedgeHolds) asks before holding a step off the bank: the game has no floor under the water, which holds
++ * him up instead. The swimmer's own regions are left as they were.
++ */
++bool ModernWaterAt(CEditGround *ground, float x, float z) {
++    if (ground == nullptr) {
++        return false;
++    }
++    std::vector<Region> keep = regions;
++    const bool          sheet = follow_sheet, wet = follow_wet;
++    const float         level = follow_level;
++    FindRegions(ground, x, z);
++    const bool at = RegionAt(x, z, kEdge) != nullptr;
++    regions = std::move(keep);
++    follow_sheet = sheet;
++    follow_wet = wet;
++    follow_level = level;
++    return at;
 +}
 +
 +/** At swimming depth this step (the state in: a walker's, else the game's player's). */
