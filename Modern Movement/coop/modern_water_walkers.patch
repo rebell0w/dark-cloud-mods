@@ -1,0 +1,184 @@
+diff --git a/port/src/game/modern_water.cpp b/port/src/game/modern_water.cpp
+--- a/port/src/game/modern_water.cpp
++++ b/port/src/game/modern_water.cpp
+@@ -545,6 +545,58 @@ CFrame *hip_left = nullptr, *hip_right = nullptr;
+ CFrame *posed_body = nullptr;
+ float   swim_weight = 0.0f, stroke_weight = 0.0f, swim_clock = 0.0f, stroke_clock = 0.0f;
+ 
++// Modded co-op 0.3.1.15: co-op's town walkers (players 2-6, coop_town.cpp TownBodyMove) swim too. The state above is one
++// swimmer's; each walker keeps its own copy here, swapped in round its step and its pose (ModernWaterWalker) and back out.
++struct Swimmer {
++    std::vector<Region> regions;
++    bool                follow_sheet = false, follow_wet = false;
++    float               follow_level = 0.0f;
++    std::vector<Tri>    model;
++    bool                model_ready = false;
++    Here                here;
++    bool                was_under = false, down_in = false, soaked = false;
++    float               last_pos[3] = {};
++    int                 tick = 0;
++    bool                swimming = false;
++    float               swim_speed = 0.0f;
++    int                 swim_quiet = 0;
++    Posed               posed[kJoints];
++    Posed               pelvis;
++    CFrame             *hip_left = nullptr, *hip_right = nullptr, *posed_body = nullptr;
++    float               swim_weight = 0.0f, stroke_weight = 0.0f, swim_clock = 0.0f, stroke_clock = 0.0f;
++};
++std::vector<Swimmer> walkers;          // by walker slot
++int                  walker_in = -1;   // whose state is in the globals now (-1: the game's player's)
++CCharacter          *walker_body = nullptr;
++
++void SwapSwimmer(Swimmer &s) {
++    using std::swap;
++    swap(regions, s.regions);
++    swap(follow_sheet, s.follow_sheet);
++    swap(follow_wet, s.follow_wet);
++    swap(follow_level, s.follow_level);
++    swap(model, s.model);
++    swap(model_ready, s.model_ready);
++    swap(here, s.here);
++    swap(was_under, s.was_under);
++    swap(down_in, s.down_in);
++    swap(soaked, s.soaked);
++    std::swap_ranges(last_pos, last_pos + 3, s.last_pos);
++    swap(tick, s.tick);
++    swap(swimming, s.swimming);
++    swap(swim_speed, s.swim_speed);
++    swap(swim_quiet, s.swim_quiet);
++    std::swap_ranges(posed, posed + kJoints, s.posed);
++    swap(pelvis, s.pelvis);
++    swap(hip_left, s.hip_left);
++    swap(hip_right, s.hip_right);
++    swap(posed_body, s.posed_body);
++    swap(swim_weight, s.swim_weight);
++    swap(stroke_weight, s.stroke_weight);
++    swap(swim_clock, s.swim_clock);
++    swap(stroke_clock, s.stroke_clock);
++}
++
+ constexpr float kFlatLift = 2.2f; // how far his body comes up lying flat: his hips sink to the floor, his back is at the surface
+ 
+ struct Pose {
+@@ -982,7 +1034,8 @@ void ModernWaterStep(const float *pos, float *next, float *fall_y) {
+     swim_quiet = 0;
+     swimming = under && next[1] <= here.floor + 1.5f; // at swimming depth, not wading in the shallows
+     swim_speed = speed;
+-    if (CCharacter *player = EdExchangeInfo.player; swimming && player != nullptr && (player->motion_no == 1 || player->motion_no == 2)) {
++    // (a co-op walker's motion is its walk's own: TownBodyMove holds it to idle while it swims, ModernWaterSwimming)
++    if (CCharacter *player = EdExchangeInfo.player; walker_in < 0 && swimming && player != nullptr && (player->motion_no == 1 || player->motion_no == 2)) {
+         player->SetMotion(0, 0); // run, walk: he swims over his idle instead
+     }
+     float       at[4] = {next[0], here.level + 0.15f, next[2], 1.0f};
+@@ -1029,7 +1082,7 @@ float ModernWaterJump(const float *pos) {
+  * the swimming pose over them, eased in and out. Only the town's player.
+  */
+ void ModernWaterPose(CFrame *frame) {
+-    CCharacter *player = EdExchangeInfo.player;
++    CCharacter *player = walker_in >= 0 ? walker_body : EdExchangeInfo.player; // (a co-op walker's own, its state swapped in)
+     if (frame == nullptr || player == nullptr || frame != player->frame) {
+         return;
+     }
+@@ -1095,6 +1148,30 @@ void ModernWaterPose(CFrame *frame) {
+     AimLimbs(phase, stroke_weight * swim_weight);
+ }
+ 
++/**
++ * Modded co-op 0.3.1.15: a co-op town walker's water state in (slot >= 0, its body) for its step and pose, or the game's
++ * player's back (slot -1). Every call with a slot is matched by one with -1 before anything else reads the water.
++ */
++void ModernWaterWalker(int slot, CCharacter *body) {
++    if (walker_in >= 0) {
++        SwapSwimmer(walkers[walker_in]);
++        walker_in = -1;
++        walker_body = nullptr;
++    }
++    if (slot < 0 || body == nullptr) {
++        return;
++    }
++    if (static_cast<int>(walkers.size()) <= slot) {
++        walkers.resize(slot + 1);
++    }
++    SwapSwimmer(walkers[slot]);
++    walker_in = slot;
++    walker_body = body;
++}
++
++/** At swimming depth this step (the state in: a walker's, else the game's player's). */
++bool ModernWaterSwimming() { return swimming; }
++
+ /** Whether he is in the water (fishing: he fell in with the rod, which then goes away). */
+ bool ModernWaterSoaked() { return soaked; }
+ 
+diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -130,6 +130,12 @@ struct EdCameraWallInfo {      // ebattle.cpp (coop-housecam: EdMoveChara's came
+ void EdCameraWalls(CCameraFollow *camera, CEditGround *ground, int shallow, int fishing, int turn_at_once, EdCameraWallInfo *info);
+ // ebattle.cpp (coop-herswing): EdMoveChara's swing round behind its character, run on her camera too
+ void EdCameraSwingBehind(CCameraFollow *camera, float facing, int pressed, int left_clear, int right_clear, int *count);
++// Modern Movement water (modern_water.cpp), modded co-op 0.3.1.15: the town walkers swim as Toan does
++int   ModernWaterPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos, float *velocity, bool on);
++void  ModernWaterStep(const float *pos, float *next, float *fall_y);
++float ModernWaterJump(const float *pos);
++void  ModernWaterWalker(int slot, CCharacter *body);
++bool  ModernWaterSwimming();
+ } // namespace dc::game
+ namespace dc::render {
+ unsigned long PortTextureMisses(); // render/texture_registry.hpp (coop-localfix: her model's draw misses)
+@@ -4552,9 +4558,22 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
+     MoveCheckInfo info;
+ 
++    // Modern Movement water, modded co-op 0.3.1.15: ponds and rivers as Toan's walk has them (ebattle.cpp EdMoveChara), on this
++    // walker's own swimmer's state, in from here to the end of its step (its pose plays in body->Step) and back out there.
++    // GatherTownPolys' WorkBuffer holds 400; the water's room stops short of it, the bodies' few polygons go after.
++    const bool outdoors = !g_indoor.on && EdMoveCharaInfo.interior == 0;
++
++    if (outdoors) {
++        ModernWaterWalker(coop::CurSlot(), body);
++        count = ModernWaterPolys(EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround, polys, count, 360, CurTown().pos,
++                                 CurTown().velocity, true);
++    }
+     count += PartnerBodyPolys(CurTown().pos, CurTown().velocity[0] != 0.0f || CurTown().velocity[2] != 0.0f, &polys[count]); // coop-p2collide, coop-nopush
+ 
+     MoveCheck(CurTown().pos, CurTown().velocity, moved, &info, polys, count, 0);
++    if (outdoors) {
++        ModernWaterStep(CurTown().pos, moved, &CurTown().velocity[1]); // Modern Movement: the water
++    }
+     CurTown().velocity[1] -= 0.1f;
+ 
+     if (CurTown().velocity[1] < -10.0f) {
+@@ -4632,6 +4651,10 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     body->motion_type.motion_info->speed = Mutated("townidle") ? 0.0f : 0.05f;
+     int motion = keyCtrl(lx, ly, body->motion_type.motion_info);
+ 
++    if (outdoors && ModernWaterSwimming() && (motion == 1 || motion == 2)) {
++        motion = 0; // Modern Movement: swimming over its idle, not its walk (the swim pose, body->Step below)
++    }
++
+     if (motion != CurTown().motion) {
+         body->motion_no = motion;
+         body->motion_flags = 0;
+@@ -4655,6 +4678,9 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     FootstepNote(body, "her"); // coop-doorfade
+     body->ShadowStep();
+     body->ClothStep(0); // its cloth (Goro's cape) hangs from it, as in the dungeons
++    if (outdoors) {
++        ModernWaterWalker(-1, nullptr); // (Modern Movement: the game's player's water state back)
++    }
+     CurTown().visible = true;
+     CurTown().stood = true; // coop-nopush
+     if (partner_body) {
+@@ -10945,7 +10971,10 @@ static void TownWalkerStep(int player, bool stand) {
+         const bool circle = (pad.buttons & kInputCircle) != 0;
+ 
+         if (circle && !CurTown().jump_held && !held && !indoors && CurTown().view == 0 && CurTown().airborne == 0 && CurTown().has_ground) {
+-            CurTown().velocity[1] = 1.6f;
++            // (Modern Movement water, modded co-op 0.3.1.15: out of the water as Toan's jump comes out, its own swimmer's state)
++            ModernWaterWalker(coop::CurSlot(), CurTown().body);
++            CurTown().velocity[1] = 1.6f + ModernWaterJump(CurTown().pos);
++            ModernWaterWalker(-1, nullptr);
+             CurTown().jumped = true;
+         }
+         CurTown().jump_held = circle;
