@@ -1,0 +1,29 @@
+{
+ "version": 1,
+ "objects": [
+  {
+   "scene": 3437888,
+   "copy": "nuki__A7F",
+   "name": "farm_pen",
+   "mesh": "farm_pen",
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1
+   ]
+  }
+ ]
+}
