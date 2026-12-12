@@ -1,0 +1,29 @@
+--- a/port/src/game/fishing_overhaul.cpp
++++ b/port/src/game/fishing_overhaul.cpp
+@@ -40,4 +40,6 @@
+ // What the Weather mod says (0 clear, 1 rain, 2 storm, 3 snow, 4 sand), or -1 without it. patches\with\Weather.
++int WeatherKindNow(); // Weather mod, render/weather.cpp (added below)
++
+ int FishingWeather() {
+-    return -1;
++    return WeatherKindNow();
+ }
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -1710,4 +1710,16 @@
+     return sun_out;
+ }
+ 
++// Fishing Overhaul mod (its patches\with\Weather): the town's weather now, 0 clear, 1 rain, 2 storm, 3 snow, 4 sand.
++int WeatherKindNow() {
++    const Weather w = Current(NowEditMap);
++    if (w.sand > 0.4f) {
++        return 4;
++    }
++    if (w.wet < 0.3f) {
++        return 0;
++    }
++    return w.snow > 0.5f ? 3 : w.storm > 0.4f ? 2 : 1;
++}
++
+ } // namespace dc::game
