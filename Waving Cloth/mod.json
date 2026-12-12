@@ -1,8 +1,8 @@
 {
   "name": "Waving Cloth",
-  "version": "0.1",
+  "version": "0.2",
   "author": "rebel",
-  "description": "Code mod. Cloth hanging on the town's houses waves in the wind like Toan's poncho: Norune's blue banner draped in front of the house now ripples and billows in slow gusts, still held along the beam it hangs from. Needs a rebuild (Build & Play). Start the game with KZ_CLOTH=0 to turn it off; KZ_CLOTH_LOG=1 lists the cloths it found.",
+  "description": "Code mod. Cloth hanging on the town's houses waves in the wind like Toan's poncho: Norune's blue banner draped in front of the house and the canvas covers of Gaffer's Buggy now ripple and billow in slow gusts, still held where they hang from. Needs a rebuild (Build & Play). Start the game with KZ_CLOTH=0 to turn it off; KZ_CLOTH_LOG=1 lists the cloths it found.",
   "requires": [],
   "load_after": [],
   "incompatible": [],

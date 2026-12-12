@@ -1,4 +1,4 @@
-// Waving Cloth mod: cloth that is part of a town's houses (Norune's hanging banner) waves in the wind like Toan's
+// Waving Cloth mod: cloth that is part of a town's houses (Norune's hanging banner, Gaffer's Buggy's covers) waves in the wind like Toan's
 // poncho. When a house's mesh is built, the cloth's triangles are taken out of it (left as empty triangles) and
 // kept, cut finer; each draw puts them back bent by the wind, still along the edge they hang from.
 // KZ_CLOTH=0 turns it off; KZ_CLOTH_LOG=1 says which cloths were found.
@@ -37,6 +37,8 @@ struct ClothKind {
 constexpr ClothKind kKinds[] = {
     // Norune: the blue-on-cream banner draped in front of a house (u 0 = the beam it hangs from).
     {"e01t18", 0.0f, 0.0f, 0.502f, 0.252f, true, 0.0f, 0.496f, 3.2f},
+    // Norune, Gaffer's Buggy: the canvas covers hanging from its roof (v 0.49 = the roof, v 0 = the ragged hem).
+    {"e01t09_0", 0.0f, 0.0f, 0.24f, 0.495f, false, 0.49f, 0.0f, 2.2f},
 };
 
 constexpr int kCuts = 6; // each triangle becomes kCuts * kCuts
