@@ -87,6 +87,7 @@ struct Bird {
     float          goal[3]{};
     float          from[3]{};
     float          yaw = 0.0f;
+    int            lead = 0; // crowing: frames left before the call opens (played quicker when the crow came late)
 };
 
 std::array<Bird, kKinds.size()> s_birds;
@@ -379,14 +380,21 @@ void Think(Bird &b, const Kind &kind) {
         }
         const float next = NextCrow();
         if (next >= 0.0f ? next <= kCrowLead : --s_fallback <= 0) {
-            b.chara.SetMotion(kBrace, 4, 10.0f / kCrowFrames); // from its first frame
+            // The song clock moves in steps, so the crow can be caught late: then the motion up to the call plays
+            // quicker, to open the beak on the sound all the same.
+            const float lead = next >= 0.0f ? std::max(next, 0.25f) : kCrowLead;
+            b.chara.SetMotion(kBrace, 4, 10.0f / kCrowFrames * kCrowLead / lead); // from its first frame
             b.state = kCrowing;
-            b.timer = kCrowFrames;
+            b.lead = static_cast<int>(lead * 60.0f);
+            b.timer = kCrowFrames - static_cast<int>(kCrowLead * 60.0f) + b.lead;
             s_fallback = static_cast<int>(Rand(420, 720));
         }
         break;
     }
     case kCrowing:
+        if (b.lead > 0 && --b.lead == 0) {
+            b.chara.SetMotionSpeed(10.0f / kCrowFrames); // the call itself at its own pace, with the sound
+        }
         if (--b.timer <= 0) {
             b.chara.SetMotion(kIdle, 0, kCalm);
             b.state = kPerched;
@@ -462,8 +470,12 @@ void TownStep() {
         return;
     }
     if (const int period = EdGetTime(NowTime); period != s_period) {
+        // Out of the coop (they were hidden): spread them about. In sight, Think walks them to the new hour's places.
+        const bool hidden = s_period < 0 || s_period == ED_TIME_NIGHT;
         s_period = period;
-        Scatter();
+        if (hidden) {
+            Scatter();
+        }
     }
     s_shown = Showing();
     if (!s_shown) {
