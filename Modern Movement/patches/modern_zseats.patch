@@ -47,9 +47,29 @@
 +        if (seat_mark) {
 +            EdEventInfo.draw_exclamation_mark = true;
 +        }
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -538,4 +538,5 @@
+ 
+ void ModernWaterPose(CFrame *frame); // Modern Movement, modern_water.cpp: swimming
++void ModernSeatPose(CFrame *frame);  // Modern Movement, modern_seat.cpp: sitting, he looks about
+ 
+ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTION_STATE *state, tagFRAME_INF *frame_info) {
+@@ -576,4 +577,5 @@
+ 
+         ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
++        ModernSeatPose(frame);  // Modern Movement: sitting
+ 
+         for (list = motion->proc_list2; list != nullptr;) {
+@@ -605,4 +607,5 @@
+ 
+     ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
++    ModernSeatPose(frame);  // Modern Movement: sitting
+ 
+     for (list2 = motion->proc_list2; list2 != nullptr;) {
 --- /dev/null
 +++ b/port/src/game/modern_seat.cpp
-@@ -0,0 +1,515 @@
+@@ -0,0 +1,592 @@
 +// Modern Movement: chairs and benches you can sit on, in towns and in houses. The models don't name their chairs, so
 +// they are found by shape: a small piece of furniture with a flat seat at knee height and a back above it. Walk up to
 +// one and the "!" shows; X sits Toan down (his sitting motions from the Queens scene, gedit/e03/chara/e228c01d.chr),
@@ -70,6 +90,7 @@
 +#include "dataalloc.hpp"
 +#include "dataread.hpp"
 +#include "editground.hpp"
++#include "editloop3.hpp"
 +#include "frame.hpp"
 +#include "mapparts.hpp"
 +#include "render/draw3d.hpp"
@@ -87,7 +108,9 @@
 +constexpr int   kSitDown = 40;   // the sitting-down motion: 4 frames at 0.1
 +constexpr int   kStandUp = 15;
 +// Its motions (KEY_START 200 in e228c01d.cfg): sitting down, then sitting still.
-+enum : int { kSit = 200, kSitLoop = 202 };
++enum : int { kSit = 200, kSitNod = 201, kSitLoop = 202 };
++constexpr int kFidget = 420; // seated: the nod comes once in this many steps
++constexpr int kNod = 80;      // and lasts its 8 frames at 0.1
 +
 +struct Tri {
 +    float v[3][3];
@@ -115,6 +138,8 @@
 +float yaw_from = 0.0f;
 +float floor_y = 0.0f;
 +bool  sit_pressed = false;
++int   seated_t = 0;          // steps sat still, for his looking about
++float look_weight = 0.0f;    // his looking about, eased in once seated and out as he stands
 +
 +float Yaw(float dx, float dz) {
 +    return std::atan2(dx, dz);
@@ -425,7 +450,76 @@
 +    at[2] = seat.at[2] + kSitBack * seat.face[1];
 +}
 +
++/** Seated, where his head turns (degrees, + to his left) seated_t steps in: ahead, one side, ahead, the other. */
++float LookYaw(int t) {
++    static constexpr float kKeys[][2] = {{0.0f, 0.0f},    {0.2f, 0.0f},  {0.3f, 30.0f}, {0.42f, 30.0f}, {0.52f, 0.0f},
++                                         {0.66f, 0.0f},   {0.75f, -38.0f}, {0.86f, -38.0f}, {0.95f, 0.0f}, {1.0f, 0.0f}};
++    const float p = static_cast<float>(t % 640) / 640.0f;
++    for (int i = 1; i < static_cast<int>(std::size(kKeys)); i++) {
++        if (p <= kKeys[i][0]) {
++            const float x = (p - kKeys[i - 1][0]) / (kKeys[i][0] - kKeys[i - 1][0]);
++            return kKeys[i - 1][1] + (kKeys[i][1] - kKeys[i - 1][1]) * x * x * (3.0f - 2.0f * x);
++        }
++    }
++    return 0.0f;
++}
++
 +} // namespace
++
++/**
++ * Inside his motion step (gameutil.cpp SetMotionEX), after the motion set his joints: seated, his neck turns him to
++ * look about (the game's sitting loop only breathes). Only the town's player.
++ */
++void ModernSeatPose(CFrame *frame) {
++    CCharacter *player = EdExchangeInfo.player;
++    if (frame == nullptr || player == nullptr || frame != player->frame) {
++        return;
++    }
++    static CFrame *body = nullptr, *neck = nullptr;
++    static float   game[3][4] = {}, ours[3][4] = {}; // the motion's turn of the neck, and ours put over it
++    if (body != frame) {
++        body = frame;
++        char name[32] = "jnt11_1";
++        neck = frame->SearchFrame(name);
++    }
++    look_weight = std::clamp(look_weight + (act == aSeated ? 0.02f : -0.1f), 0.0f, 1.0f);
++    if (neck == nullptr || neck->parent == nullptr || look_weight <= 0.0f) {
++        return;
++    }
++    for (int r = 0; r < 3; r++) { // rows no motion wrote since we did go back to the motion's (else the turn piles up)
++        if (std::memcmp(neck->local[r], ours[r], sizeof(ours[r])) == 0) {
++            std::memcpy(neck->local[r], game[r], sizeof(game[r]));
++        }
++    }
++    std::memcpy(game, neck->local, sizeof(game));
++    // turned about the world's up: local' = local P R P^-1, P its parent's world turn (P^-1 = P^T / its scale squared)
++    sceVu0FMATRIX p;
++    neck->parent->GetLWMatrix(p);
++    const float scale2 = p[0][0] * p[0][0] + p[0][1] * p[0][1] + p[0][2] * p[0][2];
++    if (!(scale2 > 1e-8f)) {
++        return;
++    }
++    const float a = LookYaw(seated_t) * look_weight * 0.0174533f, c = std::cos(a), s = std::sin(a);
++    const float rot[3][3] = {{c, 0.0f, -s}, {0.0f, 1.0f, 0.0f}, {s, 0.0f, c}};
++    float m1[3][3], m2[3][3];
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) {
++            m1[i][j] = game[i][0] * p[0][j] + game[i][1] * p[1][j] + game[i][2] * p[2][j];
++        }
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) {
++            m2[i][j] = m1[i][0] * rot[0][j] + m1[i][1] * rot[1][j] + m1[i][2] * rot[2][j];
++        }
++    }
++    for (int i = 0; i < 3; i++) {
++        for (int j = 0; j < 3; j++) {
++            neck->local[i][j] = (m2[i][0] * p[j][0] + m2[i][1] * p[j][1] + m2[i][2] * p[j][2]) / scale2;
++        }
++    }
++    neck->world_valid = false;
++    std::memcpy(ours, neck->local, sizeof(ours));
++}
 +
 +bool ModernSeated() {
 +    return act != aNone;
@@ -512,13 +606,16 @@
 +        if (t >= kSitDown) {
 +            act = aSeated;
 +            motion = kSitLoop;
-+            mode = 6;
++            mode = 4; // from its start, and round again (2 would hold its last frame: a statue)
 +        }
 +        break;
 +    }
 +    case aSeated:
 +        std::memcpy(next, spot, sizeof(spot));
 +        chara->SetRotation(0.0f, facing, 0.0f);
++        motion = (t - kSitDown) % kFidget >= kFidget - kNod ? kSitNod : kSitLoop; // the game's seated loop, a nod now and then
++        mode = motion == kSitNod ? 2 : 0;
++        seated_t = t - kSitDown;
 +        if (stand_up || std::hypot(lx, ly) > 0.5f) {
 +            act = aStanding;
 +            act_t = 0;
