@@ -15,12 +15,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
+#include "data/data_read.hpp"
 #include "editground.hpp"
 #include "editloop.hpp"
 #include "gfx/gfx.hpp"
 #include "mglib.hpp"
+#include "platform/png_image.hpp"
 #include "render/draw3d.hpp"
 
 namespace dc::render {
@@ -39,9 +45,9 @@ int SeasonShown() {
     return -1;
 }
 
-// Whether the Weather mod draws this town's sky; patches/with/Weather makes this ask it. It then draws the land
-// itself, after its clouds (BackdropDrawLand): drawn before them, the clouds low on the sky showed through the hills
-// as pale patches. The castle stays before them (clouds may pass in front of it).
+// Whether the Weather mod draws this town's sky; patches/with/Weather makes this ask it. It then draws the castle and
+// the land itself, after its clouds (BackdropDrawLand): drawn before them, the clouds low on the sky showed through
+// the hills as pale patches and hid the castle's towers.
 bool WeatherDrawsLand(int town) {
     (void)town;
     return false;
@@ -295,6 +301,134 @@ void HourLight(float out[3]) {
     }
 }
 
+// The game's own Dark Heaven Castle, as its scene of the castle seen from afar has it (gedit/s14): its triangles,
+// each with the mean colour of the texture under it (far off it is a few pixels a triangle, so that is all its texture
+// would show). Read once from the player's own game data, centred; empty if it is not there.
+struct CastleTri {
+    float p[3][3];
+    float rgba[4];
+};
+const std::vector<CastleTri> &GameCastle() {
+    static const std::vector<CastleTri> tris = [] {
+        std::vector<CastleTri>    out;
+        const std::string         folder = "gedit/s14/";
+        std::vector<std::uint8_t> text, bin;
+        if (!dc::data::DataReadReadFile(folder + "scene.scn.offset_3632.gltf", text)) {
+            return out;
+        }
+        const auto g = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
+        if (g.is_discarded() || !g.contains("buffers") || !g.contains("meshes") ||
+            !dc::data::DataReadReadFile(folder + g["buffers"][0].value("uri", ""), bin)) {
+            return out;
+        }
+        struct Picture {
+            int                       w = 0, h = 0;
+            std::vector<std::uint8_t> rgba;
+        };
+        std::vector<Picture> pictures;
+        for (const auto &image : g.value("images", nlohmann::json::array())) {
+            Picture                   picture;
+            std::vector<std::uint8_t> png;
+            std::string               uri = image.value("uri", "");
+            if (uri.starts_with("../../")) {
+                uri.erase(0, 6); // from gedit/s14/ to the data folder
+            }
+            if (!dc::data::DataReadReadFile(uri, png) || !dc::platform::PngDecodeRgba(png, picture.w, picture.h, picture.rgba)) {
+                picture = Picture{};
+            }
+            pictures.push_back(std::move(picture));
+        }
+        // An accessor's n floats for element k (the scene's are all plain floats, unindexed, unstrided).
+        auto floats = [&](int accessor, int n, std::size_t k, float *to) {
+            const auto       &a = g["accessors"][accessor];
+            const auto       &view = g["bufferViews"][a.value("bufferView", 0)];
+            const std::size_t at = view.value("byteOffset", std::size_t{0}) + a.value("byteOffset", std::size_t{0}) + k * n * 4;
+            if (at + n * 4 > bin.size()) {
+                return false;
+            }
+            std::memcpy(to, bin.data() + at, n * 4);
+            return true;
+        };
+        // The scene's nodes all stand at the origin unturned, so their meshes are taken as they are.
+        for (const auto &mesh : g["meshes"]) {
+            for (const auto &prim : mesh["primitives"]) {
+                const auto &attr = prim["attributes"];
+                if (!attr.contains("POSITION") || !attr.contains("TEXCOORD_0")) {
+                    continue;
+                }
+                const int     pos = attr["POSITION"], uv = attr["TEXCOORD_0"], mode = prim.value("mode", 4);
+                const int     count = g["accessors"][pos].value("count", 0);
+                const Picture *picture = nullptr;
+                if (const int m = prim.value("material", -1); m >= 0) {
+                    const auto &tex = g["materials"][m]["pbrMetallicRoughness"].value("baseColorTexture", nlohmann::json::object());
+                    if (tex.contains("index")) {
+                        const int source = g["textures"][tex["index"].get<int>()].value("source", -1);
+                        picture = source >= 0 && source < static_cast<int>(pictures.size()) ? &pictures[source] : nullptr;
+                    }
+                }
+                for (int k = 0; k + 2 < count; k += mode == 5 ? 1 : 3) { // 5: a strip, 4: a list
+                    CastleTri t{};
+                    float     st[3][2];
+                    bool      ok = true;
+                    for (int c = 0; c < 3; c++) {
+                        ok = ok && floats(pos, 3, k + c, t.p[c]) && floats(uv, 2, k + c, st[c]);
+                    }
+                    const float e1[3] = {t.p[1][0] - t.p[0][0], t.p[1][1] - t.p[0][1], t.p[1][2] - t.p[0][2]};
+                    const float e2[3] = {t.p[2][0] - t.p[0][0], t.p[2][1] - t.p[0][1], t.p[2][2] - t.p[0][2]};
+                    const float cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+                    if (!ok || cx * cx + cy * cy + cz * cz < 1e-4f) {
+                        continue; // a strip's joins
+                    }
+                    // The texture's mean over the triangle, from 15 points spread across it.
+                    float sum[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                    int   n = 0;
+                    for (int i = 0; i <= 4; i++) {
+                        for (int j = 0; i + j <= 4; j++, n++) {
+                            const float a = (i + 0.33f) / 5.0f, b = (j + 0.33f) / 5.0f, c = 1.0f - a - b;
+                            if (picture == nullptr || picture->rgba.empty()) {
+                                for (int q = 0; q < 4; q++) {
+                                    sum[q] += q == 3 ? 1.0f : 0.25f;
+                                }
+                                continue;
+                            }
+                            const float u = a * st[0][0] + b * st[1][0] + c * st[2][0], v = a * st[0][1] + b * st[1][1] + c * st[2][1];
+                            const int   x = static_cast<int>((u - std::floor(u)) * picture->w) % picture->w;
+                            const int   y = static_cast<int>((v - std::floor(v)) * picture->h) % picture->h;
+                            for (int q = 0; q < 4; q++) {
+                                sum[q] += picture->rgba[(static_cast<std::size_t>(y) * picture->w + x) * 4 + q] / 255.0f;
+                            }
+                        }
+                    }
+                    for (int q = 0; q < 4; q++) {
+                        t.rgba[q] = sum[q] / n;
+                    }
+                    if (t.rgba[3] > 0.15f) { // cut-out parts mostly clear are left out
+                        out.push_back(t);
+                    }
+                }
+            }
+        }
+        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+        for (const auto &t : out) {
+            for (const auto &q : t.p) {
+                for (int c = 0; c < 3; c++) {
+                    lo[c] = std::min(lo[c], q[c]);
+                    hi[c] = std::max(hi[c], q[c]);
+                }
+            }
+        }
+        for (auto &t : out) {
+            for (auto &q : t.p) {
+                for (int c = 0; c < 3; c++) {
+                    q[c] -= (lo[c] + hi[c]) * 0.5f;
+                }
+            }
+        }
+        return out;
+    }();
+    return tris;
+}
+
 // One town's ring: where each point is, its own colour by day (before haze) and how hazy it is.
 struct Ring {
     int                        town = -1, season = -1;
@@ -309,8 +443,8 @@ struct Ring {
     std::vector<float>         bob;   // per castle vertex: how much of the bob it takes (its clouds lag behind)
 };
 
-// The Dark Heaven Castle, far off and high in the sky (after the concept art, higher up; where the world map puts it): a floating island of rock
-// under a curtain wall, towers and spires. Flat-shaded triangles, sorted far to near from the town (the camera is
+// The Dark Heaven Castle, far off and high in the sky where the world map puts it: the game's own model (GameCastle)
+// in a ring of dark storm clouds. Flat-shaded triangles, sorted far to near from the town (the camera is
 // always at the ring's centre, so that order holds) and drawn before the land.
 void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
     constexpr float kAbove = 22000.0f; // the same height everywhere: ~26 degrees up from Norune, over its peaks
@@ -342,66 +476,25 @@ void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
         for (int c = 0; c < 3; c++) {
             t.rgb[0][c] = t.rgb[1][c] = t.rgb[2][c] = rgb[c] * (0.45f + 0.65f * lit);
         }
-        const float mx = a[0] + b[0] + c[0], mz = a[2] + b[2] + c[2];
-        t.key = (mx * mx + mz * mz) / 9.0f;
+        const float mx = a[0] + b[0] + c[0], my = a[1] + b[1] + c[1] - 3.0f * s.base, mz = a[2] + b[2] + c[2];
+        t.key = (mx * mx + my * my + mz * mz) / 9.0f;
         tris.push_back(t);
     };
-    // A ring of n points at height y, radius r (jagged by `rough`), around (ox, oz).
-    auto circle = [&](float ox, float oz, float y, float r, int n, float rough, std::uint32_t seed, std::vector<float> &out) {
-        out.clear();
-        for (int i = 0; i <= n; i++) {
-            const float a = 2.0f * kPi * static_cast<float>(i % n) / n;
-            const float rr = r * (1.0f + rough * (Noise(static_cast<float>(i % n) * 0.7f, y * 0.001f, seed) - 0.5f));
-            out.insert(out.end(), {cx + ox + rr * std::cos(a), cy + y, cz + oz + rr * std::sin(a)});
+    // The game's own castle, its front (the model's +z) turned to the town and a little aside.
+    const float fl = std::max(std::sqrt(cx * cx + cz * cz), 1.0f), fx = cx / fl, fz = cz / fl; // town to castle
+    const float turn = std::atan2(-fx, -fz) + 0.3f, ct = std::cos(turn), st = std::sin(turn);
+    for (const CastleTri &m : GameCastle()) {
+        float q[3][3];
+        for (int k = 0; k < 3; k++) {
+            q[k][0] = cx + m.p[k][0] * ct + m.p[k][2] * st;
+            q[k][1] = cy + m.p[k][1];
+            q[k][2] = cz - m.p[k][0] * st + m.p[k][2] * ct;
         }
-    };
-    // Band between two rings (same n), or a cone to a point when `top` has one point.
-    auto band = [&](const std::vector<float> &lo, const std::vector<float> &hi, const float *rgb) {
-        const int n = static_cast<int>(lo.size() / 3) - 1;
-        for (int i = 0; i < n; i++) {
-            const float *a = &lo[i * 3], *b = &lo[(i + 1) * 3];
-            if (hi.size() == 3) {
-                tri(a, b, hi.data(), rgb);
-            } else {
-                const float *c = &hi[(i + 1) * 3], *d = &hi[i * 3];
-                tri(a, b, c, rgb);
-                tri(a, c, d, rgb);
-            }
-        }
-    };
-    static constexpr float kRock[3] = {0.20f, 0.17f, 0.20f}, kWall[3] = {0.19f, 0.16f, 0.27f}, kRoof[3] = {0.30f, 0.09f, 0.24f};
-    std::vector<float> lo, hi, top;
-    // The island: a jagged rock cone hanging down to a point, its flat top under the wall.
-    const float rock[][2] = {{0.0f, 3200.0f}, {-900.0f, 2700.0f}, {-2200.0f, 1700.0f}, {-3600.0f, 700.0f}};
-    for (int k = 0; k + 1 < 4; k++) {
-        circle(0, 0, rock[k][0], rock[k][1], 20, 0.55f, 101u + k, hi);
-        circle(0, 0, rock[k + 1][0], rock[k + 1][1], 20, 0.55f, 102u + k, lo);
-        band(lo, hi, kRock);
+        tri(q[0], q[1], q[2], m.rgba);
+        tris.back().alpha[0] = tris.back().alpha[1] = tris.back().alpha[2] = std::min(m.rgba[3], 1.0f);
     }
-    top = {cx, cy - 5200.0f, cz};
-    band(lo, top, kRock);
-    circle(0, 0, 0, 3200.0f, 20, 0.55f, 101u, lo);
-    top = {cx, cy, cz};
-    band(lo, top, kRock);
-    // Towers: (x, z offset, radius, wall height, spire height). The keep in the middle, the rest round the wall.
-    const float towers[][5] = {{0, 0, 600, 3600, 1900},      {-1700, 600, 330, 2000, 1100}, {1600, 700, 360, 2400, 1200},
-                               {-900, -1500, 300, 1700, 900}, {1100, -1300, 300, 1900, 1000}, {300, 1900, 280, 1500, 800},
-                               {-2300, -300, 240, 1300, 700}, {2300, -200, 250, 1400, 750}};
-    for (const auto &t : towers) {
-        circle(t[0], t[1], 0, t[2], 8, 0.0f, 0, lo);
-        circle(t[0], t[1], t[3], t[2], 8, 0.0f, 0, hi);
-        band(lo, hi, kWall);
-        circle(t[0], t[1], t[3], t[2] * 1.35f, 8, 0.0f, 0, lo); // the spire overhangs the tower a little
-        top = {cx + t[0], cy + t[3] + t[4], cz + t[1]};
-        band(lo, top, kRoof);
-    }
-    // The curtain wall between them.
-    circle(0, 0, 0, 2400.0f, 16, 0.12f, 55u, lo);
-    circle(0, 0, 800.0f, 2400.0f, 16, 0.12f, 55u, hi);
-    band(lo, hi, kWall);
     // Dark storm clouds about it: soft puffs (fans, clear at the edge) facing the town, a broken ring round the
     // island and a shelf under it. The ones on the town's side stay low, so the castle shows over them.
-    const float   fl = std::max(std::sqrt(cx * cx + cz * cz), 1.0f), fx = cx / fl, fz = cz / fl; // town to castle
     std::uint32_t lcg = 0xc10d5u + static_cast<std::uint32_t>(s.castle[0]);
     auto          rnd = [&lcg] {
         lcg = lcg * 1664525u + 1013904223u;
@@ -411,7 +504,7 @@ void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
         static constexpr float kTop[3] = {0.30f, 0.28f, 0.34f}, kUnder[3] = {0.08f, 0.07f, 0.10f};
         constexpr int          kRim = 14;
         const float            p[3] = {cx + ox, cy + oy, cz + oz};
-        const float            key = p[0] * p[0] + p[2] * p[2];
+        const float            key = p[0] * p[0] + (p[1] - s.base) * (p[1] - s.base) + p[2] * p[2];
         const std::uint32_t    seed = lcg;
         float                  rim[kRim + 1][3];
         for (int i = 0; i <= kRim; i++) {
@@ -460,7 +553,7 @@ void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
             index.push_back(static_cast<std::uint32_t>(ring.haze.size()));
             ring.at.insert(ring.at.end(), {t.p[k][0], t.p[k][1], t.p[k][2]});
             ring.own.insert(ring.own.end(), {t.rgb[k][0], t.rgb[k][1], t.rgb[k][2]});
-            ring.haze.push_back(std::min(0.3f * away / 45000.0f, 0.6f)); // dark against the sky, paler further off
+            ring.haze.push_back(std::min(0.18f * away / 45000.0f, 0.4f)); // dark against the sky, paler further off
             ring.alpha.push_back(static_cast<std::uint8_t>(128.0f * t.alpha[k]));
             ring.sky.push_back(0.6f);
             ring.bob.push_back(t.cloud ? 0.35f : 1.0f);
@@ -644,26 +737,27 @@ void DrawPart(const Ring &ring, std::size_t first, std::size_t last, const std::
     gfx::DrawMeshImmediate(v, index, constants, binding, state, &transform);
 }
 
-} // namespace
-
-// The end of EdDrawSky (editloop3.cpp): the castle, and the land unless the Weather mod draws it after its clouds.
-void BackdropDraw(int town) {
-    Ring *ring = Ready(town);
-    if (ring == nullptr) {
-        return;
-    }
-    g_frame++;
-    DrawPart(*ring, ring->castle, ring->castle_end, ring->castle_index, nullptr);
-    if (!WeatherDrawsLand(town)) {
-        DrawPart(*ring, 0, ring->castle, ring->index, nullptr);
+// The castle, then the land before it, under `veil` if given.
+void DrawAll(int town, const float *veil) {
+    if (Ring *ring = Ready(town); ring != nullptr) {
+        g_frame++;
+        DrawPart(*ring, ring->castle, ring->castle_end, ring->castle_index, veil);
+        DrawPart(*ring, 0, ring->castle, ring->index, veil);
     }
 }
 
-// The Weather mod's sky, after its clouds (patches/with/Weather): the land, under its overcast.
-void BackdropDrawLand(int town, const float *veil) {
-    if (Ring *ring = Ready(town); ring != nullptr) {
-        DrawPart(*ring, 0, ring->castle, ring->index, veil);
+} // namespace
+
+// The end of EdDrawSky (editloop3.cpp), unless the Weather mod draws it after its clouds.
+void BackdropDraw(int town) {
+    if (!WeatherDrawsLand(town)) {
+        DrawAll(town, nullptr);
     }
+}
+
+// The Weather mod's sky, after its clouds (patches/with/Weather): all of it, under its overcast.
+void BackdropDrawLand(int town, const float *veil) {
+    DrawAll(town, veil);
 }
 
 } // namespace dc::game
