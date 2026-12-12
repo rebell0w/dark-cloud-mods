@@ -92,8 +92,10 @@ struct Bird {
 
 std::array<Bird, kKinds.size()> s_birds;
 
+// Holds heap memory (heights), so co-op keeps it out of the shared state: each copy reads it itself (TownStep).
 struct Pen {
     bool               ok = false;
+    bool               tried = false; // read (or failed) since the last town load
     float              x0 = 0, z0 = 0, x1 = 0, z1 = 0;
     float              perch[3]{};
     float              ramp_foot[3]{};
@@ -107,14 +109,17 @@ int  s_period = -1;
 int  s_fallback = 0; // frames to the next crow when the ambience gives no clock (a soundtrack recording, sound off)
 bool s_shown = false;
 
+// Not rand(): the game's is the PS2's (up to 2^31 - 1), whatever the host's RAND_MAX says. A fixed seed at namespace
+// scope: co-op copies step the birds alike, so they must draw the same numbers (and it is carried to a joiner as is).
+std::minstd_rand s_rng(20261211);
+
 float Rand(float lo, float hi) {
-    // Not rand(): the game's is the PS2's (up to 2^31 - 1), whatever the host's RAND_MAX says.
-    static std::minstd_rand engine(std::random_device{}());
-    return std::uniform_real_distribution<float>(lo, hi)(engine);
+    return std::uniform_real_distribution<float>(lo, hi)(s_rng);
 }
 
 bool LoadPen() {
     s_pen.ok = false;
+    s_pen.tried = true;
     std::vector<std::uint8_t> bytes;
     if (!dc::data::DataFileExists("gedit/e01/farmyard.pen.json") || !dc::data::DataReadReadFile("gedit/e01/farmyard.pen.json", bytes)) {
         return false;
@@ -424,6 +429,7 @@ void TownLoad() {
         b.loaded = false;
     }
     s_period = -1;
+    s_pen.tried = false;
     if (MapNo != kNorune || !LoadPen()) {
         return;
     }
@@ -465,6 +471,9 @@ void TownLoad() {
 }
 
 void TownStep() {
+    if (MapNo == kNorune && !s_pen.tried) {
+        LoadPen(); // a co-op joiner: the birds came in the state set, the pen (not carried) is read here
+    }
     if (!s_pen.ok || MapNo != kNorune) {
         s_shown = false;
         return;

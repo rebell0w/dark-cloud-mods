@@ -1,0 +1,4 @@
+# Norune Farmyard in co-op: the birds, their random numbers and the crow's clock are in the shared state (every copy
+# steps them alike from the same ticks). The pen's layout holds heap memory (its ground heights), so it stays out:
+# each copy reads it from its own data (a joiner on its first step in Norune).
+!ps2:dc::game::farmyard::(anonymous_namespace)::s_pen

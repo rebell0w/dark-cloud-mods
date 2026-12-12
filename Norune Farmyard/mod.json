@@ -1,8 +1,8 @@
 {
   "name": "Norune Farmyard",
-  "version": "0.1",
+  "version": "0.2",
   "author": "rebel",
-  "description": "Content + code mod. Norune's morning rooster finally has a home: a little chicken pen with a coop on the lawn beside the Mayor's airship, with a rooster and three hens. The hens peck, scratch and wander and run from Toan; at night everyone is in the coop. In the morning the rooster flies up onto the corner post and crows in time with the rooster you have always heard at dawn. Needs a rebuild (Build & Play).",
+  "description": "Content + code mod. Norune's morning rooster finally has a home: a little chicken pen with a coop on the lawn beside the Mayor's airship, with a rooster and three hens. The hens peck, scratch and wander and run from Toan; at night everyone is in the coop. In the morning the rooster flies up onto the corner post and crows in time with the rooster you have always heard at dawn. Works in co-op: every player sees the same birds. Needs a rebuild (Build & Play).",
   "requires": [
     "HD Textures",
     "Companions of Terra"

@@ -1,0 +1,14 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -55,1 +55,2 @@
+ #include "fishing.hpp"
++#include "farmyard.hpp" // Norune Farmyard
+@@ -1123,1 +1124,2 @@
+     EdLoadMainChara("chara/c01d.chr", "info.cfg", &CharaBuffer);
++    farmyard::TownLoad(); // Norune Farmyard: the rooster and hens
+@@ -1318,1 +1320,2 @@
+     EdExchangeInfo.system_effect = SystemEffect;
++    farmyard::TownStep(); // Norune Farmyard
+@@ -3624,1 +3624,2 @@
+                 companions::TownDraw(); // Companions of Terra
++                farmyard::TownDraw(); // Norune Farmyard

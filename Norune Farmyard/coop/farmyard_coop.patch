@@ -1,0 +1,55 @@
+diff --git a/port/src/game/farmyard.cpp b/port/src/game/farmyard.cpp
+--- a/port/src/game/farmyard.cpp
++++ b/port/src/game/farmyard.cpp
+@@ -108,6 +108,7 @@ struct Pen {
+ int  s_period = -1;
+ int  s_fallback = 0; // frames to the next crow when the ambience gives no clock (a soundtrack recording, sound off)
+ bool s_shown = false;
++int  s_amb_frames = 0; // co-op: game ticks since the ambience (re)started (NextCrow)
+ 
+ // Not rand(): the game's is the PS2's (up to 2^31 - 1), whatever the host's RAND_MAX says. A fixed seed at namespace
+ // scope: co-op copies step the birds alike, so they must draw the same numbers (and it is carried to a joiner as is).
+@@ -255,14 +256,14 @@ void PostFoot(float out[3]) {
+ 
+ constexpr float kPostYaw = -2.36f; // facing out of the corner (toward -x, -z)
+ 
+-// Seconds to the next crow in the morning ambience, or -1 when it plays no sequence to time it by.
++// Seconds to the next crow in the morning ambience.
++// Co-op: every copy must crow on the same game tick, and each PC's sound clock runs on its own, so the song's place is
++// counted in game ticks (60 a second) from where the ambience starts: the town's load and each change of the time of
++// day (the map script's PlayAmbient). The e01a_e sequence's tempo and division are fixed.
+ float NextCrow() {
+-    std::uint64_t ticks = 0;
+-    int           division = 0;
+-    std::uint32_t tempo = 0;
+-    if (!audio::DefaultMixer().SongClock(MIDI_PORT_AMBIENT, ticks, division, tempo)) {
+-        return -1.0f;
+-    }
++    constexpr int           division = 480;
++    constexpr std::uint32_t tempo = 674157;
++    const std::uint64_t     ticks = static_cast<std::uint64_t>(s_amb_frames) * division * 1000000u / 60u / tempo;
+     const std::uint64_t body = kLoopEnd - kLoopStart;
+     const int           now = ticks < kLoopEnd ? static_cast<int>(ticks) : kLoopStart + static_cast<int>((ticks - kLoopStart) % body);
+     int                 wait = -1;
+@@ -429,6 +430,7 @@ void TownLoad() {
+         b.loaded = false;
+     }
+     s_period = -1;
++    s_amb_frames = 0;
+     s_pen.tried = false;
+     if (MapNo != kNorune || !LoadPen()) {
+         return;
+@@ -478,9 +480,13 @@ void TownStep() {
+         s_shown = false;
+         return;
+     }
++    s_amb_frames++;
+     if (const int period = EdGetTime(NowTime); period != s_period) {
+         // Out of the coop (they were hidden): spread them about. In sight, Think walks them to the new hour's places.
+         const bool hidden = s_period < 0 || s_period == ED_TIME_NIGHT;
++        if (s_period >= 0) {
++            s_amb_frames = 0; // the next time of day's ambience starts
++        }
+         s_period = period;
+         if (hidden) {
+             Scatter();
