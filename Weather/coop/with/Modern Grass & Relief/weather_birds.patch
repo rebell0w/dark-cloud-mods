@@ -1,0 +1,11 @@
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -159,7 +159,7 @@
+ // Steady rain, a storm or a sandstorm: Modern Grass & Relief's town birds stay away. patches/with/Modern Grass &
+ // Relief, applied only while that mod is on, makes this tell them (GrassSetFoulWeather).
+ void BirdsAway(bool foul) {
+-    (void)foul;
++    dc::render::GrassSetFoulWeather(foul);
+ }
+ 
+ struct Odds {
