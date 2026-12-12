@@ -33,6 +33,7 @@
 !ps2:dc::game::(anonymous_namespace)::scanned
 !ps2:dc::game::(anonymous_namespace)::scanned_for
 !ps2:dc::game::(anonymous_namespace)::near_seat
+!ps2:dc::game::ModernSeatStep(*)::close
 !ps2:dc::game::(anonymous_namespace)::ScanPart(*)::tris
 !ps2:dc::game::(anonymous_namespace)::SitMotions(*)::arena*
 !ps2:dc::game::(anonymous_namespace)::SitMotions(*)::failed
