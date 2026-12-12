@@ -94,10 +94,17 @@ struct Console {
     std::size_t       scroll = 0;  // log lines scrolled back from the newest (PgUp / PgDn)
     int               left_held = 0, right_held = 0, home_held = 0, end_held = 0, pgup_held = 0, pgdn_held = 0;
     bool              files_read = false; // dev_binds.txt and dev_history.txt, read once at the start
+    bool              quiet = false;      // Print only fills printed (the link's state file)
 } C;
 
 constexpr const char *kBindsFile = "dev_binds.txt";     // the binds, kept between runs (bind / unbind write it)
 constexpr const char *kHistoryFile = "dev_history.txt"; // the typed commands, kept between runs
+
+// The link: another program (Claude) puts commands in claude_in.txt, reads claude_state.txt and claude_out.txt.
+constexpr const char *kLinkIn = "claude_in.txt";       // commands, one a line, as exec runs them; taken when read
+constexpr const char *kLinkTaken = "claude_in.taken";  // claude_in.txt while it is read
+constexpr const char *kLinkState = "claude_state.txt"; // frame, console state and where, twice a second
+constexpr const char *kLinkOut = "claude_out.txt";     // every console line of this run
 
 void Print(std::string_view text) {
     for (std::size_t start = 0; start <= text.size();) {
@@ -106,11 +113,17 @@ void Print(std::string_view text) {
             end = text.size();
         }
         std::string_view line = text.substr(start, end - start);
-        std::println("console: {}", line);
         if (!C.printed.empty()) {
             C.printed += '\n';
         }
         C.printed += line;
+        start = end + 1;
+        if (C.quiet) {
+            continue;
+        }
+        std::println("console: {}", line);
+        static std::ofstream out(kLinkOut, std::ios::trunc); // emptied at each start
+        out << line << std::endl;
         do {
             std::size_t cut = line.size();
             if (cut > kLineChars) {
@@ -123,7 +136,6 @@ void Print(std::string_view text) {
                 line.remove_prefix(1); // the spaces it broke at
             }
         } while (!line.empty());
-        start = end + 1;
     }
     while (C.log.size() > kLogLines) {
         C.log.pop_front();
@@ -2257,6 +2269,32 @@ void Close() {
     InputSetMenuMouse(C.menu_mouse_before);
 }
 
+// The link, every 30 frames: claude_in.txt's commands go after what is queued; claude_state.txt is rewritten.
+void Link() {
+    std::error_code error;
+    std::filesystem::rename(kLinkIn, kLinkTaken, error); // fails while missing or still being written: next time
+    if (!error) {
+        std::ifstream file(kLinkTaken);
+        for (std::string line; std::getline(file, line);) {
+            std::erase(line, '\r');
+            if (const std::size_t at = line.find_first_not_of(" \t"); at != std::string::npos && line[at] != '#') {
+                C.exec_rest += line + ";";
+            }
+        }
+        file.close();
+        std::filesystem::remove(kLinkTaken, error);
+    }
+    C.quiet = true;
+    std::string printed = std::exchange(C.printed, {});
+    Where();
+    std::swap(printed, C.printed);
+    C.quiet = false;
+    std::ofstream state(kLinkState, std::ios::trunc);
+    state << std::format("frame {}\nconsole {}, camera {}, frozen {}, noclip {}, fly {}, queued {}\n{}\n", C.frames,
+                         C.open ? "open" : "shut", V.camera, V.frozen, V.noclip, V.fly, C.exec_rest.empty() ? "none" : C.exec_rest,
+                         printed);
+}
+
 } // namespace
 
 void DevConsoleStep(bool in_play) {
@@ -2276,6 +2314,9 @@ void DevConsoleStep(bool in_play) {
     if (in_play && !C.exec_done) {
         C.exec_done = true;
         ExecFile("dev_autoexec.txt", true); // the player's own binds and setup, every start
+    }
+    if (C.frames % 30 == 0) {
+        Link();
     }
     if (C.exec_wait > 0) {
         --C.exec_wait;
