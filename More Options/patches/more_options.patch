@@ -1,13 +1,10 @@
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -24,6 +24,7 @@
+@@ -24,3 +24,4 @@
  #include <vector>
  
  #include "app/gameloop.hpp"
 +#include "platform/config.hpp"
- #include "backrooms.hpp" // Beyond the Walls
- #include "battlemenu.hpp"
- #include "boxvu0.hpp"
 @@ -3057,6 +3059,9 @@
   * Starts the day-transition overlay at its initial counter value.
   */
@@ -245,7 +242,7 @@
  }
  
  // Hundredths up to 0.99, then tenths up to 10.
-@@ -674,6 +682,10 @@
+@@ -652,3 +660,7 @@
      NamedRow<&Config::enhanced_cloth>("video.cloth", "Cloth",
                                        "\"Cloth\"\nOriginal: the PS2's.\nEnhanced: the body no\nlonger passes through.",
                                        "Original|Enhanced"),
@@ -253,9 +250,6 @@
 +               "\"Day Banner\"\nThe new day message.\nMinimal: small, under\nthe clock. None: hidden.",
 +               [](const Config &) { return 3; }, [](const Config &config) { return config.day_banner; },
 +               [](Config &config, int choice) { config.day_banner = choice; }, nullptr, "Original|Minimal|None"),
-     SettingRow("video.fov_third", "Camera FOV",
-                "\"Camera FOV\"\nHow wide the view is\nbehind your character.\nGame: the game's own.", FovCount,
-                FovChoice<&Config::fov_third>, SetFov<&Config::fov_third>, FovText<&Config::fov_third>),
 @@ -721,8 +733,15 @@
  }
  
@@ -294,10 +288,7 @@
  // The double that prints as the float does: 0.1f as 0.1, not 0.10000000149011612.
  double Shortest(float value) {
      return std::stod(std::format("{}", value));
-@@ -617,6 +628,18 @@
-         (name == "video.fov_first" ? config.fov_first : config.fov_third) = fov;
-         return true;
-     }
+@@ -612,3 +623,15 @@
 +    if (name == "video.day_banner") {
 +        if (!value.is_string()) {
 +            return false;
@@ -336,13 +327,12 @@
      }
      return false;
  }
-@@ -782,9 +807,12 @@
+@@ -774,3 +799,4 @@
      root["video"]["anisotropy"] = config.anisotropy;
      root["video"]["soft_focus"] = options.soft_focus;
      root["video"]["cloth"] = config.enhanced_cloth ? "enhanced" : "original";
 +    root["video"]["day_banner"] = config.day_banner == 1 ? "minimal" : config.day_banner == 2 ? "none" : "original";
-     root["video"]["fov_first"] = Shortest(config.fov_first);
-     root["video"]["fov_third"] = Shortest(config.fov_third);
+@@ -777,4 +803,6 @@
 -    root["audio"]["master_volume"] = Shortest(config.master_volume);
 +    for (auto [key, field] : kVolumeKeys) {
 +        root["audio"][std::string(key).substr(6)] = Shortest(config.*field);
@@ -352,9 +342,7 @@
      root["input"]["mouse_sensitivity"] = Shortest(config.mouse_sensitivity);
 --- a/port/src/platform/config.hpp
 +++ b/port/src/platform/config.hpp
-@@ -70,6 +70,7 @@
-     float             fov_first = 0.0f;           /**< video.fov_first: first-person field of view in degrees across 4:3; 0 keeps the game's. */
-     float             fov_third = 0.0f;           /**< video.fov_third: the same for the camera behind the character. */
+@@ -70,4 +70,5 @@
      bool              enhanced_cloth = false;     /**< video.cloth: false runs the PS2's cloth, true also keeps it out of the body. */
 +    int               day_banner = 0;             /**< video.day_banner: 0 the game's "Adventure Day" banner, 1 small under the clock, 2 none. */
      float             mouse_camera_return = 0.2f; /**< Third-person vertical return after mouse input: 0 holds height, 1 is retail's rate. */
@@ -362,46 +350,23 @@
      bool              discord_rich_presence = true;
 --- a/tools/kazarov/include/audio/mixer.hpp
 +++ b/tools/kazarov/include/audio/mixer.hpp
-@@ -72,6 +72,9 @@
-     // music fades away while the player plays).
-     void SetDuck(int port, float gain);
+@@ -68,4 +68,7 @@
+     void SetVolume(int port, int volume);
  
 +    // The player's volume for one kind of sound (music, effects...), 0 to 1, over everything the game sets.
 +    void SetPortGain(int port, float gain);
 +
-     // 0 to 256, 256 at full scale.
-     void SetVolume(int port, int volume);
+     int Volume(int port) const;
  
-@@ -136,6 +139,7 @@
-         std::array<Channel, kChannels>                  channels;
-         int                                             volume = 0;
-         float                                           duck = 1.0f; // Instruments mod: SetDuck
-+        float                                           gain = 1.0f; // SetPortGain: the player's volume slider
+@@ -130,3 +133,4 @@
          int                                             attribute = 0;
++        float                                           gain = 1.0f; // SetPortGain: the player's volume slider
          int                                             effect_volume = 127;
          int                                             effect_pan = 64;
 --- a/tools/kazarov/src/cpp/audio/mixer.cpp
 +++ b/tools/kazarov/src/cpp/audio/mixer.cpp
-@@ -604,7 +604,7 @@
-             continue;
-         }
-         const Port &port = ports_[voice.port];
--        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck;
-+        float       gain = voice.base_gain * std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * port.gain;
-         double      pitch = voice.base_pitch;
-         int         pan = voice.base_pan;
-         if (voice.effect) {
-@@ -659,7 +659,7 @@
-         const std::int64_t loop_end = track.loop_end > 0 ? std::min(track.loop_end, length) : length;
-         const std::int64_t loop_start = std::clamp<std::int64_t>(track.loop_start, 0, std::max<std::int64_t>(0, loop_end - 1));
-         const double       step = static_cast<double>(track.rate) / rate_;
--        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * track.gain / 32768.0f;
-+        const float        gain = std::clamp(port.volume, 0, kFullPortVolume) / float(kFullPortVolume) * master_ * port.duck * port.gain * track.gain / 32768.0f;
-         for (int i = 0; i < frames; ++i) {
-             if (port.stream_position >= loop_end) {
-                 if (!track.loop) {
-@@ -763,6 +763,14 @@
-     return division > 0 && tempo > 0;
+@@ -213,3 +213,11 @@
+     ports_[port].volume = volume;
  }
  
 +void Mixer::SetPortGain(int port, float gain) {
@@ -412,6 +377,17 @@
 +    ports_[port].gain = std::clamp(gain, 0.0f, 1.0f);
 +}
 +
- void Mixer::SetDuck(int port, float gain) {
-     if (!ValidPort(port)) {
-         return;
+@@ -632,5 +640,6 @@
+             pitch += bend / 8192.0 * range / kFinePerSemitone;
+         }
++        gain *= port.gain; // More Options: the player's slider for this kind of sound
+         const float core_volume = core_volume_[voice.core];
+         if (core_volume != 1.0f) {
+             gain *= core_volume;
+@@ -683,4 +692,4 @@
+             const std::int16_t *b = &track.samples[static_cast<std::size_t>(next) * 2];
+-            out[i * 2] += (a[0] + (b[0] - a[0]) * fraction) * gain;
+-            out[i * 2 + 1] += (a[1] + (b[1] - a[1]) * fraction) * gain;
++            out[i * 2] += (a[0] + (b[0] - a[0]) * fraction) * gain * port.gain;
++            out[i * 2 + 1] += (a[1] + (b[1] - a[1]) * fraction) * gain * port.gain;
+             port.stream_position += step;
