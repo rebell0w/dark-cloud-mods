@@ -4,6 +4,7 @@
 !ps2:dc::game::(anonymous_namespace)::tris
 !ps2:dc::game::(anonymous_namespace)::FindLadder(*)::rungs
 !ps2:dc::game::(anonymous_namespace)::UseModelWalls(*)::model
+!ps2:dc::game::(anonymous_namespace)::UseModelWalls(*)::fence
 !ps2:dc::game::(anonymous_namespace)::TownPickUpPoly(*)::inner
 !ps2:dc::game::(anonymous_namespace)::Invisible(*)::near
 # Caches of the town's models and water, made again from the map's own data on each copy:
@@ -26,3 +27,16 @@
 !ps2:dc::game::(anonymous_namespace)::walkers*
 !ps2:dc::game::(anonymous_namespace)::walker_in*
 !ps2:dc::game::(anonymous_namespace)::walker_body*
+# Modded co-op 0.3.1.16: the chairs (modern_seat.cpp). The scan of the town's chairs is each copy's own, keyed and pointing by
+# its own addresses (the sitting itself, act/seat/from, stays shared). The loaded sitting and climbing motions' arenas hold
+# this PC's buffer addresses: carried, a joiner would load into the host's memory.
+!ps2:dc::game::(anonymous_namespace)::scanned
+!ps2:dc::game::(anonymous_namespace)::scanned_for
+!ps2:dc::game::(anonymous_namespace)::near_seat
+!ps2:dc::game::(anonymous_namespace)::ScanPart(*)::tris
+!ps2:dc::game::(anonymous_namespace)::SitMotions(*)::arena*
+!ps2:dc::game::(anonymous_namespace)::SitMotions(*)::failed
+!ps2:dc::game::(anonymous_namespace)::ClimbMotions(*)::arena*
+!ps2:dc::game::(anonymous_namespace)::ClimbMotions(*)::failed
+!ps2:*ModernSeat*(*)::log
+!ps2:*ScanPart(*)::log

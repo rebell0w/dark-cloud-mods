@@ -12,10 +12,23 @@ index f133ff7..a61b7fb 100644
  /**
   * The part of the screen the event battle's opening wipe has reached.
 diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
-index 6d160c7..781b4d2 100644
+index 9cced83..40e77d4 100644
 --- a/port/src/coop/coop_town.cpp
 +++ b/port/src/coop/coop_town.cpp
-@@ -166,6 +166,8 @@ struct Town {
+@@ -130,6 +130,12 @@ struct EdCameraWallInfo {      // ebattle.cpp (coop-housecam: EdMoveChara's came
+ void EdCameraWalls(CCameraFollow *camera, CEditGround *ground, int shallow, int fishing, int turn_at_once, EdCameraWallInfo *info);
+ // ebattle.cpp (coop-herswing): EdMoveChara's swing round behind its character, run on her camera too
+ void EdCameraSwingBehind(CCameraFollow *camera, float facing, int pressed, int left_clear, int right_clear, int *count);
++// Modern Movement water (modern_water.cpp), modded co-op 0.3.1.15: the town walkers swim as Toan does
++int   ModernWaterPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos, float *velocity, bool on);
++void  ModernWaterStep(const float *pos, float *next, float *fall_y);
++float ModernWaterJump(const float *pos);
++void  ModernWaterWalker(int slot, CCharacter *body);
++bool  ModernWaterSwimming();
+ } // namespace dc::game
+ namespace dc::render {
+ unsigned long PortTextureMisses(); // render/texture_registry.hpp (coop-localfix: her model's draw misses)
+@@ -166,6 +172,8 @@ struct Town {
      float          shadow_light_y = 0.0f; // the light's [1][0] it was drawn under
      float          scene_light_y = 0.0f;  // and the scene's, before EdLimitShadowLight
      int            airborne = 0;     // ticks without a floor under it
@@ -24,7 +37,30 @@ index 6d160c7..781b4d2 100644
      bool           has_ground = false;
      sceVu0FVECTOR  ground = {0.0f, 0.0f, 0.0f, 1.0f}; // the last ground it stood on
      bool           high_camera = false; // standing on a high-camera floor (EdMoveChara's shallow)
-@@ -4573,6 +4575,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+@@ -4550,9 +4558,22 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
+     MoveCheckInfo info;
+ 
++    // Modern Movement water, modded co-op 0.3.1.15: ponds and rivers as Toan's walk has them (ebattle.cpp EdMoveChara), on this
++    // walker's own swimmer's state, in from here to the end of its step (its pose plays in body->Step) and back out there.
++    // GatherTownPolys' WorkBuffer holds 400; the water's room stops short of it, the bodies' few polygons go after.
++    const bool outdoors = !g_indoor.on && EdMoveCharaInfo.interior == 0;
++
++    if (outdoors) {
++        ModernWaterWalker(coop::CurSlot(), body);
++        count = ModernWaterPolys(EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround, polys, count, 360, CurTown().pos,
++                                 CurTown().velocity, true);
++    }
+     count += PartnerBodyPolys(CurTown().pos, CurTown().velocity[0] != 0.0f || CurTown().velocity[2] != 0.0f, &polys[count]); // coop-p2collide, coop-nopush
+ 
+     MoveCheck(CurTown().pos, CurTown().velocity, moved, &info, polys, count, 0);
++    if (outdoors) {
++        ModernWaterStep(CurTown().pos, moved, &CurTown().velocity[1]); // Modern Movement: the water
++    }
+     CurTown().velocity[1] -= 0.1f;
+ 
+     if (CurTown().velocity[1] < -10.0f) {
+@@ -4573,6 +4594,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
      if (info.landed != 0 || floor) {
          CurTown().velocity[1] = 0.0f;
          CurTown().airborne = 0;
@@ -32,7 +68,28 @@ index 6d160c7..781b4d2 100644
          sceVu0CopyVector(CurTown().ground, CurTown().pos);
          CurTown().has_ground = true;
          CurTown().high_camera = info.landed != 0 && info.ground_poly.attr.area_kind == AREA_KIND_HIGH_CAMERA;
-@@ -10936,6 +10939,17 @@ static void TownWalkerStep(int player, bool stand) {
+@@ -4629,6 +4651,10 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     body->motion_type.motion_info->speed = Mutated("townidle") ? 0.0f : 0.05f;
+     int motion = keyCtrl(lx, ly, body->motion_type.motion_info);
+ 
++    if (outdoors && ModernWaterSwimming() && (motion == 1 || motion == 2)) {
++        motion = 0; // Modern Movement: swimming over its idle, not its walk (the swim pose, body->Step below)
++    }
++
+     if (motion != CurTown().motion) {
+         body->motion_no = motion;
+         body->motion_flags = 0;
+@@ -4652,6 +4678,9 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     FootstepNote(body, "her"); // coop-doorfade
+     body->ShadowStep();
+     body->ClothStep(0); // its cloth (Goro's cape) hangs from it, as in the dungeons
++    if (outdoors) {
++        ModernWaterWalker(-1, nullptr); // (Modern Movement: the game's player's water state back)
++    }
+     CurTown().visible = true;
+     CurTown().stood = true; // coop-nopush
+     if (partner_body) {
+@@ -10936,6 +10965,20 @@ static void TownWalkerStep(int player, bool stand) {
      }
      TalkSpotForTest(player); // coop-foldhooks (every walker's)
      PlayerAtForTest(player); // coop-foldhooks (every walker's)
@@ -42,7 +99,10 @@ index 6d160c7..781b4d2 100644
 +        const bool circle = (pad.buttons & kInputCircle) != 0;
 +
 +        if (circle && !CurTown().jump_held && !held && !indoors && CurTown().view == 0 && CurTown().airborne == 0 && CurTown().has_ground) {
-+            CurTown().velocity[1] = 1.6f;
++            // (Modern Movement water, modded co-op 0.3.1.15: out of the water as Toan's jump comes out, its own swimmer's state)
++            ModernWaterWalker(coop::CurSlot(), CurTown().body);
++            CurTown().velocity[1] = 1.6f + ModernWaterJump(CurTown().pos);
++            ModernWaterWalker(-1, nullptr);
 +            CurTown().jumped = true;
 +        }
 +        CurTown().jump_held = circle;
@@ -50,7 +110,7 @@ index 6d160c7..781b4d2 100644
      TownLookStep(player, pad, held, indoors); // coop-townlook
      if (CurTown().view != 0) {
          pad.left_x = pad.left_y = 128; // (its stick looks: the body stands)
-@@ -10957,7 +10971,12 @@ static void TownWalkerStep(int player, bool stand) {
+@@ -10957,7 +11000,12 @@ static void TownWalkerStep(int player, bool stand) {
      if (own && indoors) {
          SeatIndoorCam(pad, held); // (its own copy's own room camera: the room's draw is from it, CoopTownView)
      } else if (own && CurTown().view == 0) { // (coop-townlook: retail steps its follow camera only out of the look)
@@ -65,7 +125,7 @@ index 6d160c7..781b4d2 100644
          TownCamInit(); // (coop-six5 N7: a camera on every copy for its fishing's step to hold; its own copy's steps it, the others' stand)
      }
 diff --git a/port/src/game/ebattle.cpp b/port/src/game/ebattle.cpp
-index 71e817e..efe717d 100644
+index 2e1ff53..e989fe9 100644
 --- a/port/src/game/ebattle.cpp
 +++ b/port/src/game/ebattle.cpp
 @@ -7,8 +7,11 @@
@@ -96,7 +156,7 @@ index 71e817e..efe717d 100644
  #include "texture.hpp"
  
  int CoopTownPartnerWall(float *pos, const float *velocity, dc::game::CCPoly *out); // coop-nopush (port/src/coop/coop_town.cpp)
-@@ -1388,6 +1393,489 @@ int foot = 0;
+@@ -1393,6 +1398,497 @@ int foot = 0;
  
  } // namespace
  
@@ -110,8 +170,8 @@ index 71e817e..efe717d 100644
 +constexpr float kBodyReach = 8.0f;     // MoveCheck looks at most a step plus its width (5) around the feet
 +constexpr float kWallGap = 2.0f;       // model this close to a collision wall makes the wall real
 +constexpr float kTallWall = 10.0f;     // a model wall at least this tall blocks; steps and sills don't
-+constexpr int   kTownPolys = 1200;     // the retail buffer held 400
-+constexpr int   kTownPartPolys = 800;  // leaves room for event points, fishing and villagers
++constexpr int   kTownPolys = 4000;     // the retail buffer held 400 (co-op: was 1200, and the cap below cut out floors in Matataki)
++constexpr int   kTownPartPolys = 3200; // leaves room for event points, fishing and villagers
 +constexpr int   kPickRoom = 4096;      // past kTownPartPolys: one part's pickup, which has no limit of its own
 +constexpr float kTownSized = 1000.0f;  // wider than any building: Norune's surroundings span 2400
 +constexpr float kRockWall = 40.0f;     // the wall at the foot of a rock slope the collision has a hole under
@@ -184,8 +244,11 @@ index 71e817e..efe717d 100644
 +    return !separated(normal);
 +}
 +
-+/** Grass, leaves, lattices (alpha-cut, '__a' flags), glows, lights, effects and shadows don't block. */
-+bool SolidFrameName(const char *raw) {
++/**
++ * Grass, leaves, lattices (alpha-cut, '__a' flags), glows, lights, effects and shadows don't block. With cutout, only
++ * the alpha-cut ones instead: a see-through rail fence (the Mayor's gate deck) keeps its collision wall real.
++ */
++bool SolidFrameName(const char *raw, bool cutout = false) {
 +    const std::string_view name(raw, strnlen(raw, 32));
 +    for (std::string_view skip : {"kusa", "win", "light", "effect", "kage", "func_"}) {
 +        if (name.find(skip) != std::string_view::npos) {
@@ -193,13 +256,14 @@ index 71e817e..efe717d 100644
 +        }
 +    }
 +    const auto flags = name.find("__");
-+    return flags == std::string_view::npos || name.substr(flags + 2).find_first_of("aA") == std::string_view::npos;
++    const bool see_through = flags != std::string_view::npos && name.substr(flags + 2).find_first_of("aA") != std::string_view::npos;
++    return see_through == cutout;
 +}
 +
 +/** The drawn triangles of a model's frame and its children that reach into the box, in world space. */
-+void GatherSolid(CFrame *frame, const CBoxVu0 &box, std::vector<SolidTri> &out) {
++void GatherSolid(CFrame *frame, const CBoxVu0 &box, std::vector<SolidTri> &out, bool cutout = false) {
 +    const short on = frame->attr.draw_on;
-+    const render::Draw3DVisual *built = (on & 1) && SolidFrameName(frame->name) ? FrameBuiltVisual(frame) : nullptr;
++    const render::Draw3DVisual *built = (on & 1) && SolidFrameName(frame->name, cutout) ? FrameBuiltVisual(frame) : nullptr;
 +    if (built != nullptr && !built->solid_indices.empty()) {
 +        sceVu0FMATRIX world;
 +        frame->GetLWMatrix(world);
@@ -230,7 +294,7 @@ index 71e817e..efe717d 100644
 +        return;
 +    }
 +    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
-+        GatherSolid(child, box, out);
++        GatherSolid(child, box, out, cutout);
 +    }
 +}
 +
@@ -364,6 +428,7 @@ index 71e817e..efe717d 100644
 + */
 +int UseModelWalls(CMapParts &part, CCPoly *polys, int first, int count, const CBoxVu0 &box, const float *pos) {
 +    static std::vector<SolidTri> model;
++    static std::vector<SolidTri> fence;  // see-through rails: they keep the game's wall, they are no walls themselves
 +    if ((part.subtype != MAP_PARTS_SUBTYPE_NONE && part.subtype != MAP_PARTS_SUBTYPE_BRIDGE) || part.frame[0] == nullptr ||
 +        count >= kTownPartPolys) {
 +        return count;
@@ -374,6 +439,8 @@ index 71e817e..efe717d 100644
 +    part.frame[0]->SetPosition(part.pos);
 +    part.frame[0]->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
 +    GatherSolid(part.frame[0], box, model);
++    fence.clear();
++    GatherSolid(part.frame[0], box, fence, true);
 +    // Model not built (yet): the game's own walls. Built but none of it near (the Mayor's mound by its
 +    // edge, whose grass is the town ground's): its walls are judged like any other.
 +    if (model.empty() && !HasSolid(part.frame[0])) {
@@ -386,7 +453,7 @@ index 71e817e..efe717d 100644
 +    }
 +    int kept = first;
 +    for (int i = first; i < count; i++) {
-+        if (!IsWall(polys[i]) || !EmptyWall(polys[i], model, pos, body_lo, body_hi)) {
++        if (!IsWall(polys[i]) || !EmptyWall(polys[i], model, pos, body_lo, body_hi) || !EmptyWall(polys[i], fence, pos, body_lo, body_hi)) {
 +            polys[kept++] = polys[i];
 +        }
 +    }
@@ -520,6 +587,7 @@ index 71e817e..efe717d 100644
 +            fixed.frame[0]->SetPosition(fixed.pos);
 +            fixed.frame[0]->SetRotation(fixed.rotation.x, fixed.rotation.y, fixed.rotation.z);
 +            GatherSolid(fixed.frame[0], box, inner);
++            GatherSolid(fixed.frame[0], box, inner, true);
 +        }
 +    }
 +
@@ -586,7 +654,7 @@ index 71e817e..efe717d 100644
  int PortEdMoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *out_info, CCPoly *polys, int poly_num, int mode) {
      auto move = InputGetKeyboardMovement();
      bool walking = viewMode && (move.x || move.y) && !(chara_mode & 3) &&
-@@ -2174,6 +2661,15 @@ void EdFishingStateRanges(void (*add)(void *at, std::size_t bytes, const char *n
+@@ -2180,6 +2676,20 @@ void EdFishingStateRanges(void (*add)(void *at, std::size_t bytes, const char *n
      add(&fishing_wait_cnt, sizeof fishing_wait_cnt, "fishing_wait_cnt", context);
  }
  
@@ -598,11 +666,16 @@ index 71e817e..efe717d 100644
 +int  ModernLadderPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos);
 +void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos, const float *velocity, float ly, bool let_go, float *next,
 +                      float *fall_y);
++// Modern Movement chairs (modern_seat.cpp): sit on them, and they're solid.
++void ModernSeatStep(CEditGround *ground, CMapParts *parts, int parts_count, CMainChara *chara, const float *pos, float lx, float ly,
++                    bool stand_up, float *next, float *fall_y);
++bool ModernSeatOffer(bool press, bool *draw);
++bool ModernSeated();
 +
  void EdMoveChara() {
      static sceVu0FVECTOR reference = {0.0f, 0.0f, 0.0f, 0.0f};
  
-@@ -2305,6 +2801,17 @@ void EdMoveChara() {
+@@ -2311,6 +2821,17 @@ void EdMoveChara() {
          chara->GetVelocity(&jump);
          jump.y = 2.0f;
          chara->SetVelocity(jump);
@@ -620,7 +693,7 @@ index 71e817e..efe717d 100644
      }
  
      sceVu0FVECTOR next;
-@@ -2314,7 +2821,11 @@ void EdMoveChara() {
+@@ -2320,7 +2841,11 @@ void EdMoveChara() {
      int   poly_count = 0;
  
      if (interior == 0) {
@@ -633,7 +706,7 @@ index 71e817e..efe717d 100644
      } else {
          CBoxVu0 box;
          box.max[0] = 20.0f + pos[0];
-@@ -2356,6 +2867,24 @@ void EdMoveChara() {
+@@ -2362,6 +2887,24 @@ void EdMoveChara() {
      velocity[1] = fall.y;
      PortEdMoveCheck(pos, velocity, next, &chara->move_info, polys, poly_count, 0);
  
@@ -658,7 +731,7 @@ index 71e817e..efe717d 100644
      if (EdDebugMoveFlag >= 2) {
          next[0] = pos[0] + velocity[0];
          next[2] = pos[2] + velocity[2];
-@@ -2383,6 +2912,12 @@ void EdMoveChara() {
+@@ -2389,6 +2932,16 @@ void EdMoveChara() {
          chara->move_info.landed = 1;
      }
  
@@ -668,10 +741,14 @@ index 71e817e..efe717d 100644
 +            ModernLadderStep(ground, chara, pos, velocity, ly, PadDown(PAD_CIRCLE) != 0 && key_lock == 0, next, &fall.y); // and ladders
 +        }
 +    }
++    if (EdMoveCharaInfo.fishing == 0 && chara_fishing < ED_FISHING_CAST_START && EdDebugMoveFlag < 2) { // and chairs
++        ModernSeatStep(interior == 0 ? ground : nullptr, EdMoveCharaInfo.parts, EdMoveCharaInfo.parts_count, chara, pos, lx, ly,
++                       (PadDown(PAD_CIRCLE) != 0 || PadDown(0x40) != 0) && key_lock == 0, next, &fall.y);
++    }
      chara->SetPosition(next);
      fall.y += -0.1f;
  
-@@ -2395,10 +2930,11 @@ void EdMoveChara() {
+@@ -2401,10 +2954,11 @@ void EdMoveChara() {
      }
  
      if (chara->move_info.landed != 0) {
@@ -684,7 +761,7 @@ index 71e817e..efe717d 100644
  
          chara->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
          chara_mode &= ~4;
-@@ -2584,7 +3120,7 @@ void EdMoveChara() {
+@@ -2590,7 +3144,7 @@ void EdMoveChara() {
          // The button swings the camera round behind the character over thirty frames.
          // coop-soakfix5: at file scope (EdMoveCharaRotCount), so a resync starts it over on both copies.
          // coop-herswing: split out (EdCameraSwingBehind) so player 2's camera runs it too, on her own count.
@@ -693,11 +770,38 @@ index 71e817e..efe717d 100644
      }
  
      int near_villager = EdSearchNearNPC(chara, EdVillager, 10);
+@@ -2605,7 +3159,9 @@ void EdMoveChara() {
+         EdVillager[near_villager].talk_target = true;
+     }
+ 
+-    if (EdMoveCharaInfo.fishing == 0) {
++    if (EdMoveCharaInfo.fishing == 0 && ModernSeated()) {
++        EdMoveCharaInfo.acted = true; // sitting: X stands him up, nothing else
++    } else if (EdMoveCharaInfo.fishing == 0) {
+         int           acted = false;
+         sceVu0FVECTOR here;
+         sceVu0FVECTOR heading;
+@@ -2681,6 +3237,15 @@ void EdMoveChara() {
+         EdMoveCharaInfo.event_no = event_no;
+         EdMoveCharaInfo.system_event_no = system_event_no;
+         EdMoveCharaInfo.acted = acted;
++
++        // Modern Movement: at a chair, the "!" and X to sit.
++        bool seat_mark = false;
++        if (acted == 0 && near_villager < 0 && poly_event <= 0 && ModernSeatOffer(PadDown(0x40) != 0 && key_lock == 0, &seat_mark)) {
++            EdMoveCharaInfo.acted = true;
++        }
++        if (seat_mark) {
++            EdEventInfo.draw_exclamation_mark = true;
++        }
+     }
+ 
+     EdFishingWeights fishing_weights;
 diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
-index b236924..b460e5e 100644
+index 695a2d9..bf22729 100644
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -132,6 +132,8 @@ void CoopTownFarPassTrace(int i, bool far, float from);
+@@ -133,6 +133,8 @@ void CoopTownFarPassTrace(int i, bool far, float from);
  
  namespace dc::game {
  
@@ -706,7 +810,7 @@ index b236924..b460e5e 100644
  extern int SystemMesWait; // sysmes.cpp (coop-town: the help bar left out, other messages kept)
  
  using namespace dc::dialog;
-@@ -3358,7 +3360,7 @@ void EditMainDraw() {
+@@ -3371,7 +3373,7 @@ void EditMainDraw() {
                      MGMoveImage(&frame, screen, &water, 0, 0, 0);
                      MainCamera.GetRef(ref);
                      zbuf = mgZBuffer;
@@ -1378,12 +1482,533 @@ index 0000000..1c0b9fd
 +}
 +
 +} // namespace dc::game
+diff --git a/port/src/game/modern_seat.cpp b/port/src/game/modern_seat.cpp
+new file mode 100644
+index 0000000..5ec9ca5
+--- /dev/null
++++ b/port/src/game/modern_seat.cpp
+@@ -0,0 +1,515 @@
++// Modern Movement: chairs and benches you can sit on, in towns and in houses. The models don't name their chairs, so
++// they are found by shape: a small piece of furniture with a flat seat at knee height and a back above it. Walk up to
++// one and the "!" shows; X sits Toan down (his sitting motions from the Queens scene, gedit/e03/chara/e228c01d.chr),
++// the stick, X or O stands him up again. Chairs are solid too: he walks round them instead of through them.
++// ebattle.cpp calls ModernSeatStep (the move), ModernSeatOffer (the "!" and X) and ModernSeated.
++
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <unordered_map>
++#include <vector>
++
++#include <libvu0.h>
++
++#include "character.hpp"
++#include "dataalloc.hpp"
++#include "dataread.hpp"
++#include "editground.hpp"
++#include "frame.hpp"
++#include "mapparts.hpp"
++#include "render/draw3d.hpp"
++
++namespace dc::game {
++
++const render::Draw3DVisual *FrameBuiltVisual(CFrame *frame); // visualvu1.cpp (Modern Movement)
++
++namespace {
++
++constexpr float kReach = 3.0f;   // how near the chair he has to stand for the "!"
++constexpr float kBody = 1.8f;    // his body's half width, for walking round chairs
++constexpr float kSitBack = 4.6f; // his feet this far ahead of the seat's middle: the sitting motion puts his hips 4.6 behind his feet
++constexpr int   kSettle = 15;    // steps to step in and turn round onto the seat
++constexpr int   kSitDown = 40;   // the sitting-down motion: 4 frames at 0.1
++constexpr int   kStandUp = 15;
++// Its motions (KEY_START 200 in e228c01d.cfg): sitting down, then sitting still.
++enum : int { kSit = 200, kSitLoop = 202 };
++
++struct Tri {
++    float v[3][3];
++};
++struct Seat {
++    float lo[3], hi[3]; // the chair
++    float at[3];        // the seat's middle, at its top
++    float face[2];      // the way someone sitting on it faces (xz, unit)
++};
++struct PartSeats {
++    float             pos[3] = {}, rot[3] = {};
++    const void       *frame = nullptr;
++    std::vector<Seat> seats;
++};
++
++std::unordered_map<const CMapParts *, PartSeats> scanned;
++const void *scanned_for = nullptr; // the town ground or the house's parts the scan is of
++const Seat *near_seat = nullptr;   // the seat he stands at this step (for the "!")
++
++enum Act { aNone, aSitting, aSeated, aStanding };
++Act   act = aNone;
++int   act_t = 0;
++Seat  seat;              // the one he sits on
++float from[3] = {};      // where he stood
++float yaw_from = 0.0f;
++float floor_y = 0.0f;
++bool  sit_pressed = false;
++
++float Yaw(float dx, float dz) {
++    return std::atan2(dx, dz);
++}
++float TurnToward(float a, float b, float t) {
++    return a + std::remainder(b - a, 6.2831853f) * std::clamp(t, 0.0f, 1.0f);
++}
++
++/** Leaves, grass, lattices, glows, lights, effects and shadows aren't furniture. */
++bool FurnitureName(const char *raw) {
++    char name[33] = {};
++    std::memcpy(name, raw, 32);
++    for (const char *skip : {"kusa", "win", "light", "effect", "kage", "func_"}) {
++        if (std::strstr(name, skip) != nullptr) {
++            return false;
++        }
++    }
++    const char *flags = std::strstr(name, "__");
++    return flags == nullptr || std::strpbrk(flags + 2, "aA") == nullptr;
++}
++
++/** frame and its children's drawn triangles, in world space. */
++void Gather(CFrame *frame, std::vector<Tri> &out) {
++    const short on = frame->attr.draw_on;
++    const render::Draw3DVisual *built = (on & 1) && FurnitureName(frame->name) ? FrameBuiltVisual(frame) : nullptr;
++    if (built != nullptr && !built->solid_indices.empty()) {
++        sceVu0FMATRIX world;
++        frame->GetLWMatrix(world);
++        const auto &index = built->solid_indices;
++        for (std::size_t i = 0; i + 2 < index.size(); i += 3) {
++            Tri  t;
++            bool valid = true;
++            for (int c = 0; c < 3 && valid; c++) {
++                valid = index[i + c] < built->vertices.size();
++                if (valid) {
++                    const float  *p = built->vertices[index[i + c]].position;
++                    sceVu0FVECTOR at = {p[0], p[1], p[2], 1.0f};
++                    sceVu0ApplyMatrix(at, world, at);
++                    std::memcpy(t.v[c], at, sizeof(t.v[c]));
++                }
++            }
++            if (valid) {
++                out.push_back(t);
++            }
++        }
++    }
++    if (on & 2) {
++        return;
++    }
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        Gather(child, out);
++    }
++}
++
++int Find(std::vector<int> &parent, int a) {
++    while (parent[a] != a) {
++        a = parent[a] = parent[parent[a]];
++    }
++    return a;
++}
++
++struct Box {
++    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
++    void Add(const float *p) {
++        for (int k = 0; k < 3; k++) {
++            lo[k] = std::min(lo[k], p[k]);
++            hi[k] = std::max(hi[k], p[k]);
++        }
++    }
++    float Size(int k) const { return hi[k] - lo[k]; }
++};
++
++/** Whether the triangles of one piece of furniture make a seat with a back; fills s. */
++bool SeatOf(const std::vector<const Tri *> &tris, Seat &s) {
++    Box box;
++    for (const Tri *t : tris) {
++        for (const auto &v : t->v) {
++            box.Add(v);
++        }
++    }
++    const float h = box.Size(1), fx = box.Size(0), fz = box.Size(2);
++    if (h < 5.0f || h > 16.0f || std::min(fx, fz) < 2.5f || std::min(fx, fz) > 10.0f || std::max(fx, fz) > 26.0f) {
++        return false;
++    }
++    // The seat: faces turned up (or down: a plank's underside) between a quarter and 70% of its height.
++    float              area = 0.0f, cx = 0.0f, cz = 0.0f;
++    std::vector<float> heights;
++    for (const Tri *t : tris) {
++        const float *a = t->v[0], *b = t->v[1], *c = t->v[2];
++        const float  u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, w[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
++        const float  n[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
++        const float  len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
++        const float  y = (a[1] + b[1] + c[1]) / 3.0f - box.lo[1];
++        if (len < 1e-6f || std::fabs(n[1]) < 0.9f * len || y < 0.25f * h || y > 0.7f * h) {
++            continue;
++        }
++        area += 0.5f * len;
++        cx += 0.5f * len * (a[0] + b[0] + c[0]) / 3.0f;
++        cz += 0.5f * len * (a[2] + b[2] + c[2]) / 3.0f;
++        heights.push_back(y);
++    }
++    if (area < 0.2f * fx * fz) {
++        return false;
++    }
++    std::nth_element(heights.begin(), heights.begin() + heights.size() / 2, heights.end());
++    const float seat_y = heights[heights.size() / 2];
++    // The back: what stands well above the seat, thin across one way.
++    Box   back;
++    float bx = 0.0f, bz = 0.0f;
++    int   above = 0;
++    for (const Tri *t : tris) {
++        for (const auto &v : t->v) {
++            if (v[1] > box.lo[1] + seat_y + 2.5f) {
++                back.Add(v);
++                bx += v[0];
++                bz += v[2];
++                above++;
++            }
++        }
++    }
++    if (above < 4 || std::min(back.Size(0), back.Size(2)) > 0.45f * std::min(fx, fz)) {
++        return false;
++    }
++    cx /= area;
++    cz /= area;
++    const float dx = cx - bx / above, dz = cz - bz / above, d = std::hypot(dx, dz);
++    if (d < 0.3f) {
++        return false;
++    }
++    std::memcpy(s.lo, box.lo, sizeof(s.lo));
++    std::memcpy(s.hi, box.hi, sizeof(s.hi));
++    s.at[0] = cx;
++    s.at[1] = box.lo[1] + seat_y;
++    s.at[2] = cz;
++    s.face[0] = dx / d;
++    s.face[1] = dz / d;
++    return true;
++}
++
++/** The seats of a part's model: its triangles in pieces (by shared corners), small pieces put together where they meet. */
++void ScanPart(CMapParts &part, PartSeats &out) {
++    static std::vector<Tri> tris;
++    tris.clear();
++    for (CFrame *lod : part.frame) {
++        if (lod != nullptr) {
++            lod->SetPosition(part.pos);
++            lod->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
++            Gather(lod, tris);
++            if (!tris.empty()) {
++                break;
++            }
++        }
++    }
++    const int        n = static_cast<int>(tris.size());
++    std::vector<int> parent(n);
++    for (int i = 0; i < n; i++) {
++        parent[i] = i;
++    }
++    std::unordered_map<long long, int> corner;
++    for (int i = 0; i < n; i++) {
++        for (const auto &v : tris[i].v) {
++            const long long key = (static_cast<long long>(std::lround(v[0] * 10.0f)) * 73856093LL) ^
++                                  (static_cast<long long>(std::lround(v[1] * 10.0f)) * 19349663LL) ^
++                                  (static_cast<long long>(std::lround(v[2] * 10.0f)) * 83492791LL);
++            auto [it, fresh] = corner.emplace(key, i);
++            if (!fresh) {
++                parent[Find(parent, i)] = Find(parent, it->second);
++            }
++        }
++    }
++    std::unordered_map<int, int> piece_of; // root -> piece
++    std::vector<Box>             boxes;
++    std::vector<int>             tri_piece(n);
++    for (int i = 0; i < n; i++) {
++        auto [it, fresh] = piece_of.emplace(Find(parent, i), static_cast<int>(boxes.size()));
++        if (fresh) {
++            boxes.emplace_back();
++        }
++        tri_piece[i] = it->second;
++        for (const auto &v : tris[i].v) {
++            boxes[it->second].Add(v);
++        }
++    }
++    // Floors, walls and table tops are wide or tall: what's left is planks, legs and backs.
++    const int        pieces = static_cast<int>(boxes.size());
++    std::vector<int> group(pieces);
++    std::vector<bool> small(pieces);
++    for (int p = 0; p < pieces; p++) {
++        group[p] = p;
++        const Box &b = boxes[p];
++        small[p] = std::min(b.Size(0), b.Size(2)) <= 10.0f && std::max(b.Size(0), b.Size(2)) <= 26.0f && b.Size(1) <= 16.0f;
++    }
++    constexpr float kGap = 0.6f;
++    for (int p = 0; p < pieces; p++) {
++        for (int q = p + 1; q < pieces && small[p]; q++) {
++            bool meet = small[q];
++            for (int k = 0; k < 3 && meet; k++) {
++                meet = boxes[p].lo[k] - kGap <= boxes[q].hi[k] && boxes[q].lo[k] - kGap <= boxes[p].hi[k];
++            }
++            if (meet) {
++                group[Find(group, p)] = Find(group, q);
++            }
++        }
++    }
++    std::unordered_map<int, std::vector<const Tri *>> furniture;
++    for (int i = 0; i < n; i++) {
++        if (small[tri_piece[i]]) {
++            furniture[Find(group, tri_piece[i])].push_back(&tris[i]);
++        }
++    }
++    out.seats.clear();
++    for (const auto &[root, its] : furniture) {
++        Seat s;
++        if (SeatOf(its, s)) {
++            out.seats.push_back(s);
++        }
++    }
++    static const bool log = std::getenv("KZ_SEAT_LOG") != nullptr;
++    if (log && !out.seats.empty()) {
++        std::fprintf(stderr, "seat: %zu in part at %.0f %.0f %.0f\n", out.seats.size(), part.pos[0], part.pos[1], part.pos[2]);
++    }
++}
++
++/** Keeps the seats of the place's parts up to date (two parts scanned a step), and calls each(seat). */
++template <class F>
++void ForSeats(CEditGround *ground, CMapParts *parts, int parts_count, F each) {
++    const void *place = ground != nullptr ? static_cast<const void *>(ground) : static_cast<const void *>(parts);
++    if (place != scanned_for) {
++        scanned.clear();
++        scanned_for = place;
++        act = aNone;
++    }
++    int  budget = 2;
++    auto visit = [&](CMapParts &part) {
++        if (part.handle < 0 || part.frame[0] == nullptr) {
++            return;
++        }
++        PartSeats  &ps = scanned[&part];
++        const float rot[3] = {part.rotation.x, part.rotation.y, part.rotation.z};
++        const bool  same = ps.frame == part.frame[0] && std::memcmp(ps.pos, part.pos, sizeof(ps.pos)) == 0 &&
++                          std::memcmp(ps.rot, rot, sizeof(rot)) == 0;
++        if (!same) {
++            if (budget == 0) {
++                return;
++            }
++            budget--;
++            ScanPart(part, ps);
++            ps.frame = part.frame[0];
++            std::memcpy(ps.pos, part.pos, sizeof(ps.pos));
++            std::memcpy(ps.rot, rot, sizeof(ps.rot));
++        }
++        for (const Seat &s : ps.seats) {
++            each(s);
++        }
++    };
++    if (ground != nullptr) {
++        for (CMapParts &part : ground->parts) {
++            visit(part);
++        }
++        for (CMapParts &part : ground->fixed_parts) {
++            visit(part);
++        }
++    } else {
++        for (int i = 0; i < parts_count; i++) {
++            visit(parts[i]);
++        }
++    }
++}
++
++/** How far feet are from the chair's footprint (0 inside). */
++float Outside(const Seat &s, const float *feet) {
++    const float dx = std::max({s.lo[0] - feet[0], 0.0f, feet[0] - s.hi[0]});
++    const float dz = std::max({s.lo[2] - feet[2], 0.0f, feet[2] - s.hi[2]});
++    return std::hypot(dx, dz);
++}
++
++/** Whether his body, standing at feet, runs into a chair (standing on one is fine). */
++bool InChair(const Seat &s, const float *feet) {
++    return Outside(s, feet) < kBody && feet[1] + 0.5f < s.hi[1] - 1.0f && feet[1] + 12.0f > s.lo[1];
++}
++
++/** Toan's sitting motions, put on him as the game's events do (an event's end takes them off again). */
++bool SitMotions(CCharacter *chara) {
++    if (chara->motion[1] != nullptr && chara->motion_start[1] == kSit) {
++        return true;
++    }
++    static bool           failed = false;
++    static CDataAlloc2<1> arena{-1};
++    if (failed) {
++        return false;
++    }
++    char path[] = "gedit/e03/chara/e228c01d.chr", cfg[] = "e228c01d.cfg";
++    SetDataBuffer(&arena, 0x10000);
++    if (LoadFile2(path, read_buffer, nullptr, 0) != 0) {
++        chara->LoadPackData2(read_buffer, cfg, &arena, 8, &arena, 0);
++    }
++    failed = chara->motion[1] == nullptr || chara->motion_start[1] != kSit;
++    if (failed) {
++        std::fprintf(stderr, "seat: no sitting motions (%s)\n", path);
++    }
++    return !failed;
++}
++
++/** Where his feet go on the seat. */
++void SitSpot(float *at) {
++    at[0] = seat.at[0] + kSitBack * seat.face[0];
++    at[1] = floor_y;
++    at[2] = seat.at[2] + kSitBack * seat.face[1];
++}
++
++} // namespace
++
++bool ModernSeated() {
++    return act != aNone;
++}
++
++/**
++ * After the step (pos -> next), before he is put at next: walking, he goes round chairs, and the seat he stands at is
++ * kept for ModernSeatOffer; sitting, he is held on the seat until the stick, X or O (stand_up) stands him up.
++ * parts / parts_count are a house's (ground is null there).
++ */
++void ModernSeatStep(CEditGround *ground, CMapParts *parts, int parts_count, CMainChara *chara, const float *pos, float lx, float ly,
++                    bool stand_up, float *next, float *fall_y) {
++    static const bool log = std::getenv("KZ_SEAT_LOG") != nullptr;
++    near_seat = nullptr;
++    if (act == aNone) {
++        // Walking: chairs are solid. Into one, he slides along it, or stops (already inside one, he walks out).
++        static std::vector<const Seat *> close;
++        close.clear();
++        float best = 1e9f;
++        sceVu0FVECTOR heading;
++        chara->GetRotation(heading);
++        ForSeats(ground, parts, parts_count, [&](const Seat &s) {
++            if (Outside(s, pos) > 12.0f || std::fabs(pos[1] - s.lo[1]) > 12.0f) {
++                return;
++            }
++            close.push_back(&s);
++            const float out = Outside(s, pos);
++            const float dx = s.at[0] - pos[0], dz = s.at[2] - pos[2], d = std::hypot(dx, dz);
++            const bool  facing = d < 1e-3f || (std::sin(heading[1]) * dx + std::cos(heading[1]) * dz) / d > 0.2f;
++            if (out < kReach && std::fabs(pos[1] - s.lo[1]) < 3.0f && facing && d < best && chara->move_info.landed != 0) {
++                best = d;
++                near_seat = &s;
++            }
++        });
++        auto blocked = [&](const float *feet) {
++            return std::any_of(close.begin(), close.end(), [&](const Seat *s) { return InChair(*s, feet); });
++        };
++        if (blocked(next) && !blocked(pos)) {
++            const float tries[3][2] = {{next[0], pos[2]}, {pos[0], next[2]}, {pos[0], pos[2]}};
++            for (const auto &t : tries) {
++                const float at[3] = {t[0], next[1], t[1]};
++                if (!blocked(at)) {
++                    next[0] = t[0];
++                    next[2] = t[1];
++                    break;
++                }
++            }
++        }
++        if (sit_pressed && near_seat != nullptr) {
++            seat = *near_seat;
++            act = aSitting;
++            act_t = 0;
++            std::memcpy(from, pos, sizeof(from));
++            yaw_from = heading[1];
++            floor_y = pos[1];
++            if (log) {
++                std::fprintf(stderr, "seat: sit at %.1f %.1f %.1f (seat %.1f over the floor)\n", seat.at[0], seat.at[1], seat.at[2],
++                             seat.at[1] - floor_y);
++            }
++        }
++        sit_pressed = false;
++        if (act == aNone) {
++            return;
++        }
++    }
++
++    chara->move_info.landed = 0; // no jump, no walk motion
++    *fall_y = 0.1f;              // the town step takes 0.1 off: none
++    const bool  moves = SitMotions(chara);
++    const float facing = Yaw(seat.face[0], seat.face[1]);
++    float       spot[3];
++    SitSpot(spot);
++    const int t = act_t++;
++    int       motion = kSitLoop, mode = 2;
++    switch (act) {
++    case aSitting: { // steps in and turns round, and sits
++        const float f = std::min(1.0f, (t + 1) / static_cast<float>(kSettle));
++        for (int k = 0; k < 3; k++) {
++            next[k] = from[k] + (spot[k] - from[k]) * f;
++        }
++        chara->SetRotation(0.0f, TurnToward(yaw_from, facing, f), 0.0f);
++        motion = kSit;
++        mode = t == 0 ? 6 : 2;
++        if (t >= kSitDown) {
++            act = aSeated;
++            motion = kSitLoop;
++            mode = 6;
++        }
++        break;
++    }
++    case aSeated:
++        std::memcpy(next, spot, sizeof(spot));
++        chara->SetRotation(0.0f, facing, 0.0f);
++        if (stand_up || std::hypot(lx, ly) > 0.5f) {
++            act = aStanding;
++            act_t = 0;
++            chara->SetMotion(0, 4);
++            if (log) {
++                std::fprintf(stderr, "seat: stand up\n");
++            }
++        }
++        break;
++    case aStanding: { // up and a step forward, off the seat
++        const float f = (t + 1) / static_cast<float>(kStandUp);
++        const float out = std::min(seat.hi[0] - seat.lo[0], seat.hi[2] - seat.lo[2]) * 0.5f + kBody + 0.5f; // clear of the chair
++        next[0] = spot[0] + out * seat.face[0] * f;
++        next[1] = floor_y;
++        next[2] = spot[2] + out * seat.face[1] * f;
++        chara->SetRotation(0.0f, facing, 0.0f);
++        if (t >= kStandUp - 1) {
++            act = aNone;
++            *fall_y = 0.0f;
++            chara->SetMotion(0, 4);
++        }
++        return;
++    }
++    case aNone:
++        break;
++    }
++    chara->SetMotion(moves ? motion : 0, moves ? mode : 0);
++}
++
++/**
++ * In the step's act on the confirm button, when nothing else took it: at a seat the "!" shows (draw), and press
++ * (X) sits him down on the next step. Returns whether it took the button.
++ */
++bool ModernSeatOffer(bool press, bool *draw) {
++    if (act != aNone || near_seat == nullptr) {
++        return false;
++    }
++    *draw = true;
++    if (press) {
++        sit_pressed = true;
++        return true;
++    }
++    return false;
++}
++
++} // namespace dc::game
 diff --git a/port/src/game/modern_water.cpp b/port/src/game/modern_water.cpp
 new file mode 100644
-index 0000000..1ce743f
+index 0000000..a21e184
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1157 @@
+@@ -0,0 +1,1256 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -1436,6 +2061,7 @@ index 0000000..1ce743f
 +constexpr float kBedDepth = 30.0f;  // a dry trench's bed is no deeper than this under its water line
 +constexpr float kStepUp = 6.0f;     // a dry bank rising more than this in a step is a wall to him
 +constexpr float kBodyTop = 17.0f;   // his head, over his feet
++constexpr float kDeckDepth = 40.0f; // a river bed this close under a surface makes it a bridge's deck (a bank's next is the town's underside)
 +constexpr float kDuck = 11.0f;      // his head, ducking under a bridge's beams down in the water or a trench
 +constexpr s16   kSilentFeet = -200; // a floor's foot sound kind that plays nothing (SndPlayFootSound: kind * 4 + 500 < 0)
 +
@@ -1910,6 +2536,27 @@ index 0000000..1ce743f
 +    return best;
 +}
 +
++/**
++ * Whether a deck runs beside wall p: a surface clear of the water with the river bed drawn just below it (a bridge's
++ * planks), so p is the bridge's rail and stays.
++ */
++bool DeckBeside(const CCPoly &p, const float *lo, const float *hi, float level) {
++    const float n = std::hypot(p.normal[0], p.normal[2]);
++    if (n <= 0.0f) {
++        return false;
++    }
++    const float mx = 0.5f * (lo[0] + hi[0]), mz = 0.5f * (lo[2] + hi[2]);
++    for (float side : {3.0f, -3.0f}) {
++        const float x = mx + side * p.normal[0] / n, z = mz + side * p.normal[2] / n;
++        const float top = ModelBelow(x, z, lo[1] + kRim);
++        const float bed = ModelBelow(x, z, top - 4.0f); // under the water (not its own drawn surface) and close
++        if (top > level + 4.0f && bed < level - 2.0f && bed > top - kDeckDepth) {
++            return true;
++        }
++    }
++    return false;
++}
++
 +// His own swimming, turned onto his joints over the idle motion (as Dev Tools' fly pose turns them), with his whole
 +// body leaning from the pelvis: upright treading water when still, flat on the water in a breaststroke when he moves.
 +// Joint axes, as that pose found them: spine, neck and head bend forward about z (back: negative); an upper arm goes out
@@ -1930,6 +2577,58 @@ index 0000000..1ce743f
 +CFrame *hip_left = nullptr, *hip_right = nullptr;
 +CFrame *posed_body = nullptr;
 +float   swim_weight = 0.0f, stroke_weight = 0.0f, swim_clock = 0.0f, stroke_clock = 0.0f;
++
++// Modded co-op 0.3.1.15: co-op's town walkers (players 2-6, coop_town.cpp TownBodyMove) swim too. The state above is one
++// swimmer's; each walker keeps its own copy here, swapped in round its step and its pose (ModernWaterWalker) and back out.
++struct Swimmer {
++    std::vector<Region> regions;
++    bool                follow_sheet = false, follow_wet = false;
++    float               follow_level = 0.0f;
++    std::vector<Tri>    model;
++    bool                model_ready = false;
++    Here                here;
++    bool                was_under = false, down_in = false, soaked = false;
++    float               last_pos[3] = {};
++    int                 tick = 0;
++    bool                swimming = false;
++    float               swim_speed = 0.0f;
++    int                 swim_quiet = 0;
++    Posed               posed[kJoints];
++    Posed               pelvis;
++    CFrame             *hip_left = nullptr, *hip_right = nullptr, *posed_body = nullptr;
++    float               swim_weight = 0.0f, stroke_weight = 0.0f, swim_clock = 0.0f, stroke_clock = 0.0f;
++};
++std::vector<Swimmer> walkers;          // by walker slot
++int                  walker_in = -1;   // whose state is in the globals now (-1: the game's player's)
++CCharacter          *walker_body = nullptr;
++
++void SwapSwimmer(Swimmer &s) {
++    using std::swap;
++    swap(regions, s.regions);
++    swap(follow_sheet, s.follow_sheet);
++    swap(follow_wet, s.follow_wet);
++    swap(follow_level, s.follow_level);
++    swap(model, s.model);
++    swap(model_ready, s.model_ready);
++    swap(here, s.here);
++    swap(was_under, s.was_under);
++    swap(down_in, s.down_in);
++    swap(soaked, s.soaked);
++    std::swap_ranges(last_pos, last_pos + 3, s.last_pos);
++    swap(tick, s.tick);
++    swap(swimming, s.swimming);
++    swap(swim_speed, s.swim_speed);
++    swap(swim_quiet, s.swim_quiet);
++    std::swap_ranges(posed, posed + kJoints, s.posed);
++    swap(pelvis, s.pelvis);
++    swap(hip_left, s.hip_left);
++    swap(hip_right, s.hip_right);
++    swap(posed_body, s.posed_body);
++    swap(swim_weight, s.swim_weight);
++    swap(stroke_weight, s.stroke_weight);
++    swap(swim_clock, s.swim_clock);
++    swap(stroke_clock, s.stroke_clock);
++}
 +
 +constexpr float kFlatLift = 2.2f; // how far his body comes up lying flat: his hips sink to the floor, his back is at the surface
 +
@@ -2274,7 +2973,7 @@ index 0000000..1ce743f
 +        const float   up = n > 0.0f ? p.normal[1] / n : 0.0f;
 +        const Region *r = RegionAt(mid[0], mid[2], 6.0f);
 +        if (r != nullptr && std::fabs(up) < 0.5f && lo[1] < r->level + kRim && hi[1] > r->level + kRim &&
-+            Invisible(ground, p, lo[1] + 3.0f, lo[1] + 25.0f, 1.0f, 1.0f, 5, pos)) {
++            Invisible(ground, p, lo[1] + 3.0f, lo[1] + 25.0f, 1.0f, 1.0f, 5, pos) && !DeckBeside(p, lo, hi, r->level)) {
 +            continue; // an invisible fence on the bank
 +        }
 +        if (r == nullptr && follow_sheet && std::fabs(up) < 0.5f && lo[1] < follow_level + kRim && hi[1] > follow_level + kRim &&
@@ -2368,7 +3067,8 @@ index 0000000..1ce743f
 +    swim_quiet = 0;
 +    swimming = under && next[1] <= here.floor + 1.5f; // at swimming depth, not wading in the shallows
 +    swim_speed = speed;
-+    if (CCharacter *player = EdExchangeInfo.player; swimming && player != nullptr && (player->motion_no == 1 || player->motion_no == 2)) {
++    // (a co-op walker's motion is its walk's own: TownBodyMove holds it to idle while it swims, ModernWaterSwimming)
++    if (CCharacter *player = EdExchangeInfo.player; walker_in < 0 && swimming && player != nullptr && (player->motion_no == 1 || player->motion_no == 2)) {
 +        player->SetMotion(0, 0); // run, walk: he swims over his idle instead
 +    }
 +    float       at[4] = {next[0], here.level + 0.15f, next[2], 1.0f};
@@ -2415,7 +3115,7 @@ index 0000000..1ce743f
 + * the swimming pose over them, eased in and out. Only the town's player.
 + */
 +void ModernWaterPose(CFrame *frame) {
-+    CCharacter *player = EdExchangeInfo.player;
++    CCharacter *player = walker_in >= 0 ? walker_body : EdExchangeInfo.player; // (a co-op walker's own, its state swapped in)
 +    if (frame == nullptr || player == nullptr || frame != player->frame) {
 +        return;
 +    }
@@ -2481,6 +3181,30 @@ index 0000000..1ce743f
 +    AimLimbs(phase, stroke_weight * swim_weight);
 +}
 +
++/**
++ * Modded co-op 0.3.1.15: a co-op town walker's water state in (slot >= 0, its body) for its step and pose, or the game's
++ * player's back (slot -1). Every call with a slot is matched by one with -1 before anything else reads the water.
++ */
++void ModernWaterWalker(int slot, CCharacter *body) {
++    if (walker_in >= 0) {
++        SwapSwimmer(walkers[walker_in]);
++        walker_in = -1;
++        walker_body = nullptr;
++    }
++    if (slot < 0 || body == nullptr) {
++        return;
++    }
++    if (static_cast<int>(walkers.size()) <= slot) {
++        walkers.resize(slot + 1);
++    }
++    SwapSwimmer(walkers[slot]);
++    walker_in = slot;
++    walker_body = body;
++}
++
++/** At swimming depth this step (the state in: a walker's, else the game's player's). */
++bool ModernWaterSwimming() { return swimming; }
++
 +/** Whether he is in the water (fishing: he fell in with the rod, which then goes away). */
 +bool ModernWaterSoaked() { return soaked; }
 +
@@ -2542,7 +3266,7 @@ index 0000000..1ce743f
 +
 +} // namespace dc::game
 diff --git a/port/src/game/visualvu1.cpp b/port/src/game/visualvu1.cpp
-index f359107..afcac98 100644
+index 04847df..92732b7 100644
 --- a/port/src/game/visualvu1.cpp
 +++ b/port/src/game/visualvu1.cpp
 @@ -14,6 +14,7 @@
@@ -2553,7 +3277,7 @@ index f359107..afcac98 100644
  #include "mathutil.hpp"
  #include "mdt.hpp"
  #include "mglib.hpp"
-@@ -1136,4 +1137,10 @@ int CVisualMDTVu1::RemakeData(u_int * /*block*/) {
+@@ -1143,4 +1144,10 @@ int CVisualMDTVu1::RemakeData(u_int * /*block*/) {
      return CreateVUdataFromMDTRemake(vu_data_buffer[Draw3DModelBuffer()], data, 1);
  }
  
@@ -2565,10 +3289,10 @@ index f359107..afcac98 100644
 +
  } // namespace dc::game
 diff --git a/port/src/render/draw3d.hpp b/port/src/render/draw3d.hpp
-index 2a68114..f58314d 100644
+index a449376..3d90fd5 100644
 --- a/port/src/render/draw3d.hpp
 +++ b/port/src/render/draw3d.hpp
-@@ -245,6 +245,7 @@ struct Draw3DVisual {
+@@ -258,6 +258,7 @@ struct Draw3DVisual {
      std::vector<Draw3DStripRun> strip_runs;            /**< Cached merged strip runs. */
      std::vector<gfx::Vertex3D>  vertices;              /**< Vertices as built. */
      std::vector<uint32_t>       indices;               /**< Kept only for immediate (per-frame) visuals. */
@@ -2577,10 +3301,13 @@ index 2a68114..f58314d 100644
       * A shadow mesh's triangles' neighbours across each edge (corner i to i + 1): the one other
       * triangle sharing it, as triangle * 4 + its edge, else -1.
 diff --git a/port/src/render/draw3d_visual.cpp b/port/src/render/draw3d_visual.cpp
-index e0ed086..ae60bd9 100644
+index cc8ecc0..941df0b 100644
 --- a/port/src/render/draw3d_visual.cpp
 +++ b/port/src/render/draw3d_visual.cpp
-@@ -149,5 +149,5 @@
+@@ -152,8 +152,8 @@ void Draw3DFinishVisual(Draw3DVisual &visual) {
+     }
+     visual.mesh = gfx::CreateMesh(visual.vertices, visual.indices);
+     GrassCapture(visual);
 -    visual.indices.clear();
 -    visual.indices.shrink_to_fit();
 +    visual.solid_indices = std::move(visual.indices);
