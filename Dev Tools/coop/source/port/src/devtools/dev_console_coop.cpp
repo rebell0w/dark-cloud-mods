@@ -17,10 +17,12 @@
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -76,7 +78,21 @@ enum Op : std::uint8_t {
     kGold = 10, // b = player (0: everyone), c = Gilda
     kKill = 11, // every monster of the floor falls the game's way
     kPos = 12,  // the host's Toan to a place in the town: b = x + 32768, c = (z + 32768) | facing degrees << 16
+    // Modded co-op 0.3.1.15: the single-player switches, set on every copy on the command's tick
+    kWeather = 13, // c = kWeathers index (the last: back to the forecast); the host sends it again now and then for a joiner
+    kSeason = 14,  // c = kSeasons index (the last: back to the calendar); likewise
+    kDay = 15,     // c = the Adventure Day
+    kRegen = 16,   // god / regen: life and water full, quietly (the host sends it every 20 frames while on)
+    kMap = 17,     // this floor's map, chests and monsters show, as the floor map and the Magical Crystal give them
 };
+
+constexpr std::array<std::string_view, 9> kWeathers = {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
+constexpr std::array<std::string_view, 5> kSeasons = {"spring", "summer", "autumn", "winter", "auto"};
+
+// KZ_WEATHER / KZ_SEASON: the Weather and Seasons mods read them each frame; empty is "not held".
+void SetSwitch(const char *name, std::string_view value) {
+    _putenv_s(name, std::string(value).c_str());
+}
 
 struct Bind {
     std::string key;
@@ -105,6 +121,9 @@ struct Console {
     int                      left_held = 0, right_held = 0, home_held = 0, end_held = 0, pgup_held = 0, pgdn_held = 0;
     std::string              notice;
     int                      notice_frames = 0;
+    int                      weather_held = -1; // (the host's: what it holds, sent again every 600 frames for a joiner)
+    int                      season_held = -1;
+    bool                     regen = false;
 } C;
 
 void Print(std::string_view text) {
@@ -491,6 +510,35 @@ void ApplyAdmin(int sender, const NetCommand &command) {
             std::fprintf(stderr, "console: pos: Toan to %.0f %.0f %.0f\n", at[0], at[1], at[2]);
             break;
         }
+        case kWeather:
+            if (command.c < kWeathers.size()) {
+                SetSwitch("KZ_WEATHER", command.c + 1 == kWeathers.size() ? "" : kWeathers[command.c]);
+                std::fprintf(stderr, "console: weather %s\n", std::string(kWeathers[command.c]).c_str());
+            }
+            break;
+        case kSeason:
+            if (command.c < kSeasons.size()) {
+                SetSwitch("KZ_SEASON", command.c + 1 == kSeasons.size() ? "" : kSeasons[command.c]);
+                std::fprintf(stderr, "console: season %s\n", std::string(kSeasons[command.c]).c_str());
+            }
+            break;
+        case kDay:
+            SaveData->SetDay(static_cast<int>(std::min<std::uint32_t>(command.c, 99999)));
+            if (Me() == sender) {
+                Print(std::format("Adventure Day {}", SaveData->GetDay()));
+            }
+            break;
+        case kRegen:
+            HealAll();
+            break;
+        case kMap:
+            if (mode == GAME_MODE_DUNGEON) {
+                BtEquipMap = BtEquipMasuisyou = 1;
+            }
+            if (Me() == sender) {
+                Print(mode == GAME_MODE_DUNGEON ? "map: this floor's map, chests and monsters show (until the next floor)" : "map works on a dungeon floor");
+            }
+            break;
         case kKill: {
             const int marked = KillAll();
             if (Me() == sender) {
@@ -837,7 +885,7 @@ struct Usage {
     std::string_view text;
 };
 
-constexpr std::array<Usage, 22> kUsage = {{
+constexpr std::array<Usage, 27> kUsage = {{
     {"help ?", "help [command]: every command, or how one works"},
     {"players who", "players: who is in the game, their number and where they are"},
     {"where", "where: your map and where you stand"},
@@ -852,6 +900,11 @@ constexpr std::array<Usage, 22> kUsage = {{
     {"heal", "heal: the host's, with debug_mode: everyone's life and water full, ailments cured"},
     {"gold", "gold [player|all] <0-65535>: the host's, with debug_mode: sets purses (player 1's is the party's money)"},
     {"kill", "kill: the host's, with debug_mode, on a floor: every monster falls the game's way as it comes near"},
+    {"weather", "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: the host's, with debug_mode: everyone's weather"},
+    {"season", "season [spring|summer|autumn|winter|auto]: the host's, with debug_mode: everyone's season (textures on the next map)"},
+    {"day", "day [0-99999]: the Adventure Day (alone: shows it); setting it is the host's, with debug_mode"},
+    {"god regen", "god: the host's, with debug_mode: everyone's life and water stay full until god again"},
+    {"map", "map: the host's, with debug_mode, on a floor: its map, chests and monsters show for everyone"},
     {"exec", "exec <file>: runs its commands, one a line (# comments, wait N); dev_autoexec.txt runs at the start"},
     {"echo", "echo <text>: prints it"},
     {"bind binds", "bind <key> <command>: the key runs it with the console shut (e.g. bind F6 tpaccept); kept in dev_binds.txt"},
@@ -888,17 +941,19 @@ void Help(const std::vector<std::string_view> &args) {
     Print("tpaccept [player]     yes to the last ask (or theirs)   tpdeny [player]    no");
     Print("tp <player>  tphere <player>  tpall   at once, no asking: only with the host's debug_mode on");
     Print("Host, with debug_mode:  give [player|all] <item> [n]   heal   gold [player|all] <n>   kill   pos <x> <z> [facing]");
+    Print("                        weather <kind>   season <name>   day <n>   god   map   (everyone's, on every PC at once)");
     Print("exec <file>   run a file of commands (dev_autoexec.txt runs at start)   echo <text>   clear");
     Print("bind <key> <command>   the key runs it with the console shut (bind alone: list)   unbind <key>");
     Print("Teleports work between players on the same map (a town, a building, a floor).");
 }
 
-constexpr std::array<std::string_view, 22> kCommands = {"help", "players", "where", "tp", "tphere", "tpall", "tpa", "tpahere", "tpaccept", "tpdeny",
-                                                        "give", "heal", "gold", "kill", "exec", "echo", "bind", "unbind", "clear", "close", "?", "exit"};
-constexpr std::size_t kTabCommands = 20; // (not "?" and "exit")
-constexpr std::array<std::string_view, 33> kSinglePlayerOnly = {
-    "items", "regen", "god", "warp", "goto", "unlock", "reach", "story", "atla", "flag", "intflag", "pos", "camera", "cam", "freecam", "flycam",
-    "orbit", "freeze", "pause", "noclip", "fly", "flypose", "fov", "roll", "dof", "smooth", "hud", "campos", "slowmo", "key", "spawn", "photo", "weather"};
+constexpr std::array<std::string_view, 28> kCommands = {"help", "players", "where", "tp", "tphere", "tpall", "tpa", "tpahere", "tpaccept", "tpdeny",
+                                                        "give", "heal", "gold", "kill", "weather", "season", "day", "god", "regen", "map",
+                                                        "exec", "echo", "bind", "unbind", "clear", "close", "?", "exit"};
+constexpr std::size_t kTabCommands = 26; // (not "?" and "exit")
+constexpr std::array<std::string_view, 30> kSinglePlayerOnly = {
+    "items", "warp", "goto", "unlock", "reach", "story", "atla", "flag", "intflag", "pos", "camera", "cam", "freecam", "flycam",
+    "orbit", "freeze", "pause", "noclip", "fly", "flypose", "fov", "roll", "dof", "smooth", "hud", "campos", "slowmo", "key", "spawn", "photo"};
 
 void Execute(std::string_view line) {
     const std::vector<std::string_view> args = Words(line);
@@ -945,6 +1000,38 @@ void Execute(std::string_view line) {
         if (Admin("kill")) {
             Send(kKill, 0);
         }
+    } else if (command == "weather" || command == "season") {
+        const bool weather = command == "weather";
+        const std::string want = args.size() == 2 ? (Lower(args[1]) == "fall" ? std::string("autumn") : Lower(args[1])) : std::string();
+        const auto       &names = weather ? std::span<const std::string_view>(kWeathers) : std::span<const std::string_view>(kSeasons);
+        const auto        found = std::ranges::find(names, want);
+        if (found == names.end()) {
+            Print(weather ? "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: everyone's (sand only in Muska Lacka)"
+                          : "season [spring|summer|autumn|winter|auto]: everyone's (a town's textures change on the next map)");
+        } else if (Admin(command)) {
+            const int index = static_cast<int>(found - names.begin());
+            (weather ? C.weather_held : C.season_held) = index + 1 == static_cast<int>(names.size()) ? -1 : index;
+            Send(weather ? kWeather : kSeason, 0, index);
+            Print(want == "auto" ? std::format("{}: back to the {}", command, weather ? "forecast" : "calendar") : std::format("{} held: {}", command, want));
+        }
+    } else if (command == "day") {
+        int day = 0;
+        if (args.size() == 1 && SaveData != nullptr) {
+            Print(std::format("Adventure Day {}", SaveData->GetDay()));
+        } else if (args.size() != 2 || !ParseInt(args[1], day) || day < 0 || day > 99999) {
+            Print("day [0-99999]: the Adventure Day, everyone's");
+        } else if (Admin("day")) {
+            Send(kDay, 0, day);
+        }
+    } else if (command == "god" || command == "regen") {
+        if (Admin(command)) {
+            C.regen = !C.regen;
+            Print(C.regen ? "regen on: everyone's life and water stay full (again: off)" : "regen off");
+        }
+    } else if (command == "map") {
+        if (Admin("map")) {
+            Send(kMap, 0);
+        }
     } else if (command == "exec") {
         if (args.size() < 2) {
             Print(std::format("exec <file>: paths start in {}", std::filesystem::current_path().string()));
@@ -959,8 +1046,8 @@ void Execute(std::string_view line) {
     } else if (command == "unbind") {
         BindCommand(args, true);
         SaveBinds();
-    } else if (std::ranges::find(kSinglePlayerOnly, command) != kSinglePlayerOnly.end() || command == "map" || command == "ai" ||
-               command == "stat" || command == "weapon" || command == "season" || command == "day") {
+    } else if (std::ranges::find(kSinglePlayerOnly, command) != kSinglePlayerOnly.end() || command == "ai" || command == "stat" ||
+               command == "weapon") {
         Print(std::format("{} is single-player only: in co-op it would change your copy of the world alone and split it from the others'", command));
     } else {
         Print(std::format("unknown command \"{}\" - type help", args[0]));
@@ -1158,6 +1245,18 @@ bool InPlay() {
 
 void CoopConsoleStep() {
     ++C.frames;
+    // Modded co-op 0.3.1.15: the host's held switches again for a joiner (the mods' switches are each game's own, not in its state), and god
+    if (Me() == 1 && SaveData != nullptr && dc::platform::ConfigGet().debug_mode && CoopWorldsTogether()) {
+        if (C.frames % 600 == 0 && C.weather_held >= 0) {
+            Send(kWeather, 0, C.weather_held);
+        }
+        if (C.frames % 600 == 300 && C.season_held >= 0) {
+            Send(kSeason, 0, C.season_held);
+        }
+        if (C.regen && C.frames % 20 == 0) {
+            Send(kRegen, 0);
+        }
+    }
     if (C.notice_frames > 0) {
         --C.notice_frames;
     }
