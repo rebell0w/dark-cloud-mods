@@ -29,6 +29,8 @@ int SeasonNow(); // Seasons mod, render/seasons.cpp: called only with that mod o
 
 namespace dc::game {
 
+bool WeatherOwnsSky(int town); // Weather mod, render/weather.cpp: called only with that mod on (see WeatherDrawsLand)
+
 namespace {
 
 // The season (0 spring, 1 summer, 2 autumn, 3 winter); -1 without the Seasons mod. patches/with/Seasons, applied
@@ -37,33 +39,34 @@ int SeasonShown() {
     return -1;
 }
 
-constexpr int   kRows = 110, kSegments = 1440; // rings outward, steps around
+// Whether the Weather mod draws this town's sky; patches/with/Weather makes this ask it. It then draws the land
+// itself, after its clouds (BackdropDrawLand): drawn before them, the clouds low on the sky showed through the hills
+// as pale patches. The castle stays before them (clouds may pass in front of it).
+bool WeatherDrawsLand(int town) {
+    (void)town;
+    return false;
+}
+
+constexpr int   kRows = 64, kSegments = 720; // rings outward, steps around (broad shapes need no more)
 constexpr float kNear = 1500.0f, kFar = 30000.0f; // the nearest row hides behind the town's rim, under the far ones
 constexpr float kDrawn = 600.0f; // the sphere around the camera it is drawn on (inside the sky dome)
 constexpr float kPi = 3.14159265f;
 
-// How a town's far country looks. Colours are 0-1, lit by day; heights are virtual world units.
+// A town's place in the world, and its castle.
 struct Style {
     float base;      // world y of the land at its foot (below the town's rim)
-    float hills;     // foothill height
-    float mountains; // mountain height
-    float snow;      // snowline (above it, the peaks are white); 0 none
-    float grass[3], rock[3];
-    float forest[3]; // woods on the lower slopes; all 0: none
-    float rise[2];   // the mountains rise from rise[0] to full height at rise[1] out
+    float map[2];    // where the town is on the world map (kRegions' pixels)
     // Where the Dark Heaven Castle hangs, as the game's world map has it: bearing (degrees, north 0, east 90) and
     // distance. East is +x (the sun rises there) and north -z.
     float castle[2];
-    bool  land = true; // false: the castle alone (Queens looks out to sea)
+    bool  land = true; // false: the castle alone (Queens looks out on its sea of cloud)
 };
 
 const Style *StyleOf(int town) {
-    // Norune after the game's early concept art: tall jagged blue-grey ranges close behind the village, snow far
-    // down their faces.
-    static const Style kNorune{-150.0f, 420.0f, 3000.0f, 2700.0f, {0.36f, 0.50f, 0.30f}, {0.24f, 0.33f, 0.58f}, {0.17f, 0.28f, 0.16f}, {5500.0f, 11000.0f}, {41.0f, 45000.0f}};
-    static const Style kMatataki{-150.0f, 520.0f, 3600.0f, 3400.0f, {0.22f, 0.38f, 0.22f}, {0.36f, 0.38f, 0.40f}, {0.10f, 0.20f, 0.11f}, {6000.0f, 14000.0f}, {76.0f, 33000.0f}};
-    static const Style kMuska{-150.0f, 260.0f, 1700.0f, 0.0f, {0.72f, 0.58f, 0.40f}, {0.66f, 0.46f, 0.32f}, {0.0f, 0.0f, 0.0f}, {6000.0f, 14000.0f}, {106.0f, 41600.0f}};
-    static const Style kQueens{-150.0f, 0.0f, 0.0f, 0.0f, {}, {}, {}, {6000.0f, 14000.0f}, {69.0f, 63000.0f}, false};
+    static const Style kNorune{-150.0f, {520.0f, 400.0f}, {41.0f, 45000.0f}};
+    static const Style kMatataki{-150.0f, {500.0f, 600.0f}, {76.0f, 33000.0f}};
+    static const Style kMuska{-150.0f, {440.0f, 750.0f}, {106.0f, 41600.0f}};
+    static const Style kQueens{-150.0f, {295.0f, 490.0f}, {69.0f, 63000.0f}, false};
     switch (town) {
         case TOWN_NORUNE: return &kNorune;
         case TOWN_MATATAKI: return &kMatataki;
@@ -72,6 +75,43 @@ const Style *StyleOf(int town) {
         default: return nullptr; // Yellow Drops is on the moon
     }
 }
+
+// What the land is like in one part of the world.
+struct Terrain {
+    float hills;     // rolling hill height
+    float mountains; // peak height (each peak 35-100% of it)
+    float spread;    // a peak's foot reaches spread x its height
+    float sharp;     // flank shape: over 1 concave (pointed), under 1 rounded
+    float mesa;      // tops cut flat at this share of the peak (1: not cut)
+    float snow;      // snowline (above it the peaks are white); high: none
+    float winter;    // 1: it snows here in winter, 0: never (the desert)
+    float grass[3], rock[3];
+};
+
+// The world as the game's own world map draws it: each region a soft ellipse on that map (pixels of a 1018 x 1022
+// copy, x east, y south), the sea round them. One map pixel is kMapScale world units (Norune to the castle, 344
+// pixels, is the castle's 45000).
+constexpr float kMapScale = 131.0f;
+struct Region {
+    float   x, y, rx, ry;
+    float   edge; // 1: its peaks stand round its edge (a bowl of ranges), 0: all over it
+    Terrain t;
+};
+const Region kRegions[] = {
+    // Norune: green farmland in a bowl of jagged blue-grey ranges, snow on their tops (the early concept art).
+    {540.0f, 360.0f, 170.0f, 150.0f, 1.0f, {650.0f, 2600.0f, 2.0f, 1.5f, 1.0f, 1750.0f, 1.0f, {0.40f, 0.55f, 0.32f}, {0.42f, 0.47f, 0.62f}}},
+    // Matataki: deep green woods, wooded ranges round them.
+    {500.0f, 600.0f, 130.0f, 120.0f, 1.0f, {760.0f, 2000.0f, 2.2f, 1.3f, 1.0f, 9000.0f, 1.0f, {0.20f, 0.36f, 0.20f}, {0.30f, 0.36f, 0.30f}}},
+    // Queens' land: dry red-brown uplands, flat-topped.
+    {280.0f, 460.0f, 130.0f, 220.0f, 0.0f, {500.0f, 1500.0f, 2.4f, 0.8f, 0.7f, 9000.0f, 1.0f, {0.64f, 0.54f, 0.36f}, {0.68f, 0.44f, 0.32f}}},
+    // Muska Lacka: sand.
+    {470.0f, 760.0f, 230.0f, 100.0f, 0.0f, {300.0f, 700.0f, 4.0f, 1.2f, 1.0f, 9000.0f, 0.0f, {0.78f, 0.64f, 0.44f}, {0.72f, 0.54f, 0.38f}}},
+    // The Dark Heaven Castle's land: barren, jagged dark peaks.
+    {760.0f, 720.0f, 140.0f, 180.0f, 0.0f, {600.0f, 3000.0f, 1.8f, 1.9f, 1.0f, 9000.0f, 1.0f, {0.30f, 0.27f, 0.31f}, {0.32f, 0.27f, 0.36f}}},
+    // Round the Demon Shaft: pale rock.
+    {660.0f, 480.0f, 70.0f, 70.0f, 0.0f, {500.0f, 1400.0f, 2.0f, 1.6f, 1.0f, 9000.0f, 1.0f, {0.55f, 0.55f, 0.50f}, {0.62f, 0.60f, 0.58f}}},
+};
+constexpr float kWater[3] = {0.22f, 0.36f, 0.50f};
 
 std::uint32_t Hash(std::uint32_t x) {
     x ^= x >> 16;
@@ -117,37 +157,129 @@ float Fractal(float x, float y, std::uint32_t seed, bool ridged) {
     return sum / total;
 }
 
-// Mountain crests: ridged noise where each finer octave is strongest along the coarser ridges, so spurs and
-// gullies branch off the main crests the way eroded ranges do (plain ridged noise looks like smooth blobs).
-float Ridges(float x, float y, std::uint32_t seed) {
-    float sum = 0.0f, amp = 0.5f, total = 0.0f, weight = 1.0f;
-    for (int octave = 0; octave < 8; octave++) {
-        float n = 1.0f - std::abs(2.0f * Noise(x, y, seed + static_cast<std::uint32_t>(octave) * 1013u) - 1.0f);
-        n *= n * weight;
-        weight = std::clamp(n * 1.8f, 0.0f, 1.0f);
-        sum += amp * n;
-        total += amp;
-        amp *= 0.5f;
-        x *= 2.07f;
-        y *= 2.07f;
+// The regions' terrain at a point of the world map, blended across their borders; `sea` 0 on land .. 1 out at sea.
+Terrain Blend(float mx, float my, float &sea) {
+    Terrain t{};
+    float   total = 0.0f, most = 0.0f;
+    for (const Region &g : kRegions) {
+        const float dx = (mx - g.x) / g.rx, dy = (my - g.y) / g.ry;
+        const float e2 = dx * dx + dy * dy;
+        const float near = std::exp(-2.0f * e2); // 1 at the middle, 0.14 at the edge
+        const float w = near * near * near;      // the nearest region rules: borders blend over a short way
+        const float bowl = g.edge > 0.0f ? Smooth(0.35f, 0.85f, std::sqrt(e2)) : 1.0f;
+        most = std::max(most, near);
+        total += w;
+        t.hills += w * g.t.hills;
+        t.mountains += w * g.t.mountains * bowl;
+        t.spread += w * g.t.spread;
+        t.sharp += w * g.t.sharp;
+        t.mesa += w * g.t.mesa;
+        t.snow += w * g.t.snow;
+        t.winter += w * g.t.winter;
+        for (int c = 0; c < 3; c++) {
+            t.grass[c] += w * g.t.grass[c];
+            t.rock[c] += w * g.t.rock[c];
+        }
     }
-    return sum / total;
+    sea = 1.0f - Smooth(0.08f, 0.2f, most);
+    if (total < 1e-20f) {
+        sea = 1.0f;
+        return Terrain{0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 9000.0f, 0.0f, {kWater[0], kWater[1], kWater[2]}, {kWater[0], kWater[1], kWater[2]}};
+    }
+    t.hills /= total;
+    t.mountains /= total;
+    t.spread /= total;
+    t.sharp /= total;
+    t.mesa /= total;
+    t.snow /= total;
+    t.winter /= total;
+    for (int c = 0; c < 3; c++) {
+        t.grass[c] /= total;
+        t.rock[c] /= total;
+    }
+    return t;
 }
 
-// Height above the foot at a point of the ring (centre 0).
-float Height(const Style &s, float x, float z, std::uint32_t seed) {
-    const float r = std::hypot(x, z);
-    // Warp the ground a little so ranges bend and fork instead of following the noise's grid.
-    const float wx = x + 1800.0f * (Noise(x / 7000.0f, z / 7000.0f, seed + 21u) - 0.5f);
-    const float wz = z + 1800.0f * (Noise(x / 7000.0f, z / 7000.0f, seed + 37u) - 0.5f);
-    const float hills = s.hills * Fractal(wx / 2600.0f, wz / 2600.0f, seed, false) * Smooth(2500.0f, 5000.0f, r);
-    // Ranges with gaps between them (a slow noise sets how high each stretch of mountains gets), sharp crests.
-    const float mass = Fractal(x / 15000.0f, z / 15000.0f, seed ^ 0x51ed27u, false);
-    const float m = Ridges(wx / 8000.0f, wz / 8000.0f, seed ^ 0x9e3779b9u);
-    const float mountains = s.mountains * std::pow(m, 1.25f) * 1.7f * Smooth(0.25f, 0.65f, mass) * Smooth(s.rise[0], s.rise[1], r);
-    // Small knolls and dips everywhere, so no slope is a smooth sheet.
-    const float bumps = 60.0f * (Fractal(x / 500.0f, z / 500.0f, seed + 77u, false) - 0.5f) * Smooth(2000.0f, 4000.0f, r);
-    return hills + mountains + bumps;
+// The peaks round one town, on a grid of kCell squares (x, z from the town): each square may hold a mountain, a
+// summit with two lower shoulders, as high as the land there has them.
+constexpr float kCell = 3000.0f, kExtent = kFar + 7000.0f;
+constexpr int   kCells = static_cast<int>(2.0f * kExtent / kCell) + 1;
+struct Peak {
+    float x = 0.0f, z = 0.0f, h = 0.0f, reach = 0.0f, sharp = 1.0f, mesa = 1.0f, id = 0.0f;
+};
+struct World {
+    float             mx = 0.0f, my = 0.0f; // the town on the world map
+    std::uint32_t     seed = 0;
+    std::vector<Peak> peaks; // 3 per square
+    Terrain           At(float x, float z, float &sea) const { return Blend(mx + x / kMapScale, my + z / kMapScale, sea); }
+};
+
+void MakePeaks(World &w) {
+    w.peaks.assign(static_cast<std::size_t>(kCells * kCells * 3), Peak{});
+    for (int j = 0; j < kCells; j++) {
+        for (int i = 0; i < kCells; i++) {
+            const auto cell = static_cast<std::uint32_t>(j * kCells + i);
+            auto       rnd = [&](std::uint32_t salt) { return static_cast<float>(Hash(w.seed ^ (cell * 2654435761u) ^ salt) & 0xFFFF) / 65535.0f; };
+            if (rnd(0x1u) < 0.3f) {
+                continue; // gaps between the mountains
+            }
+            const float x = -kExtent + (static_cast<float>(i) + 0.2f + 0.6f * rnd(0x2u)) * kCell;
+            const float z = -kExtent + (static_cast<float>(j) + 0.2f + 0.6f * rnd(0x3u)) * kCell;
+            float         sea = 0.0f;
+            const Terrain t = w.At(x, z, sea);
+            // None close to the town: its own hills stand there.
+            const float ph = t.mountains * (0.35f + 0.65f * rnd(0x4u)) * (1.0f - sea) * Smooth(4500.0f, 8500.0f, std::hypot(x, z));
+            if (ph < 60.0f) {
+                continue;
+            }
+            const float turn = 2.0f * kPi * rnd(0x5u);
+            for (int k = 0; k < 3; k++) {
+                const float side = k == 0 ? 0.0f : (k == 1 ? -1.0f : 1.0f) * (0.3f + 0.25f * rnd(0x6u + k));
+                const float off = side * ph * t.spread;
+                Peak       &p = w.peaks[cell * 3 + k];
+                p.h = k == 0 ? ph : ph * (0.5f + 0.3f * rnd(0x8u + k));
+                p.x = x + off * std::cos(turn);
+                p.z = z + off * std::sin(turn);
+                p.reach = p.h * t.spread * (k == 0 ? 1.0f : 0.6f);
+                p.sharp = t.sharp;
+                p.mesa = t.mesa;
+                p.id = static_cast<float>(cell % 997u) + 0.37f * k;
+            }
+        }
+    }
+}
+
+// Height above the foot at a point (x, z from the town). Shapes as a painted backdrop has them, the way the game's
+// own sky is painted: rolling hills, and mountains with clean flanks (each point takes the highest of the peaks
+// near it, so the valleys between them are sharp). Only broad shapes: fine noise on a far mesh reads as smears.
+float Height(const World &w, float x, float z) {
+    const float   r = std::hypot(x, z);
+    float         sea = 0.0f;
+    const Terrain t = w.At(x, z, sea);
+    const float   hills = t.hills * Fractal(x / 3600.0f, z / 3600.0f, w.seed, false) * Smooth(2000.0f, 4500.0f, r);
+    const int     ci = static_cast<int>((x + kExtent) / kCell), cj = static_cast<int>((z + kExtent) / kCell);
+    float         peaks = 0.0f;
+    for (int j = std::max(cj - 2, 0); j <= std::min(cj + 2, kCells - 1); j++) {
+        for (int i = std::max(ci - 2, 0); i <= std::min(ci + 2, kCells - 1); i++) {
+            for (int k = 0; k < 3; k++) {
+                const Peak &p = w.peaks[static_cast<std::size_t>((j * kCells + i) * 3 + k)];
+                if (p.h <= 0.0f) {
+                    continue;
+                }
+                const float dx = x - p.x, dz = z - p.z;
+                const float dl = std::max(std::sqrt(dx * dx + dz * dz), 1.0f);
+                if (dl > p.reach * 1.4f) {
+                    continue;
+                }
+                // Spurs: the foot reaches further on some sides than others.
+                const float d = dl / (p.reach * (0.6f + 0.8f * Noise(3.0f * dx / dl + 5.0f * p.id, 3.0f * dz / dl, w.seed + 3u)));
+                if (d < 1.0f) {
+                    peaks = std::max(peaks, std::min(p.h * std::pow(1.0f - d, p.sharp), p.h * p.mesa));
+                }
+            }
+        }
+    }
+    return (hills + peaks) * (1.0f - sea);
 }
 
 // The light of the hour (EdGetClock, 0-24), as the Weather mod lights its clouds: white by day, warm at dawn and
@@ -169,7 +301,9 @@ struct Ring {
     std::vector<float>         at;    // x y z per vertex, y in the world
     std::vector<float>         own;   // r g b per vertex, 0-1
     std::vector<float>         haze;  // 0 clear .. 1 all fog colour
-    std::vector<std::uint32_t> index; // far rows first: drawn back to front with no depth test
+    std::vector<float>         sky;   // how much of the haze is the sky's blue rather than the fog's (0..1)
+    std::vector<std::uint32_t> index; // the land, far rows first: drawn back to front with no depth test
+    std::vector<std::uint32_t> castle_index; // the castle's, from ring.castle (its vertices come last)
     std::vector<std::uint8_t>  alpha; // per vertex, 128 opaque (the clouds about the castle fade out at their edges)
     std::size_t                castle = 0, castle_end = 0; // the castle's vertices (it bobs)
     std::vector<float>         bob;   // per castle vertex: how much of the bob it takes (its clouds lag behind)
@@ -319,6 +453,7 @@ void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
     }
     std::sort(tris.begin(), tris.end(), [](const Tri &a, const Tri &b) { return a.key > b.key; });
     ring.alpha.resize(ring.haze.size(), 128);
+    ring.sky.resize(ring.haze.size(), 0.0f);
     ring.castle = ring.haze.size();
     for (const Tri &t : tris) {
         for (int k = 0; k < 3; k++) {
@@ -327,6 +462,7 @@ void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
             ring.own.insert(ring.own.end(), {t.rgb[k][0], t.rgb[k][1], t.rgb[k][2]});
             ring.haze.push_back(std::min(0.3f * away / 45000.0f, 0.6f)); // dark against the sky, paler further off
             ring.alpha.push_back(static_cast<std::uint8_t>(128.0f * t.alpha[k]));
+            ring.sky.push_back(0.6f);
             ring.bob.push_back(t.cloud ? 0.35f : 1.0f);
         }
     }
@@ -337,8 +473,15 @@ void Build(Ring &ring, int town, int season, const Style &s) {
     ring = Ring{};
     ring.town = town;
     ring.season = season;
-    const bool winter = season == 3 && s.snow > 0.0f; // the desert keeps its sand
+    const bool winter = season == 3;
     const auto seed = static_cast<std::uint32_t>(0x5eed + town * 7717);
+    World      world;
+    world.mx = s.map[0];
+    world.my = s.map[1];
+    world.seed = seed;
+    if (s.land) {
+        MakePeaks(world);
+    }
     auto       radius = [](int row) { // rows closer together near the foot, where the shapes are biggest on screen
         const float t = static_cast<float>(row) / kRows;
         return kNear + (kFar - kNear) * t * t;
@@ -349,75 +492,70 @@ void Build(Ring &ring, int town, int season, const Style &s) {
         for (int seg = 0; seg <= kSegments; seg++) {
             const float a = 2.0f * kPi * static_cast<float>(seg) / kSegments;
             const float x = r * std::cos(a), z = r * std::sin(a);
-            const float h = Height(s, x, z, seed);
-            const float e = std::max(20.0f, r * kPi / kSegments); // about the mesh's own step: no detail it can't show
-            const float hxm = Height(s, x - e, z, seed), hxp = Height(s, x + e, z, seed);
-            const float hzm = Height(s, x, z - e, seed), hzp = Height(s, x, z + e, seed);
-            const float nx = hxm - hxp, nz = hzm - hzp;
+            float         sea = 0.0f;
+            const Terrain t = world.At(x, z, sea);
+            const float   h = Height(world, x, z);
+            const float e = std::max(40.0f, r * kPi / kSegments); // about the mesh's own step
+            const float nx = Height(world, x - e, z) - Height(world, x + e, z);
+            const float nz = Height(world, x, z - e) - Height(world, x, z + e);
             const float ny = 2.0f * e;
             const float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
-            const float lit = std::max((nx * light_dir[0] + ny * light_dir[1] + nz * light_dir[2]) / nl, 0.0f);
+            const float lit = (nx * light_dir[0] + ny * light_dir[1] + nz * light_dir[2]) / nl;
             const float slope = 1.0f - ny / nl;
-            // Crests catch light, gullies sit in shade (height against the ground about it).
-            const float around = 0.25f * (hxm + hxp + hzm + hzp);
-            const float crease = std::clamp((h - around) / (15.0f + 0.015f * h), -1.0f, 1.0f);
-            const float shade = (0.45f + 0.65f * lit) * (0.88f + 0.22f * crease);
-            const float rocky = std::clamp(Smooth(0.25f, 0.6f, slope) + Smooth(900.0f, 2200.0f, h) * 0.6f - 0.25f * (crease < 0.0f ? -crease : 0.0f), 0.0f, 1.0f);
-            // Woods in patches on the gentler lower slopes, thinning out up to a tree line.
-            const bool  wooded = s.forest[0] + s.forest[1] + s.forest[2] > 0.0f && season != 3;
-            const float trees = wooded ? Smooth(0.45f, 0.6f, Noise(x / 1400.0f, z / 1400.0f, seed + 13u)) * (1.0f - Smooth(700.0f, 1300.0f, h))
-                                             * (1.0f - Smooth(0.35f, 0.55f, slope))
-                                       : 0.0f;
-            // Light and dark bands in the rock (strata), and a fine mottle over everything.
-            const float strata = 0.9f + 0.2f * Noise(h / 70.0f, (x + z) / 3000.0f, seed + 29u);
-            const float mottle = 0.9f + 0.2f * Noise(x / 220.0f, z / 220.0f, seed + 31u);
+            // Two tones, as a painter would: the side to the light and the side away, a soft edge between.
+            const float sun = Smooth(0.1f, 0.9f, lit);
+            const float shade = 0.55f + 0.45f * sun;
+            const float rocky = Smooth(300.0f, 900.0f, h + 900.0f * slope);
             float       snow = 0.0f;
-            if (s.snow > 0.0f) {
-                snow = Smooth(s.snow, s.snow + 350.0f, h + 400.0f * Noise(x / 900.0f, z / 900.0f, seed + 5u)) * (1.0f - Smooth(0.5f, 0.8f, slope));
+            { // clean caps, the line wavering a little and bare on the steepest faces
+                snow = Smooth(t.snow - 120.0f, t.snow + 120.0f, h + 300.0f * (Noise(x / 2500.0f, z / 2500.0f, seed + 5u) - 0.5f) - 500.0f * Smooth(0.6f, 0.85f, slope));
             }
-            if (winter) { // down to the valleys, thinning on steep rock
-                snow = std::max(snow, (0.75f + 0.25f * Noise(x / 700.0f, z / 700.0f, seed + 9u)) * (1.0f - Smooth(0.35f, 0.7f, slope)));
+            if (winter) { // not on the desert
+                snow = std::max(snow, 0.9f * Smooth(0.4f, 0.8f, t.winter) * (1.0f - Smooth(0.55f, 0.8f, slope)));
             }
-            snow *= 1.0f - 0.5f * std::max(crease, 0.0f) * Smooth(0.3f, 0.6f, slope); // wind-blown bare crests, snow lies in the gullies
             for (int c = 0; c < 3; c++) {
                 static constexpr float kAutumn[3] = {0.52f, 0.42f, 0.24f};
-                const float grass = season == 2 && s.snow > 0.0f ? (s.grass[c] + kAutumn[c]) * 0.5f : s.grass[c];
-                const float field = grass + (s.forest[c] - grass) * trees;
-                const float ground = (field + (s.rock[c] * strata - field) * rocky) * mottle;
-                static constexpr float kSnow[3] = {0.86f, 0.91f, 1.0f}; // snow in shade goes blue, as in the concept art
-                const float white = kSnow[c];
-                ring.own.push_back((ground + (white - ground) * snow) * shade);
+                static constexpr float kSnowLit[3] = {0.97f, 0.97f, 1.0f}, kSnowShade[3] = {0.68f, 0.76f, 0.94f}; // shade on snow goes blue
+                const float grass = season == 2 ? t.grass[c] + (kAutumn[c] - t.grass[c]) * 0.5f * t.winter : t.grass[c];
+                const float ground = (grass + (t.rock[c] - grass) * rocky) * shade;
+                const float white = kSnowShade[c] + (kSnowLit[c] - kSnowShade[c]) * sun;
+                const float land = ground + (white - ground) * snow;
+                ring.own.push_back(land + (kWater[c] - land) * Smooth(0.3f, 0.7f, sea));
             }
             ring.at.insert(ring.at.end(), {x, s.base + h, z});
-            // Aerial haze: more with distance, and a little more low down, where the air is thicker.
-            const float far = 1.0f - std::exp(-std::max(r - 3000.0f, 0.0f) / 32000.0f);
-            ring.haze.push_back(std::clamp(far + (1.0f - far) * 0.45f * (1.0f - Smooth(0.0f, 500.0f, h)), 0.0f, 0.88f));
+            // Aerial haze: the land dissolves into pale blue mist with distance, as painted distance does; the peaks
+            // stand clearer than their feet.
+            const float far = 1.0f - std::exp(-std::max(r - 1500.0f, 0.0f) / 5500.0f);
+            ring.haze.push_back((0.1f + 0.75f * far) * (1.0f - 0.4f * Smooth(500.0f, 2500.0f, h)));
+            ring.sky.push_back(0.9f * std::max(Smooth(200.0f, 2000.0f, h), Smooth(1500.0f, 5000.0f, r)));
         }
     }
-    std::vector<std::uint32_t> castle;
-    AddCastle(ring, s, castle);
-    ring.index = castle; // far in the sky: before the land
-    if (!s.land) {
-        return;
-    }
-    for (int row = kRows - 1; row >= 0; row--) {
+    for (int row = kRows - 1; s.land && row >= 0; row--) {
         for (int seg = 0; seg < kSegments; seg++) {
             const auto in0 = static_cast<std::uint32_t>(row * (kSegments + 1) + seg), in1 = in0 + 1;
             const auto out0 = in0 + kSegments + 1, out1 = out0 + 1;
             ring.index.insert(ring.index.end(), {out0, out1, in1, out0, in1, in0});
         }
     }
-    // Flat land under the camera out to the first row: a Georama camera high above the town otherwise looks past
-    // the town's square edges into empty sky.
-    const auto centre = static_cast<std::uint32_t>(ring.haze.size());
-    ring.at.insert(ring.at.end(), {0.0f, s.base, 0.0f});
-    ring.own.insert(ring.own.end(), {s.grass[0], s.grass[1], s.grass[2]});
-    ring.haze.push_back(0.45f);
-    for (int seg = 0; seg < kSegments; seg++) {
-        const auto e0 = static_cast<std::uint32_t>(seg);
-        ring.index.insert(ring.index.end(), {centre, e0, e0 + 1});
+    if (s.land) {
+        // Flat land under the camera out to the first row: a Georama camera high above the town otherwise looks
+        // past the town's square edges into empty sky.
+        const auto centre = static_cast<std::uint32_t>(ring.haze.size());
+        ring.at.insert(ring.at.end(), {0.0f, s.base, 0.0f});
+        float         sea = 0.0f;
+        const Terrain t = world.At(0.0f, 0.0f, sea);
+        ring.own.insert(ring.own.end(), {t.grass[0], t.grass[1], t.grass[2]});
+        ring.haze.push_back(0.45f);
+        ring.sky.push_back(0.0f);
+        for (int seg = 0; seg < kSegments; seg++) {
+            const auto e0 = static_cast<std::uint32_t>(seg);
+            ring.index.insert(ring.index.end(), {centre, e0, e0 + 1});
+        }
     }
-    ring.alpha.resize(ring.haze.size(), 128);
+    AddCastle(ring, s, ring.castle_index);
+    for (auto &k : ring.castle_index) {
+        k -= static_cast<std::uint32_t>(ring.castle);
+    }
 }
 
 std::uint8_t Byte(float v) {
@@ -426,41 +564,58 @@ std::uint8_t Byte(float v) {
 
 } // namespace
 
-void BackdropDraw(int town) {
+namespace {
+
+Ring *Ready(int town) {
     static const bool off = [] {
         const char *v = std::getenv("KZ_BACKDROP");
         return v != nullptr && v[0] == '0';
     }();
     const Style *style = StyleOf(town);
     if (off || style == nullptr) {
-        return;
+        return nullptr;
     }
     static Ring ring;
     if (const int season = SeasonShown(); ring.town != town || ring.season != season) {
         Build(ring, town, season, *style);
+    }
+    return &ring;
+}
+
+int g_frame = 0; // counts BackdropDraw calls: the castle's slow bob
+
+// Draws vertices [first, last) of the ring with `index` (counted from first). `veil` (r g b 0-255, a 0-1), if given,
+// lays a colour over them: the Weather mod's overcast.
+void DrawPart(const Ring &ring, std::size_t first, std::size_t last, const std::vector<std::uint32_t> &index, const float *veil) {
+    if (index.empty()) {
+        return;
     }
     const RenderInfo &info = mgRenderInfo;
     const float       cam[3] = {info.position[0], info.position[1], info.position[2]};
     const float       fog[3] = {static_cast<float>(info.fog_red), static_cast<float>(info.fog_green), static_cast<float>(info.fog_blue)};
     float             light[3];
     HourLight(light);
+    const float drift = 250.0f * std::sin(static_cast<float>(g_frame) * 0.004f);
 
-    static int                        frame = 0;
-    frame++;
     static std::vector<gfx::Vertex3D> v;
-    const size_t                      count = ring.haze.size();
-    v.resize(count);
-    for (size_t k = 0; k < count; k++) {
+    v.resize(last - first);
+    for (size_t k = first; k < last; k++) {
         // The point's direction from the camera, ground-following (x, z relative to the camera already).
-        const float bob = k >= ring.castle && k < ring.castle_end ? ring.bob[k - ring.castle] * 250.0f * std::sin(static_cast<float>(frame) * 0.004f) : 0.0f; // it drifts
+        const float bob = k >= ring.castle && k < ring.castle_end ? ring.bob[k - ring.castle] * drift : 0.0f; // it drifts
         const float d[3] = {ring.at[k * 3], ring.at[k * 3 + 1] + bob - cam[1], ring.at[k * 3 + 2]};
         const float scale = kDrawn / std::max(std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), 1.0f);
-        gfx::Vertex3D &x = v[k];
+        gfx::Vertex3D &x = v[k - first];
         for (int c = 0; c < 3; c++) {
             x.position[c] = cam[c] + d[c] * scale;
             x.normal[c] = c == 1 ? 1.0f : 0.0f;
-            const float h = ring.haze[k];
-            x.color[c] = Byte(255.0f * ring.own[k * 3 + c] * light[c] * (1.0f - h) + fog[c] * h);
+            static constexpr float kSkyHaze[3] = {0.66f, 0.76f, 0.92f}; // the painted sky's pale blue near the horizon
+            const float h = ring.haze[k], b = ring.sky[k];
+            const float air = fog[c] + (255.0f * kSkyHaze[c] * light[c] - fog[c]) * b;
+            float       rgb = 255.0f * ring.own[k * 3 + c] * light[c] * (1.0f - h) + air * h;
+            if (veil != nullptr) {
+                rgb += (veil[c] - rgb) * veil[3];
+            }
+            x.color[c] = Byte(rgb);
         }
         x.uv[0] = x.uv[1] = 0.0f;
         x.color[3] = ring.alpha[k];
@@ -476,7 +631,7 @@ void BackdropDraw(int town) {
     }
     gfx::DrawState state = render::Draw3DState(info, false);
     state.blend = true;
-    state.alpha.a = 0; // (Cs - Cd) * As + Cd with As 1: opaque, whatever the sky left set
+    state.alpha.a = 0; // (Cs - Cd) * As + Cd: the vertex alpha, 128 opaque
     state.alpha.b = 1;
     state.alpha.c = 0;
     state.alpha.d = 1;
@@ -486,7 +641,29 @@ void BackdropDraw(int town) {
     state.cull = gfx::CullMode::None;
     gfx::TextureBinding binding{};
     binding.texture = gfx::kNullTexture;
-    gfx::DrawMeshImmediate(v, ring.index, constants, binding, state, &transform);
+    gfx::DrawMeshImmediate(v, index, constants, binding, state, &transform);
+}
+
+} // namespace
+
+// The end of EdDrawSky (editloop3.cpp): the castle, and the land unless the Weather mod draws it after its clouds.
+void BackdropDraw(int town) {
+    Ring *ring = Ready(town);
+    if (ring == nullptr) {
+        return;
+    }
+    g_frame++;
+    DrawPart(*ring, ring->castle, ring->castle_end, ring->castle_index, nullptr);
+    if (!WeatherDrawsLand(town)) {
+        DrawPart(*ring, 0, ring->castle, ring->index, nullptr);
+    }
+}
+
+// The Weather mod's sky, after its clouds (patches/with/Weather): the land, under its overcast.
+void BackdropDrawLand(int town, const float *veil) {
+    if (Ring *ring = Ready(town); ring != nullptr) {
+        DrawPart(*ring, 0, ring->castle, ring->index, veil);
+    }
 }
 
 } // namespace dc::game

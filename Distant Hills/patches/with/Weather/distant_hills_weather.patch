@@ -1,0 +1,46 @@
+--- a/port/src/render/backdrop.cpp
++++ b/port/src/render/backdrop.cpp
+@@ -43,8 +43,7 @@
+ // itself, after its clouds (BackdropDrawLand): drawn before them, the clouds low on the sky showed through the hills
+ // as pale patches. The castle stays before them (clouds may pass in front of it).
+ bool WeatherDrawsLand(int town) {
+-    (void)town;
+-    return false;
++    return WeatherOwnsSky(town);
+ }
+ 
+ constexpr int   kRows = 64, kSegments = 720; // rings outward, steps around (broad shapes need no more)
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -2467,6 +2467,11 @@
+     SetCloudShadow(town);
+ }
+ 
++// Distant Hills mod (its patches\with\Weather): whether WeatherSky draws this town's sky, and so its far hills.
++bool WeatherOwnsSky(int town) {
++    return InTown(town);
++}
++
+ void WeatherSky(int town) {
+     g_figures_soaked = 0.0f;
+     SetCloudShadow(town);
+@@ -2525,6 +2530,19 @@
+     layer(kFair, kFairLayer[0], kFairLayer[1], 0.9f * (1.0f - w.cloud), 1.0f); // CloudShade's shadows follow these three
+     layer(kGrey, kRainLayer[0], kRainLayer[1], w.cloud * (1.0f - w.storm), bright);
+     layer(kStormy, kRainLayer[0], kRainLayer[1], w.cloud * w.storm, bright);
++    // Distant Hills mod (its patches\with\Weather): the far hills, in front of the clouds low on the sky (drawn
++    // before them, those showed through the hills as pale patches) and under the overcast's grey.
++    {
++        float veil[4];
++        for (int c = 0; c < 3; c++) {
++            const float rain = 150.0f + (c == 2 ? 8.0f : 0.0f), snow = 192.0f + (c == 2 ? 10.0f : 0.0f);
++            const float grey = desert ? (c == 0 ? 205.0f : c == 1 ? 168.0f : 118.0f) : rain + (snow - rain) * w.snow;
++            veil[c] = grey * light[c] * dim;
++        }
++        veil[3] = overcast * (desert ? 0.95f : 0.92f);
++        void BackdropDrawLand(int town, const float *veil); // render/backdrop.cpp
++        BackdropDrawLand(town, veil);
++    }
+     // Lightning: the clouds light up and a bolt forks down to the horizon.
+     if (w.snow < 0.5f) {
+         float azimuth = 0.0f;

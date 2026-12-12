@@ -1,6 +1,6 @@
 --- a/port/src/render/backdrop.cpp
 +++ b/port/src/render/backdrop.cpp
-@@ -36,3 +36,3 @@
+@@ -38,3 +38,3 @@
  int SeasonShown() {
 -    return -1;
 +    return dc::render::SeasonNow();
