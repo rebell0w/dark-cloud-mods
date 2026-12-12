@@ -12,7 +12,7 @@
 +#include "charaheight.hpp" // First Person Combat
  #include "frameattr.hpp"
  #include "gamemode.hpp"
-@@ -113,4 +115,68 @@
+@@ -113,4 +115,79 @@
  }
  
 +// Combat first person (R2): ordinary play - walking, attacks, guard, lock-on, items, being hit - with
@@ -72,7 +72,18 @@
 +    sceVu0ApplyMatrix(dir, rotation, dir);
 +    float flat = std::max(hypotf(dir[0], dir[2]), 0.001f);
 +
-+    sceVu0FVECTOR eye = {pos[0] + kFpAhead * dir[0] / flat, eye_y + BtActStatus.camera_shake_offset, pos[2] + kFpAhead * dir[2] / flat, 1.0f};
++    // Running leans him forward and his head with it, which put his face in front of the eye: the eye keeps the
++    // clearance it has standing ahead of his head (jnt12_1 on Toan; without it, or past 2x, the fixed spot).
++    static char   head_name[] = "jnt12_1";
++    float         ahead = kFpAhead;
++    if (CFrame *head = CharaFrame->SearchFrame(head_name)) {
++        sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f};
++        sceVu0FVECTOR at;
++        head->GetWorldPosition(at, origin);
++        float lean = ((at[0] - pos[0]) * dir[0] + (at[2] - pos[2]) * dir[2]) / flat;
++        ahead = std::clamp(kFpAhead + lean, kFpAhead, 2.0f * kFpAhead);
++    }
++    sceVu0FVECTOR eye = {pos[0] + ahead * dir[0] / flat, eye_y + BtActStatus.camera_shake_offset, pos[2] + ahead * dir[2] / flat, 1.0f};
 +    sceVu0FVECTOR ref = {eye[0] + 10.0f * dir[0], eye[1] + 10.0f * dir[1], eye[2] + 10.0f * dir[2], 1.0f};
 +    NowCamera__3->FollowOff();
 +    NowCamera__3->SetPos(eye);
