@@ -1,8 +1,8 @@
 {
   "name": "Remastered World Map",
-  "version": "0.1",
+  "version": "0.4",
   "author": "rebel",
-  "description": "Content mod: the world map (all six story stages) and its parchment at 4x, 2048 px instead of 512. Same art as the original, nothing redrawn: AI upscaled (Real-ESRGAN), then sharpened with extra local contrast so the towns, forests and coastlines stand out instead of looking blurry. Needs HD Textures (its loader takes the bigger pictures). Remake with dev\\remaster_map.py.",
+  "description": "Code + content mod: a newly drawn, detailed world map of Western Terra at 2048 px instead of the original blurry 512, with the Atla in the middle and Gaffer's Buggy by Norune. Same layout, towns in the same places, so the map's X marks land on them. All six story stages: regions you haven't reached yet stay blank parchment, like in the original. A place's name shows only once that place is unlocked (as its X mark does), so the map never spoils Brownboo, the Moon Factory or the rest. The parchment around the map is upscaled 4x. Needs HD Textures (its loader takes the bigger pictures) and a rebuild (Build & Play). Not for the co-op build yet. Remake with dev\\world_map_clean.py, world_map_nolabels.py, world_map_art.py and world_map_labels.py.",
   "requires": [
     "HD Textures"
   ]

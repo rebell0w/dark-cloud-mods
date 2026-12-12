@@ -1,0 +1,563 @@
+{
+ "size": 2048,
+ "labels": [
+  {
+   "texture": "worldmap_11",
+   "place": 0,
+   "name": "Norune Village",
+   "x": 970,
+   "y": 1329,
+   "file": "w_map_11_0.png",
+   "plain": "w_map_11_0_plain.png"
+  },
+  {
+   "texture": "worldmap_11",
+   "place": 1,
+   "name": "Divine Beast Cave",
+   "x": 882,
+   "y": 1271,
+   "file": "w_map_11_1.png",
+   "plain": "w_map_11_1_plain.png"
+  },
+  {
+   "texture": "worldmap_11",
+   "place": 4,
+   "name": "Brownboo Village",
+   "x": 686,
+   "y": 1267,
+   "file": "w_map_11_4.png",
+   "plain": "w_map_11_4_plain.png"
+  },
+  {
+   "texture": "worldmap_11",
+   "place": 3,
+   "name": "Wise Owl Forest",
+   "x": 755,
+   "y": 1055,
+   "file": "w_map_11_3.png",
+   "plain": "w_map_11_3_plain.png"
+  },
+  {
+   "texture": "worldmap_11",
+   "place": 2,
+   "name": "Matataki Village",
+   "x": 1065,
+   "y": 745,
+   "file": "w_map_11_2.png",
+   "plain": "w_map_11_2_plain.png"
+  },
+  {
+   "texture": "worldmap_12",
+   "place": 0,
+   "name": "Norune Village",
+   "x": 970,
+   "y": 1329,
+   "file": "w_map_12_0.png",
+   "plain": "w_map_12_0_plain.png"
+  },
+  {
+   "texture": "worldmap_12",
+   "place": 1,
+   "name": "Divine Beast Cave",
+   "x": 882,
+   "y": 1271,
+   "file": "w_map_12_1.png",
+   "plain": "w_map_12_1_plain.png"
+  },
+  {
+   "texture": "worldmap_12",
+   "place": 4,
+   "name": "Brownboo Village",
+   "x": 686,
+   "y": 1267,
+   "file": "w_map_12_4.png",
+   "plain": "w_map_12_4_plain.png"
+  },
+  {
+   "texture": "worldmap_12",
+   "place": 3,
+   "name": "Wise Owl Forest",
+   "x": 755,
+   "y": 1055,
+   "file": "w_map_12_3.png",
+   "plain": "w_map_12_3_plain.png"
+  },
+  {
+   "texture": "worldmap_12",
+   "place": 2,
+   "name": "Matataki Village",
+   "x": 1065,
+   "y": 745,
+   "file": "w_map_12_2.png",
+   "plain": "w_map_12_2_plain.png"
+  },
+  {
+   "texture": "worldmap_12",
+   "place": 5,
+   "name": "Queens",
+   "x": 506,
+   "y": 882,
+   "file": "w_map_12_5.png",
+   "plain": "w_map_12_5_plain.png"
+  },
+  {
+   "texture": "worldmap_12",
+   "place": 6,
+   "name": "Shipwreck",
+   "x": 256,
+   "y": 951,
+   "file": "w_map_12_6.png",
+   "plain": "w_map_12_6_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 0,
+   "name": "Norune Village",
+   "x": 970,
+   "y": 1329,
+   "file": "w_map_13_0.png",
+   "plain": "w_map_13_0_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 1,
+   "name": "Divine Beast Cave",
+   "x": 882,
+   "y": 1271,
+   "file": "w_map_13_1.png",
+   "plain": "w_map_13_1_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 4,
+   "name": "Brownboo Village",
+   "x": 686,
+   "y": 1267,
+   "file": "w_map_13_4.png",
+   "plain": "w_map_13_4_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 3,
+   "name": "Wise Owl Forest",
+   "x": 755,
+   "y": 1055,
+   "file": "w_map_13_3.png",
+   "plain": "w_map_13_3_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 2,
+   "name": "Matataki Village",
+   "x": 1065,
+   "y": 745,
+   "file": "w_map_13_2.png",
+   "plain": "w_map_13_2_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 5,
+   "name": "Queens",
+   "x": 506,
+   "y": 882,
+   "file": "w_map_13_5.png",
+   "plain": "w_map_13_5_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 6,
+   "name": "Shipwreck",
+   "x": 256,
+   "y": 951,
+   "file": "w_map_13_6.png",
+   "plain": "w_map_13_6_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 7,
+   "name": "Muska Lacka",
+   "x": 624,
+   "y": 402,
+   "file": "w_map_13_7.png",
+   "plain": "w_map_13_7_plain.png"
+  },
+  {
+   "texture": "worldmap_13",
+   "place": 9,
+   "name": "Sun & Moon Temple",
+   "x": 942,
+   "y": 343,
+   "file": "w_map_13_9.png",
+   "plain": "w_map_13_9_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 0,
+   "name": "Norune Village",
+   "x": 970,
+   "y": 1329,
+   "file": "w_map_14_0.png",
+   "plain": "w_map_14_0_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 1,
+   "name": "Divine Beast Cave",
+   "x": 882,
+   "y": 1271,
+   "file": "w_map_14_1.png",
+   "plain": "w_map_14_1_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 4,
+   "name": "Brownboo Village",
+   "x": 686,
+   "y": 1267,
+   "file": "w_map_14_4.png",
+   "plain": "w_map_14_4_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 3,
+   "name": "Wise Owl Forest",
+   "x": 755,
+   "y": 1055,
+   "file": "w_map_14_3.png",
+   "plain": "w_map_14_3_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 2,
+   "name": "Matataki Village",
+   "x": 1065,
+   "y": 745,
+   "file": "w_map_14_2.png",
+   "plain": "w_map_14_2_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 5,
+   "name": "Queens",
+   "x": 506,
+   "y": 882,
+   "file": "w_map_14_5.png",
+   "plain": "w_map_14_5_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 6,
+   "name": "Shipwreck",
+   "x": 256,
+   "y": 951,
+   "file": "w_map_14_6.png",
+   "plain": "w_map_14_6_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 7,
+   "name": "Muska Lacka",
+   "x": 624,
+   "y": 402,
+   "file": "w_map_14_7.png",
+   "plain": "w_map_14_7_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 9,
+   "name": "Sun & Moon Temple",
+   "x": 942,
+   "y": 343,
+   "file": "w_map_14_9.png",
+   "plain": "w_map_14_9_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 12,
+   "name": "Moon Sea",
+   "x": 1261,
+   "y": 1365,
+   "file": "w_map_14_12.png",
+   "plain": "w_map_14_12_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 10,
+   "name": "Moon Factory",
+   "x": 1623,
+   "y": 1346,
+   "file": "w_map_14_10.png",
+   "plain": "w_map_14_10_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 11,
+   "name": "Yellow Drops",
+   "x": 1555,
+   "y": 1088,
+   "file": "w_map_14_11.png",
+   "plain": "w_map_14_11_plain.png"
+  },
+  {
+   "texture": "worldmap_14",
+   "place": 15,
+   "name": "Demon Shaft",
+   "x": 1269,
+   "y": 748,
+   "file": "w_map_14_15.png",
+   "plain": "w_map_14_15_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 0,
+   "name": "Norune Village",
+   "x": 970,
+   "y": 1329,
+   "file": "w_map_15_0.png",
+   "plain": "w_map_15_0_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 1,
+   "name": "Divine Beast Cave",
+   "x": 882,
+   "y": 1271,
+   "file": "w_map_15_1.png",
+   "plain": "w_map_15_1_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 4,
+   "name": "Brownboo Village",
+   "x": 686,
+   "y": 1267,
+   "file": "w_map_15_4.png",
+   "plain": "w_map_15_4_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 3,
+   "name": "Wise Owl Forest",
+   "x": 755,
+   "y": 1055,
+   "file": "w_map_15_3.png",
+   "plain": "w_map_15_3_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 2,
+   "name": "Matataki Village",
+   "x": 1065,
+   "y": 745,
+   "file": "w_map_15_2.png",
+   "plain": "w_map_15_2_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 5,
+   "name": "Queens",
+   "x": 506,
+   "y": 882,
+   "file": "w_map_15_5.png",
+   "plain": "w_map_15_5_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 6,
+   "name": "Shipwreck",
+   "x": 256,
+   "y": 951,
+   "file": "w_map_15_6.png",
+   "plain": "w_map_15_6_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 7,
+   "name": "Muska Lacka",
+   "x": 624,
+   "y": 402,
+   "file": "w_map_15_7.png",
+   "plain": "w_map_15_7_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 9,
+   "name": "Sun & Moon Temple",
+   "x": 942,
+   "y": 343,
+   "file": "w_map_15_9.png",
+   "plain": "w_map_15_9_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 12,
+   "name": "Moon Sea",
+   "x": 1261,
+   "y": 1365,
+   "file": "w_map_15_12.png",
+   "plain": "w_map_15_12_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 10,
+   "name": "Moon Factory",
+   "x": 1623,
+   "y": 1346,
+   "file": "w_map_15_10.png",
+   "plain": "w_map_15_10_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 11,
+   "name": "Yellow Drops",
+   "x": 1555,
+   "y": 1088,
+   "file": "w_map_15_11.png",
+   "plain": "w_map_15_11_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 15,
+   "name": "Demon Shaft",
+   "x": 1269,
+   "y": 748,
+   "file": "w_map_15_15.png",
+   "plain": "w_map_15_15_plain.png"
+  },
+  {
+   "texture": "worldmap_15",
+   "place": 13,
+   "name": "Dark Heaven Castle",
+   "x": 1519,
+   "y": 382,
+   "file": "w_map_15_13.png",
+   "plain": "w_map_15_13_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 0,
+   "name": "Norune Village",
+   "x": 970,
+   "y": 1329,
+   "file": "w_map_16_0.png",
+   "plain": "w_map_16_0_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 1,
+   "name": "Divine Beast Cave",
+   "x": 882,
+   "y": 1271,
+   "file": "w_map_16_1.png",
+   "plain": "w_map_16_1_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 4,
+   "name": "Brownboo Village",
+   "x": 686,
+   "y": 1267,
+   "file": "w_map_16_4.png",
+   "plain": "w_map_16_4_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 3,
+   "name": "Wise Owl Forest",
+   "x": 755,
+   "y": 1055,
+   "file": "w_map_16_3.png",
+   "plain": "w_map_16_3_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 2,
+   "name": "Matataki Village",
+   "x": 1065,
+   "y": 745,
+   "file": "w_map_16_2.png",
+   "plain": "w_map_16_2_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 5,
+   "name": "Queens",
+   "x": 506,
+   "y": 882,
+   "file": "w_map_16_5.png",
+   "plain": "w_map_16_5_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 6,
+   "name": "Shipwreck",
+   "x": 256,
+   "y": 951,
+   "file": "w_map_16_6.png",
+   "plain": "w_map_16_6_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 7,
+   "name": "Muska Lacka",
+   "x": 624,
+   "y": 402,
+   "file": "w_map_16_7.png",
+   "plain": "w_map_16_7_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 9,
+   "name": "Sun & Moon Temple",
+   "x": 942,
+   "y": 343,
+   "file": "w_map_16_9.png",
+   "plain": "w_map_16_9_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 12,
+   "name": "Moon Sea",
+   "x": 1261,
+   "y": 1365,
+   "file": "w_map_16_12.png",
+   "plain": "w_map_16_12_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 10,
+   "name": "Moon Factory",
+   "x": 1623,
+   "y": 1346,
+   "file": "w_map_16_10.png",
+   "plain": "w_map_16_10_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 11,
+   "name": "Yellow Drops",
+   "x": 1555,
+   "y": 1088,
+   "file": "w_map_16_11.png",
+   "plain": "w_map_16_11_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 15,
+   "name": "Demon Shaft",
+   "x": 1269,
+   "y": 748,
+   "file": "w_map_16_15.png",
+   "plain": "w_map_16_15_plain.png"
+  },
+  {
+   "texture": "worldmap_16",
+   "place": 13,
+   "name": "Dark Heaven Castle",
+   "x": 1519,
+   "y": 382,
+   "file": "w_map_16_13.png",
+   "plain": "w_map_16_13_plain.png"
+  }
+ ]
+}

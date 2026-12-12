@@ -1,0 +1,48 @@
+--- a/port/src/game/battlemenu.cpp
++++ b/port/src/game/battlemenu.cpp
+@@ -7885,6 +7885,8 @@
+ 
+ } // namespace
+ 
++void WorldMapLabels(int unlocked); // Remastered World Map mod, render/world_map_labels.cpp
++
+ int LoadWorldMap() {
+     if (ReadBGSync() == 0) {
+         BG_READ_INFO     *file = GetReadBGFile(0);
+@@ -7912,6 +7914,7 @@
+         BtlMenuTexBlockEnter();
+         TexManager.LoadTextureBlockEX(-1, textures);
+         MenuMoveTex = TexManager.GetTexture("menumove", -1);
++        WorldMapLabels(-1); // Remastered World Map: the map's pictures were loaded again
+ 
+         if (MenuMove.mode == MENU_MOVE_WORLD_MAP_DIRECT) {
+             InitMenuMesSet(MENU_MES_SET_WORLD_MAP, reinterpret_cast<short *>(GetPackFile(reinterpret_cast<u_int *>(file->buffer), "allmenu.mes", nullptr)));
+--- a/port/src/battlemenu/move_menu.cpp
++++ b/port/src/battlemenu/move_menu.cpp
+@@ -1,6 +1,10 @@
+ #include "app/gameloop.hpp"
+ #include "battlemenu/internal.hpp"
+ 
++namespace dc::game {
++void WorldMapLabels(int unlocked); // Remastered World Map mod, render/world_map_labels.cpp
++}
++
+ namespace dc::battlemenu {
+ 
+ using namespace dc::game;
+@@ -139,6 +143,15 @@
+     const int map_alpha = (MenuMove.state == MENU_MOVE_STATE_CLOSE) ? alpha : 0x80;
+     if (MenuMove.ready != 0 && MenuCharaFrame.frame != nullptr) {
+         MenuTextureReload(MenuMove.tex_block);
++        { // Remastered World Map: a place's name shows on the map once it is unlocked (as its X mark does)
++            int unlocked = 0;
++            for (int place = 0; place < 16; place++) {
++                if (TownOrDngPos[place].visited > 0) {
++                    unlocked |= 1 << place;
++                }
++            }
++            WorldMapLabels(unlocked);
++        }
+         MenuPolygonDraw(map_alpha, +[] {
+             MenuCharaFrame.SetScale(2.2f, 2.2f, 2.2f);
+             MenuCharaFrame.SetPosition(mapo);
