@@ -24,8 +24,11 @@
 #include "platform/png_image.hpp"
 #include "render/draw3d.hpp"
 #include "render/texture_registry.hpp"
+#include "texture.hpp"
+#include "textureanime.hpp"
 
 namespace dc::game {
+extern CTextureAnime TexAnime; // editloop.cpp: the town's texture animation
 extern int GameMode; // the town's mode (editmapscript.hpp): 4, 5, 6 and 10 are Georama editing and its menus
 extern float NowTime; // the town's clock (editloop.hpp), 0..12; the hour shown is NowTime * 2 + 10 (InvertTime)
 }
@@ -780,6 +783,7 @@ struct FlatFace {
     float                                p[3][3];
     float                                uv[3][2];
     std::shared_ptr<const GroundPicture> picture; // its texture, to leave out see-through texels (null: solid)
+    bool                                 water = false; // still hides grass, but no bird lands on it
 };
 
 // A bird of a flock that comes down near the player (world space).
@@ -838,6 +842,7 @@ struct Cover {
     float                                lo[2], hi[2]; // x/z box
     const void                          *owner;
     std::uint64_t                        key = 0; // its drawing (CoverOwner::placed)
+    bool                                 water = false;
 };
 struct CoverOwner {
     std::set<std::uint64_t>         placed;  // its drawings that cover
@@ -963,6 +968,7 @@ bool MakeCover(const FlatFace &f, const float *m, Cover &c) {
     c.lo[1] = std::min({c.w[0][2], c.w[1][2], c.w[2][2]});
     c.hi[1] = std::max({c.w[0][2], c.w[1][2], c.w[2][2]});
     c.picture = f.picture;
+    c.water = f.water;
     return true;
 }
 
@@ -1250,6 +1256,29 @@ bool DimPicture(const GroundPicture &picture) {
     return light * 100 < picture.rgba.size() / 4;
 }
 
+// The towns' water: Norune's river, Queens' sea and canal, Muska Lacka's pond by name (the shader packs' list), and
+// anything the town's texture animation moves (texanime.cfg: Matataki's waterfall and streams, Norune's river).
+bool WaterTexture(const std::string &name) {
+    static constexpr std::string_view kWater[] = {"e01b20", "e01b21", "e01b22", "e01b23", "e03b07",
+                                                  "e03b11", "e03b12", "e03b13", "e03b14", "e04b03"};
+    if (std::find(std::begin(kWater), std::end(kWater), Lower(name)) != std::end(kWater)) {
+        return true;
+    }
+    std::string               copy(name);
+    const dc::game::CTexture *texture = dc::game::TexManager.GetTexture(copy.data(), -1);
+    if (texture == nullptr) {
+        return false;
+    }
+    for (const dc::game::CTexAnimeData *record : dc::game::TexAnime.first) {
+        for (; record != nullptr; record = record->next) {
+            if ((record->second_texture.tex0 & 0x3FFF) == (texture->tex0 & 0x3FFF)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // A strip's faces lying flat facing up (in the visual's own space), added to `out`.
 void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, std::vector<FlatFace> &out) {
     std::shared_ptr<const GroundPicture> picture = Picture(Lower(strip.texture_name));
@@ -1258,6 +1287,10 @@ void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, std::vector
             std::fprintf(stderr, "grass: %s is a light or a shadow laid on the ground: covers nothing\n", strip.texture_name.c_str());
         }
         return;
+    }
+    const bool water = WaterTexture(strip.texture_name);
+    if (water && std::getenv("KZ_GRASS_LOG") != nullptr) {
+        std::fprintf(stderr, "grass: %s is water: no bird lands on it\n", strip.texture_name.c_str());
     }
     for (uint32_t i = strip.first_index; i + 2 < strip.first_index + strip.index_count && i + 2 < visual.indices.size(); i += 3) {
         FlatFace f{};
@@ -1277,6 +1310,7 @@ void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, std::vector
             continue;
         }
         f.picture = picture;
+        f.water = water;
         out.push_back(std::move(f));
     }
 }
@@ -2050,16 +2084,18 @@ bool CoverHeight(const Cover &c, float x, float z, float &y) {
 }
 
 // The top of the solid flat things (roads, decks, crate tops: the covers) at world (x, z) with heights in [lo, hi],
-// or NaN. With g_cover_mutex held.
+// or NaN, also when that top is water (a river bed under it is no perch). With g_cover_mutex held.
 float CoverTopLocked(float x, float z, float lo, float hi) {
     float best = std::numeric_limits<float>::quiet_NaN();
+    bool  wet = false;
     for (const Cover &c : g_covers) {
         float y;
         if (CoverHeight(c, x, z, y) && y >= lo && y <= hi && !(y <= best) && UnderCover(c, x, y, z)) {
             best = y;
+            wet = c.water;
         }
     }
-    return best;
+    return wet ? std::numeric_limits<float>::quiet_NaN() : best;
 }
 
 float CoverTop(float x, float z, float lo, float hi) {
@@ -2074,7 +2110,7 @@ bool PickSpot(Flock &f, const float player[3], const float ahead[2], float out[3
     for (const Cover &c : g_covers) {
         const float cx = (c.lo[0] + c.hi[0]) * 0.5f - player[0], cz = (c.lo[1] + c.hi[1]) * 0.5f - player[2];
         const float d = std::sqrt(cx * cx + cz * cz), dy = c.w[0][1] - player[1];
-        if (d > 30.0f && d < 115.0f && dy > -12.0f && dy < 40.0f && (c.hi[0] - c.lo[0]) * (c.hi[1] - c.lo[1]) > 4.0f) {
+        if (!c.water && d > 30.0f && d < 115.0f && dy > -12.0f && dy < 40.0f && (c.hi[0] - c.lo[0]) * (c.hi[1] - c.lo[1]) > 4.0f) {
             near.push_back(&c);
         }
     }
