@@ -1,0 +1,16 @@
+--- a/port/src/game/fishing_overhaul.cpp
++++ b/port/src/game/fishing_overhaul.cpp
+@@ -31,8 +31,12 @@
+ #include "ui/framework.hpp"
+ 
++namespace dc::render {
++int SeasonNow(); // Seasons mod, render/seasons.cpp
++}
++
+ namespace dc::game {
+ 
+ // What the Seasons mod says (0 spring .. 3 winter), or -1 without it. patches\with\Seasons fills it in.
+ int FishingSeason() {
+-    return -1;
++    return dc::render::SeasonNow();
+ }
