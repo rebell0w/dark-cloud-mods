@@ -122,7 +122,7 @@
      }
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1179 @@
+@@ -0,0 +1,1182 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -568,7 +568,10 @@
 +    return texture;
 +}
 +
-+float Random() { return static_cast<float>(std::rand() % 32768) / 32768.0f; } // the game's rand() runs to 2^31
++// A splash is a picture: its numbers are each copy's own, never the game's rand() (in co-op a walker's splash fell on other
++// ticks on each PC, so the lockstep's random numbers parted: OUT OF SYNC in the town's ponds).
++unsigned splash_seed = 0x2545f491u;
++float    Random() { splash_seed = splash_seed * 1664525u + 1013904223u; return static_cast<float>(splash_seed >> 8) / 16777216.0f; }
 +
 +/** Drops thrown up and out all round from the surface, then falling back. */
 +void Splash(const float *at, int drops, float strength) {

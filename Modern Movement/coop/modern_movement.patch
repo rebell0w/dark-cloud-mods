@@ -2099,7 +2099,7 @@ new file mode 100644
 index 0000000..96a4b68
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1277 @@
+@@ -0,0 +1,1280 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -2545,7 +2545,10 @@ index 0000000..96a4b68
 +    return texture;
 +}
 +
-+float Random() { return static_cast<float>(std::rand() % 32768) / 32768.0f; } // the game's rand() runs to 2^31
++// A splash is a picture: its numbers are each copy's own, never the game's rand() (in co-op a walker's splash fell on other
++// ticks on each PC, so the lockstep's random numbers parted: OUT OF SYNC in the town's ponds).
++unsigned splash_seed = 0x2545f491u;
++float    Random() { splash_seed = splash_seed * 1664525u + 1013904223u; return static_cast<float>(splash_seed >> 8) / 16777216.0f; }
 +
 +/** Drops thrown up and out all round from the surface, then falling back. */
 +void Splash(const float *at, int drops, float strength) {
@@ -3389,14 +3392,15 @@ index 04847df..92732b7 100644
  #include "mathutil.hpp"
  #include "mdt.hpp"
  #include "mglib.hpp"
-@@ -1143,4 +1144,10 @@ int CVisualMDTVu1::RemakeData(u_int * /*block*/) {
+@@ -1143,4 +1144,11 @@ int CVisualMDTVu1::RemakeData(u_int * /*block*/) {
      return CreateVUdataFromMDTRemake(vu_data_buffer[Draw3DModelBuffer()], data, 1);
  }
  
-+// Modern Movement (ebattle.cpp): the built geometry a model frame draws, or null.
++// Modern Movement (ebattle.cpp): the built geometry a model frame draws, or null. Made ready as its draw makes it (co-op:
++// after a state set a copy's records stay stale till its own camera draws them, so each PC's walls were different).
 +const render::Draw3DVisual *FrameBuiltVisual(CFrame *frame) {
 +    CVisualVu1 *visual = static_cast<CFrameVu1 *>(frame)->visual;
-+    return visual != nullptr && visual->vu_data != nullptr ? render::Draw3DFindVisual(visual->vu_data) : nullptr;
++    return visual != nullptr && visual->vu_data != nullptr ? render::Draw3DEnsureVisual(visual, visual->vu_data) : nullptr;
 +}
 +
  } // namespace dc::game
