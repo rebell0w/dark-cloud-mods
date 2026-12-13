@@ -442,3 +442,14 @@ index e0ed086..ef0e6ce 100644
 +                BackroomsBinding(TexManager.GetTexture(handle)->name, binding, constants, state); // Beyond the Walls: Level 0
                  u_long tex1 = strip.tex1 ? strip.tex1 : *reinterpret_cast<const u_long *>(&mgTEX1Env);
                  binding.filter = (tex1 >> 5) & 1 ? gfx::Filter::Linear : gfx::Filter::Nearest;
+diff --git a/port/src/game/shot_freefuncs.cpp b/port/src/game/shot_freefuncs.cpp
+--- a/port/src/game/shot_freefuncs.cpp
++++ b/port/src/game/shot_freefuncs.cpp
+@@ -27,2 +27,3 @@
+ #include "dungeonmap.hpp"
++#include "backrooms.hpp" // Beyond the Walls
+ #include "frame.hpp"
+@@ -951,2 +952,3 @@
+     TEIGIImgLoad(read_buffer, &MapModelBuffer);
+     TEIGIMdsLoad(read_buffer, 0);
++    BackroomsLighting(); // Beyond the Walls (after the map file's lights are applied; the lights are each copy's, out of the compare)
