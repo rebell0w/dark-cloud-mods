@@ -1,0 +1,467 @@
+diff --git a/port/src/coop/coop_audio.cpp b/port/src/coop/coop_audio.cpp
+index 3b05237..8bc3d0c 100644
+--- a/port/src/coop/coop_audio.cpp
++++ b/port/src/coop/coop_audio.cpp
+@@ -919,6 +919,37 @@ bool HelpCallMemberSound(int member, int se_no) {
+     return true;
+ }
+ 
++// Modern Movement, modded co-op 0.3.1.20: a town walker's voice (its jump's shout), from its own member's voice set, placed where it
++// stands (as PartnerSound places the dungeon partner's), on the copy whose player is nearest when copies share an output.
++bool WalkerVoice(int member, int se_no, const float *at) {
++    if (member < 0 || member > 5 || se_no < 400 || se_no >= 500 || !SplitHears(at, se_no, "walker")) {
++        return false;
++    }
++    float volume;
++    float pan;
++    PlacedVolPan(se_no, &volume, &pan, at, kNear, kFar);
++    if (now_voice_set == member) {
++        SndSePlay(se_no, volume, pan, 0);
++        return true;
++    }
++    if (g_help_set != member) {
++        if (g_help_set >= 0) {
++            SoundCoopReleaseVoice(g_help_set);
++            g_help_set = -1;
++        }
++        if (!SoundCoopLoadVoice(member)) {
++            return false;
++        }
++        g_help_set = member;
++    }
++    const SND_SE_INFO *info = voice_info[member] != nullptr ? &voice_info[member][se_no - 400] : nullptr;
++    if (info == nullptr || info->bank < 0) {
++        return false;
++    }
++    SoundCoopVoice(member, info->bank, info->prog, HardwarePan(pan), Level(info, -1, volume));
++    return true;
++}
++
+ bool HelpCallSound(int player, int se_no) {
+     if (player == ResidentPlayer()) {
+         SndSePlay(se_no, -1, 0);
+diff --git a/port/src/coop/coop_audio.hpp b/port/src/coop/coop_audio.hpp
+index 4683c2f..1bd0478 100644
+--- a/port/src/coop/coop_audio.hpp
++++ b/port/src/coop/coop_audio.hpp
+@@ -149,6 +149,7 @@ void PropellerStops();
+ // coop-downrevive: a downed player's call for help heard on this copy (coop_deathmenu): its member's voice, flat; false: no such sound.
+ bool HelpCallSound(int player, int se_no);
+ bool HelpCallMemberSound(int member, int se_no); // (a call heard from apart: by its member, flat)
++bool WalkerVoice(int member, int se_no, const float *at); // Modern Movement: a town walker's jump shout, placed
+ 
+ // coop-atlaopen: player 2's chest and Atla presentations' special sounds (retail's SndSPSePlay: the acquired jingle,
+ // the Atla's chime), from her own special set on kCoopSpecialPort, so player 1's (the game's MIDI_PORT_SE_SPECIAL set)
+diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
+index 38a5cbc..474d1f2 100644
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -137,6 +137,13 @@ float ModernWaterJump(const float *pos);
+ void  ModernWaterWalker(int slot, CCharacter *body);
+ bool  ModernWaterSwimming();
+ bool  ModernWaterAt(CEditGround *ground, float x, float z); // modded co-op 0.3.1.16: the ledge guard lets him into the water
++// Modern Movement, modded co-op 0.3.1.20: the walkers walk as Toan does: the town's walls (ebattle.cpp), its ladders (modern_ladder.cpp)
++int   ModernTownPolys(CEditGround *ground, CCPoly *polys, const float *pos);
++bool  ModernBodyFits(const float *feet);
++int   ModernLadderPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos);
++void  ModernLadderWalker(int slot);
++int   ModernLadderWalkerStep(CEditGround *ground, CCharacter *body, bool *landed, const float *pos, const float *velocity, float ly, bool let_go,
++                             float *next, float *fall_y);
+ } // namespace dc::game
+ namespace dc::render {
+ unsigned long PortTextureMisses(); // render/texture_registry.hpp (coop-localfix: her model's draw misses)
+@@ -175,6 +182,8 @@ struct Town {
+     int            airborne = 0;     // ticks without a floor under it
+     bool           jump_held = false; // Modern Movement: Circle was down at its last step (a jump takes a fresh press)
+     bool           jumped = false;    // Modern Movement: in the air from a jump (Circle does not swing its camera)
++    bool           let_go = false;    // Modern Movement: Circle pressed this step (lets go of a ladder)
++    int            ladder_motion = -1; // Modern Movement: on a ladder, the motion its body shows (-1: its walk's)
+     bool           has_ground = false;
+     sceVu0FVECTOR  ground = {0.0f, 0.0f, 0.0f, 1.0f}; // the last ground it stood on
+     bool           high_camera = false; // standing on a high-camera floor (EdMoveChara's shallow)
+@@ -4557,27 +4566,67 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+                                  0.0f);
+     }
+ 
++    // Modern Movement water, modded co-op 0.3.1.15: ponds and rivers as Toan's walk has them (ebattle.cpp EdMoveChara), on this
++    // walker's own swimmer's state, in from here to the end of its step (its pose plays in body->Step) and back out there.
++    // Modded co-op 0.3.1.20: outdoors its walls are Toan's too (ModernTownPolys: the buildings' models, so it goes under the mayor's
++    // stair, up to a chair and over a rail; the props), in a buffer of their size (Toan's: 4000, and one part's pickup past it), and
++    // the windmill's ladder climbs, on its own climber's state.
++    const bool    outdoors = !g_indoor.on && EdMoveCharaInfo.interior == 0;
++    CEditGround  *ground = EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround;
++    constexpr int kWalkerPolys = 4000;
+     CCPoly       *polys;
+-    int           count = GatherTownPolys(CurTown().pos, &polys);
++    int           count;
++
++    if (outdoors) {
++        static std::vector<CCPoly> walker_polys(kWalkerPolys + 4096 + 64);
++        polys = walker_polys.data();
++        count = ModernTownPolys(ground, polys, CurTown().pos);
++    } else {
++        count = GatherTownPolys(CurTown().pos, &polys);
++    }
+     sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
+     MoveCheckInfo info;
+ 
+-    // Modern Movement water, modded co-op 0.3.1.15: ponds and rivers as Toan's walk has them (ebattle.cpp EdMoveChara), on this
+-    // walker's own swimmer's state, in from here to the end of its step (its pose plays in body->Step) and back out there.
+-    // GatherTownPolys' WorkBuffer holds 400; the water's room stops short of it, the bodies' few polygons go after.
+-    const bool outdoors = !g_indoor.on && EdMoveCharaInfo.interior == 0;
+-
+     if (outdoors) {
+         ModernWaterWalker(coop::CurSlot(), body);
+-        count = ModernWaterPolys(EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround, polys, count, 360, CurTown().pos,
+-                                 CurTown().velocity, true);
++        ModernLadderWalker(coop::CurSlot());
++        count = ModernWaterPolys(ground, polys, count, kWalkerPolys, CurTown().pos, CurTown().velocity, true);
++        count = ModernLadderPolys(ground, polys, count, kWalkerPolys, CurTown().pos);
+     }
+     count += PartnerBodyPolys(CurTown().pos, CurTown().velocity[0] != 0.0f || CurTown().velocity[2] != 0.0f, &polys[count]); // coop-p2collide, coop-nopush
+ 
+     MoveCheck(CurTown().pos, CurTown().velocity, moved, &info, polys, count, 0);
++    // Modern Movement: its whole body fits where it goes (under a stair it stops where the stair comes down to its head), as Toan's
++    // (ebattle.cpp EdMoveChara): blocked, it slides along one axis, or stays; a ceiling stops it rising.
++    if (outdoors && !ModernBodyFits(moved) && ModernBodyFits(CurTown().pos)) {
++        const float dx = moved[0] - CurTown().pos[0], dz = moved[2] - CurTown().pos[2];
++        const float tries[3][2] = {{dx, 0.0f}, {0.0f, dz}, {0.0f, 0.0f}};
++
++        for (const auto &t : tries) {
++            sceVu0FVECTOR step = {t[0], CurTown().velocity[1], t[1], 0.0f};
++
++            MoveCheck(CurTown().pos, step, moved, &info, polys, count, 0);
++            if (ModernBodyFits(moved)) {
++                break;
++            }
++        }
++        if (!ModernBodyFits(moved)) {
++            moved[1] = std::min(moved[1], CurTown().pos[1]);
++            CurTown().velocity[1] = std::min(CurTown().velocity[1], 0.0f);
++        }
++    }
++    CurTown().ladder_motion = -1;
+     if (outdoors) {
+         ModernWaterStep(CurTown().pos, moved, &CurTown().velocity[1]); // Modern Movement: the water
++        bool landed = info.landed != 0;
++
++        CurTown().ladder_motion = ModernLadderWalkerStep(ground, body, &landed, CurTown().pos, CurTown().velocity, ly, CurTown().let_go, moved,
++                                                         &CurTown().velocity[1]); // and the ladder
++        if (!landed) {
++            info.landed = 0;
++        }
+     }
++    CurTown().let_go = false;
+     CurTown().velocity[1] -= 0.1f;
+ 
+     if (CurTown().velocity[1] < -10.0f) {
+@@ -4658,6 +4707,13 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     if (outdoors && ModernWaterSwimming() && (motion == 1 || motion == 2)) {
+         motion = 0; // Modern Movement: swimming over its idle, not its walk (the swim pose, body->Step below)
+     }
++    if (outdoors && CurTown().ladder_motion >= 0) {
++        motion = CurTown().ladder_motion; // Modern Movement: on the ladder (its walk while it climbs, its idle holding on)
++    } else if (CurTown().jumped && CurTown().airborne > 0 && !(outdoors && ModernWaterSwimming())) {
++        // Modern Movement: in the air from its jump. No member but Toan has a jump in its pack: Xiao (and Toan's own pack) its fall (32),
++        // the others their hop back (22: Goro's and Osmond's retreat, Ruby's float back, Ungaga's step back).
++        motion = CurTown().loaded == 0 || CurTown().loaded == 1 ? 32 : 22;
++    }
+ 
+     if (motion != CurTown().motion) {
+         body->motion_no = motion;
+@@ -4684,6 +4740,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     body->ClothStep(0); // its cloth (Goro's cape) hangs from it, as in the dungeons
+     if (outdoors) {
+         ModernWaterWalker(-1, nullptr); // (Modern Movement: the game's player's water state back)
++        ModernLadderWalker(-1);          // (and ladder state)
+     }
+     CurTown().visible = true;
+     CurTown().stood = true; // coop-nopush
+@@ -10974,12 +11031,15 @@ static void TownWalkerStep(int player, bool stand) {
+     {
+         const bool circle = (pad.buttons & kInputCircle) != 0;
+ 
+-        if (circle && !CurTown().jump_held && !held && !indoors && CurTown().view == 0 && CurTown().airborne == 0 && CurTown().has_ground) {
++        CurTown().let_go = circle && !CurTown().jump_held && !held; // (a ladder's let go: TownBodyMove)
++        if (circle && !CurTown().jump_held && !held && !indoors && CurTown().view == 0 && CurTown().airborne == 0 && CurTown().has_ground &&
++            CurTown().ladder_motion < 0) {
+             // (Modern Movement water, modded co-op 0.3.1.15: out of the water as Toan's jump comes out, its own swimmer's state)
+             ModernWaterWalker(coop::CurSlot(), CurTown().body);
+             CurTown().velocity[1] = 1.6f + ModernWaterJump(CurTown().pos);
+             ModernWaterWalker(-1, nullptr);
+             CurTown().jumped = true;
++            WalkerVoice(CurTown().loaded, SE_CHARA_SHOUT, CurTown().pos); // modded co-op 0.3.1.20: its shout, as Toan's jump has his
+         }
+         CurTown().jump_held = circle;
+     }
+diff --git a/port/src/game/ebattle.cpp b/port/src/game/ebattle.cpp
+index 78d3607..78b0fde 100644
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -2064,6 +2064,17 @@ bool BodyFits(const float *feet) {
+ 
+ } // namespace
+ 
++// Modern Movement, modded co-op 0.3.1.20: co-op's town walkers (players 2-6, coop_town.cpp TownBodyMove) take the town's walls
++// as Toan's walk does: the buildings' own models (under a stair, up to a chair, over a rail), the props. BodyFits reads what the
++// last ModernTownPolys gathered.
++int ModernTownPolys(CEditGround *ground, CCPoly *polys, const float *pos) {
++    return TownPickUpPoly(ground, polys, pos);
++}
++
++bool ModernBodyFits(const float *feet) {
++    return BodyFits(feet);
++}
++
+ float EdAirGround(float y) {
+     return jumped ? std::min(y, jump_ground) : y;
+ }
+diff --git a/port/src/game/modern_ladder.cpp b/port/src/game/modern_ladder.cpp
+index 1c0b9fd..475574d 100644
+--- a/port/src/game/modern_ladder.cpp
++++ b/port/src/game/modern_ladder.cpp
+@@ -80,6 +80,53 @@ bool             restart = false;
+ std::vector<Tri> tris;
+ bool             near_ladder = false; // ModernLadderPolys found a ladder near him this step (tris holds its part)
+ 
++// Modded co-op 0.3.1.20: co-op's town walkers (players 2-6, coop_town.cpp TownBodyMove) climb too. The state above is one
++// climber's; each walker keeps its own copy here, swapped in round its step (ModernLadderWalker) and back out.
++struct Climber {
++    Ladder           ladder;
++    bool             climbing = false;
++    float            climb_y = 0.0f;
++    int              latched = 0;
++    bool             need_release = false;
++    Act              act = aHold;
++    int              act_t = 0, cycle_dir = 0;
++    float            from[3] = {}, to[3] = {};
++    float            yaw_from = 0.0f;
++    int              swing = 0;
++    float            ground_y = 0.0f;
++    CMapParts       *ground_of = nullptr;
++    float            last[3] = {};
++    int              anim = 0;
++    bool             restart = false;
++    std::vector<Tri> tris;
++    bool             near_ladder = false;
++};
++std::vector<Climber> climbers; // by walker slot
++int                  climber_in = -1; // whose state is in the globals now (-1: the game's player's)
++
++void SwapClimber(Climber &c) {
++    using std::swap;
++    swap(ladder, c.ladder);
++    swap(climbing, c.climbing);
++    swap(climb_y, c.climb_y);
++    swap(latched, c.latched);
++    swap(need_release, c.need_release);
++    swap(act, c.act);
++    swap(act_t, c.act_t);
++    swap(cycle_dir, c.cycle_dir);
++    std::swap_ranges(from, from + 3, c.from);
++    std::swap_ranges(to, to + 3, c.to);
++    swap(yaw_from, c.yaw_from);
++    swap(swing, c.swing);
++    swap(ground_y, c.ground_y);
++    swap(ground_of, c.ground_of);
++    std::swap_ranges(last, last + 3, c.last);
++    swap(anim, c.anim);
++    swap(restart, c.restart);
++    swap(tris, c.tris);
++    swap(near_ladder, c.near_ladder);
++}
++
+ /** Puts frame and its children's drawn triangles (in world space) into out. */
+ void Gather(CFrame *frame, std::vector<Tri> &out, bool ladder_only) {
+     const short on = frame->attr.draw_on;
+@@ -393,8 +440,29 @@ int ModernLadderPolys(CEditGround *ground, CCPoly *polys, int count, int capacit
+  * the deck beside where it comes up), climbs it by the stick (ly: up is negative) a motion at a time, climbs over onto
+  * the deck at the top or steps down at the foot, and lets go on O (let_go). velocity is his walk this step.
+  */
+-void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos, const float *velocity, float ly, bool let_go, float *next,
+-                      float *fall_y) {
++namespace {
++
++/**
++ * ModernLadderStep's work on any body: landed is its walk's (cleared while it climbs). Toan (walker false) plays the climbing
++ * motions; a co-op walker's body (another member's skeleton) has none to play, so *walker_motion says its own to show instead
++ * (2, its walk, while it moves on the ladder; 0, its idle, holding or off; -1, its walk's own choice: not on a ladder).
++ */
++void LadderStep(CEditGround *ground, CCharacter *chara, bool *landed, bool walker, int *walker_motion, const float *pos,
++                const float *velocity, float ly, bool let_go, float *next, float *fall_y) {
++    *walker_motion = -1;
++    const auto turn = [&](float x, float y, float z) {
++        chara->SetRotation(x, y, z);
++        if (walker && chara->frame != nullptr) {
++            chara->frame->SetRotation(x, y, z); // (a walker's step takes its facing from its frame)
++        }
++    };
++    const auto motion = [&](int no, int mode) {
++        if (walker) {
++            *walker_motion = no == 0 ? 0 : (act == aHold ? 0 : 2);
++        } else {
++            chara->SetMotion(no, mode);
++        }
++    };
+     static const bool log = std::getenv("KZ_LADDER_LOG") != nullptr;
+     const float walk = std::hypot(velocity[0], velocity[2]);
+     const bool  still = walk < 0.1f && std::fabs(ly) < 0.2f;
+@@ -418,7 +486,7 @@ void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos,
+     }
+     float grip[3];
+     if (!climbing) {
+-        if (need_release || walk < 0.3f || chara->move_info.landed == 0 || ground == nullptr || !FindLadder(ground, pos)) {
++        if (need_release || walk < 0.3f || !*landed || ground == nullptr || !FindLadder(ground, pos)) {
+             return;
+         }
+         OnLadder(pos[1], grip);
+@@ -464,9 +532,9 @@ void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos,
+         }
+     }
+ 
+-    chara->move_info.landed = 0; // no jump, no walk motion
+-    *fall_y = 0.1f;              // the town step takes 0.1 off: none
+-    const bool  moves = ClimbMotions(chara);
++    *landed = false; // no jump, no walk motion
++    *fall_y = 0.1f;  // the town step takes 0.1 off: none
++    const bool  moves = !walker && ClimbMotions(chara);
+     const float facing = Yaw(-ladder.out[0], -ladder.out[1]);
+     float       yaw = facing;
+     // The ladder leans back from him as it goes up (the windmill's by 5 degrees): he leans with it.
+@@ -532,8 +600,8 @@ void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos,
+             climbing = false;
+             need_release = true;
+             *fall_y = 0.0f;
+-            chara->SetMotion(0, 4);
+-            chara->SetRotation(0.0f, facing, 0.0f);
++            motion(0, 4);
++            turn(0.0f, facing, 0.0f);
+             if (log) {
+                 std::fprintf(stderr, "ladder: let go at %.1f\n", climb_y);
+             }
+@@ -604,16 +672,18 @@ void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos,
+         break;
+     }
+     }
+-    chara->SetRotation(done ? 0.0f : pitch, yaw, 0.0f);
++    turn(done ? 0.0f : pitch, yaw, 0.0f);
+     std::memcpy(last, next, sizeof(last));
+     if (done) {
+         climbing = false;
+         need_release = true;
+         *fall_y = 0.0f;
+-        chara->SetMotion(0, 4);
++        motion(0, 4);
+         return;
+     }
+-    if (anim == 0) {
++    if (walker) {
++        motion(anim == 0 ? 0 : 2, 0);
++    } else if (anim == 0) {
+         chara->SetMotion(0, 0);
+     } else if (moves) {
+         chara->SetMotion(anim, restart ? 6 : 2);
+@@ -623,4 +693,43 @@ void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos,
+     restart = false;
+ }
+ 
++} // namespace
++
++void ModernLadderStep(CEditGround *ground, CMainChara *chara, const float *pos, const float *velocity, float ly, bool let_go, float *next,
++                      float *fall_y) {
++    bool landed = chara->move_info.landed != 0;
++    int  unused;
++    LadderStep(ground, chara, &landed, false, &unused, pos, velocity, ly, let_go, next, fall_y);
++    if (!landed) {
++        chara->move_info.landed = 0;
++    }
++}
++
++/**
++ * Modded co-op 0.3.1.20: a co-op town walker's ladder state in (slot >= 0) for its step, or the game's player's back (slot -1).
++ * Every call with a slot is matched by one with -1 before the game's player's step.
++ */
++void ModernLadderWalker(int slot) {
++    if (climber_in >= 0) {
++        SwapClimber(climbers[climber_in]);
++        climber_in = -1;
++    }
++    if (slot < 0) {
++        return;
++    }
++    if (static_cast<int>(climbers.size()) <= slot) {
++        climbers.resize(slot + 1);
++    }
++    SwapClimber(climbers[slot]);
++    climber_in = slot;
++}
++
++/** Modded co-op 0.3.1.20: a walker's climb, its state swapped in. Returns the motion its body shows (-1: its walk's own). */
++int ModernLadderWalkerStep(CEditGround *ground, CCharacter *body, bool *landed, const float *pos, const float *velocity, float ly, bool let_go,
++                           float *next, float *fall_y) {
++    int motion = -1;
++    LadderStep(ground, body, landed, true, &motion, pos, velocity, ly, let_go, next, fall_y);
++    return motion;
++}
++
+ } // namespace dc::game
+diff --git a/port/src/game/modern_water.cpp b/port/src/game/modern_water.cpp
+index 96a4b68..fffc68c 100644
+--- a/port/src/game/modern_water.cpp
++++ b/port/src/game/modern_water.cpp
+@@ -1119,19 +1119,46 @@ void ModernWaterPose(CFrame *frame) {
+     }
+     if (posed_body != frame) {
+         posed_body = frame;
+-        for (int j = 0; j < kJoints; j++) {
++        // Modded co-op 0.3.1.20: a co-op walker's body is another member's skeleton, its bones named its own way. Each one's are
++        // found by a bone only it has; Toan's, the rest.
++        struct Rig {
++            const char *only;            // a bone of this skeleton alone
++            const char *joints[kJoints]; // kJointNames' joints in it (left: the body's +x)
++            const char *pelvis, *hip_left, *hip_right;
++        };
++        static const Rig kRigs[] = {
++            {"jnt25_2", {"jnt2_1", "jnt11_1", "jnt12_1", "jnt10_1", "jnt20_1", "jnt10_2", "jnt20_2", "jnt9_1", "jnt21_1", "jnt3_1", "jnt25_1",
++                         "jnt3_2", "jnt25_2", "jnt4_1", "jnt26_1"}, "jnt1_1", "jnt3_1", "jnt25_1"}, // Xiao
++            {"jnt18_2", {"jnt4_1", "jnt5_1", "jnt6_1", "jnt9_1", "jnt18_1", "jnt9_2", "jnt18_2", "jnt10_1", "jnt19_1", "jnt11_1", "jnt22_1",
++                         "jnt11_2", "jnt22_2", "jnt24_1", "jnt28_1"}, "jnt3_1", "jnt11_1", "jnt22_1"}, // Goro
++            {"jnt39_2", {"jnt27_1", "jnt3_1", "jnt4_1", "jnt32_1", "jnt39_1", "jnt32_2", "jnt39_2", "jnt29_1", "jnt40_1", "jnt12_1", "jnt22_1",
++                         "jnt12_2", "jnt22_2", "jnt13_1", "jnt24_1"}, "jnt1_1", "jnt12_1", "jnt22_1"}, // Ungaga
++            {"l_upleg", {"spine", "neck", "face", "l_arm", "r_arm", "l_farm", "r_farm", "l_hand", "r_hand", "l_upleg", "r_upleg", "l_leg",
++                         "r_leg", "l_foot", "r_foot"}, "hip", "l_upleg", "r_upleg"}, // Ruby, Osmond (his neck: neck2)
++        };
++        const auto find = [frame](const char *bone) {
+             char name[32] = {};
+-            std::snprintf(name, sizeof(name), "%s", kJointNames[j]);
++            std::snprintf(name, sizeof(name), "%s", bone);
++            return frame->SearchFrame(name);
++        };
++        const Rig *rig = nullptr;
++        for (const Rig &r : kRigs) {
++            if (find(r.only) != nullptr) {
++                rig = &r;
++                break;
++            }
++        }
++        for (int j = 0; j < kJoints; j++) {
+             posed[j] = Posed{};
+-            posed[j].frame = frame->SearchFrame(name);
++            posed[j].frame = find(rig != nullptr ? rig->joints[j] : kJointNames[j]);
++        }
++        if (rig != nullptr && posed[kNeck].frame == nullptr) {
++            posed[kNeck].frame = find("neck2");
+         }
+-        char name[32] = "jnt1_1";
+         pelvis = Posed{};
+-        pelvis.frame = frame->SearchFrame(name);
+-        std::snprintf(name, sizeof(name), "chn5");
+-        hip_left = frame->SearchFrame(name);
+-        std::snprintf(name, sizeof(name), "chn22");
+-        hip_right = frame->SearchFrame(name);
++        pelvis.frame = find(rig != nullptr ? rig->pelvis : "jnt1_1");
++        hip_left = find(rig != nullptr ? rig->hip_left : "chn5");
++        hip_right = find(rig != nullptr ? rig->hip_right : "chn22");
+     }
+     swim_clock += 1.0f;
+     stroke_clock += 0.5f + 0.5f * stroke_weight; // strokes come quicker as he gets going

@@ -52,3 +52,5 @@
 !ps2:dc::game::ModernSeatPose(*)::game
 !ps2:dc::game::ModernSeatPose(*)::ours
 !ps2:dc::game::(anonymous_namespace)::look_weight
+# Modded co-op 0.3.1.20 (modern_walkers.patch): the town walkers' own climbers, as their swimmers above:
+!ps2:dc::game::(anonymous_namespace)::climbers*
