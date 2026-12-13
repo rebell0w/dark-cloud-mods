@@ -434,6 +434,14 @@
  }
  
  } // namespace
+@@ -576,6 +577,7 @@ std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &theirs) {
+     Differs(out, "game.coop_fast_transitions", (theirs.story_gather & 64) != (mine.story_gather & 64)); // coop-transitions
+     Differs(out, "game.coop_revive_anywhere", (theirs.story_gather & 128) != (mine.story_gather & 128)); // coop-downrevive
+     Differs(out, "game.coop_member_spots_any", (theirs.story_gather & 1) != (mine.story_gather & 1)); // G15
++    Differs(out, "video.day_banner", (theirs.story_gather & 24) != (mine.story_gather & 24)); // More Options: the link takes the host's
+ 
+     return out.empty() ? out : "settings differ: " + out;
+ }
 @@ -632,6 +633,7 @@ void NetplayHelloAdoptedKeys(dc::platform::Config &to, const dc::platform::Confi
      to.coop_fast_transitions = from.coop_fast_transitions; // coop-transitions
      to.coop_revive_anywhere = from.coop_revive_anywhere; // coop-downrevive
