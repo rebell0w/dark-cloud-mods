@@ -173,6 +173,7 @@ index f4ef0ff..3424138 100644
          for (list = motion->proc_list; list != nullptr;) {
              list = MotionProc(frame, state, list);
          }
+         ModAnimationApply(frame, motion, state); // a mod's animation in place of the game's (mod_animation.hpp)
 +        InstrumentPoseMotion(frame); // Instruments mod: his arms hold the instrument
  
          if (state->look_at != 0) {
@@ -181,6 +182,7 @@ index f4ef0ff..3424138 100644
      for (list2 = motion->proc_list; list2 != nullptr;) {
          list2 = MotionProc(frame, state, list2);
      }
+     ModAnimationApply(frame, motion, state);
 +    InstrumentPoseMotion(frame); // Instruments mod
  
      if (state->look_at != 0) {
