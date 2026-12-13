@@ -1,0 +1,18 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -3058,6 +3058,7 @@
+ int   draw_day_flag;
+ 
+ void SeasonDayLine(CTexture *sheet, int alpha); // Seasons mod, seasons.cpp: "Summer • Day 3" under the banner
++void SeasonDayLineAt(CTexture *sheet, int alpha, int center_x, int top, float scale); // Seasons mod, seasons.cpp
+ 
+ /**
+  * Starts the day-transition overlay at its initial counter value.
+@@ -3335,6 +3336,7 @@
+             put(nichi, 98);
+             x += 2;
+             put(after, 98);
++            SeasonDayLineAt(texture, alpha, 564, 116, 0.5f); // Seasons mod: "Summer • Day 3" under it
+             return;
+         }
+ 
