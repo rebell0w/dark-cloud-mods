@@ -97,6 +97,14 @@
  }
  
  // Hundredths up to 0.99, then tenths up to 10.
+@@ -684,3 +692,7 @@
+     NamedRow<&Config::enhanced_cloth>("video.cloth", "Cloth",
+                                       "\"Cloth\"\nOriginal: the PS2's.\nEnhanced: the body no\nlonger passes through.",
+                                       "Original|Enhanced"),
++    SettingRow("video.day_banner", "Day Banner",
++               "\"Day Banner\"\nThe new day message.\nMinimal: small, under\nthe clock. None: hidden.",
++               [](const Config &) { return 3; }, [](const Config &config) { return config.day_banner; },
++               [](Config &config, int choice) { config.day_banner = choice; }, nullptr, "Original|Minimal|None"),
 @@ -721,8 +733,15 @@
  }
  
@@ -271,3 +279,183 @@
      bool            surround = false;
      // audio.soundtrack "custom": play recordings from soundtrack/ beside save/ and data/.
      bool                          soundtrack = false;
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -24,3 +24,4 @@
+ #include <vector>
+ 
+ #include "app/gameloop.hpp"
++#include "platform/config.hpp"
+@@ -3057,6 +3059,9 @@
+  * Starts the day-transition overlay at its initial counter value.
+  */
+ void EdStartDrawDay() {
++    if (dc::platform::ConfigGet().day_banner == 2) { // Options > Display > Day Banner: None
++        return;
++    }
+     draw_day_cnt = 5.0f;
+     draw_day_flag = 1;
+ }
+@@ -3300,6 +3305,35 @@
+         CRectZero cell(0, 0, 0x18, 0x20);
+         CRectZero number;
+ 
++        // Options > Display > Day Banner: Minimal draws "Day 21 • Morning" at half size under the top right clock.
++        if (texture != nullptr && dc::platform::ConfigGet().day_banner == 1) {
++            gfx::UiAnchorScope anchor(gfx::UiAnchor::Side(1, -1));
++            auto px = [](int v) { return (v + 1) / 2; };
++            const bool english = LanguageCode == LANG_ENGLISH_US || LanguageCode == LANG_ENGLISH_UK;
++            const CRect_i_ label = LanguageCode == LANG_JAPANESE ? CRect_i_(title) : english ? CRect_i_(word_end) : CRect_i_(word);
++            const CRect_i_ after = LanguageCode == LANG_JAPANESE ? CRect_i_(weekday.x + week * 0x18, weekday.y, weekday.width, weekday.height)
++                                                                 : CRect_i_(week_word);
++            const int total = px(label.width) + 4 + count * px(cell.width) + 2 + px(nichi.width) + 2 + px(after.width);
++            x = 564 - total / 2; // centred under the clock (EdDrawClock: 520 + 88 / 2)
++            auto put = [&](const CRect_i_ &texel, int y) {
++                set2DSprite(GetVif1Packet(), texture, CRect_i_(x, y, px(texel.width), px(texel.height)), texel, alpha);
++                x += px(texel.width);
++            };
++            put(label, 98);
++            x += 4;
++            for (int n = count; n > 0; n--) {
++                number = cell;
++                number.x += number.width * (digit[n - 1] % 5);
++                number.y += number.height * (digit[n - 1] / 5);
++                put(number, 97);
++            }
++            x += 2;
++            put(nichi, 98);
++            x += 2;
++            put(after, 98);
++            return;
++        }
++
+         if (texture != nullptr) {
+             switch (LanguageCode) {
+                 case LANG_JAPANESE:
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -19,6 +19,7 @@
+ #include <utility>
+ 
+ #include "actionseq.hpp"
++#include "platform/config.hpp"
+ #include "battlemenu.hpp"
+ #include "boxvu0.hpp"
+ #include "btmisc.hpp"
+@@ -2820,6 +2821,10 @@
+ /** Whether the active script permits event skipping. */
+ int skip_enable;
+ 
++// Options > Display > Day Banner Minimal/None: a town's time change event (0x84) runs within the frame, without
++// its look at the sky or its fades, so play goes on; its villager reload still happens.
++bool quick_time_change;
++
+ /** Whether event-local/world coordinate conversion is enabled. */
+ int set_wl_matrix;
+ 
+@@ -6332,6 +6337,9 @@
+ }
+ 
+ int _SET_CAMERA_ANGLE(RS_STACKDATA *stack, int argument_count) {
++    if (quick_time_change) { // the look at the sky
++        return 1;
++    }
+     CCamera *camera = GetCamera();
+ 
+     if (camera == nullptr) {
+@@ -6560,6 +6568,9 @@
+         blue = GetStackInt(stack);
+     }
+ 
++    if (quick_time_change) {
++        return 1;
++    }
+     EdFadeIn(frames, static_cast<float>(red), static_cast<float>(green), static_cast<float>(blue));
+     return 1;
+ }
+@@ -6577,6 +6588,9 @@
+         blue = GetStackInt(stack);
+     }
+ 
++    if (quick_time_change) {
++        return 1;
++    }
+     EdFadeOut(frames, static_cast<float>(red), static_cast<float>(green), static_cast<float>(blue));
+     return 1;
+ }
+@@ -6586,7 +6600,7 @@
+         return 0;
+     }
+ 
+-    SetStack(stack, EdFadeOutCheck());
++    SetStack(stack, quick_time_change ? 1 : EdFadeOutCheck());
+     return 1;
+ }
+ 
+@@ -6966,6 +6980,9 @@
+ }
+ 
+ int _INIT_DRAW_DAY(RS_STACKDATA *stack, int argument_count) {
++    if (quick_time_change) { // would take the banner down the frame it went up
++        return 1;
++    }
+     EdInitDrawDay();
+     return 1;
+ }
+@@ -8651,6 +8668,7 @@
+     EdEventScript.reload(reinterpret_cast<RS_PROG_HEADER *>(program));
+     EdEventInfo.return_code = ED_EVENT_RETURN_NONE;
+     EdEventInfo.event_no = event_number;
++    quick_time_change = event_number == 0x84 && MapNo < 4 && dc::platform::ConfigGet().day_banner != 0;
+     EdEventInfo.exit_code = 0;
+     EdEventInfo.draw_exclamation_mark = false;
+     EdEventInfo.reset_camera_angle = 0;
+@@ -8711,6 +8729,13 @@
+ 
+ int EdResumeEvent() {
+     EdEventScript.resume();
++    // Each resume runs to the script's next wait; the time change event has a few hundred.
++    for (int i = 0; quick_time_change && i < 2000 && EdEventScript.IsEnd() == 0; i++) {
++        EdEventScript.resume();
++    }
++    if (EdEventScript.IsEnd() != 0) {
++        quick_time_change = false;
++    }
+     return 1;
+ }
+ 
+--- a/port/src/coop/netplay_hello.cpp
++++ b/port/src/coop/netplay_hello.cpp
+@@ -272,6 +272,7 @@ void PutSettings(NetplayHello &hello) {
+     hello.story_gather |= config.coop_fast_transitions ? 64 : 0; // coop-transitions: game.coop_fast_transitions in bit 6
+     hello.story_gather |= config.coop_revive_anywhere ? 128 : 0; // coop-downrevive: game.coop_revive_anywhere in bit 7
+     hello.story_gather |= config.coop_member_spots_any ? 1 : 0; // G15: game.coop_member_spots_any in bit 0 (retired story gather's, free since)
++    hello.story_gather |= (config.day_banner & 3) << 3; // More Options: video.day_banner in bits 3-4 (retired menus', free since)
+ }
+ 
+ } // namespace
+@@ -632,6 +633,7 @@ void NetplayHelloAdoptedKeys(dc::platform::Config &to, const dc::platform::Confi
+     to.coop_fast_transitions = from.coop_fast_transitions; // coop-transitions
+     to.coop_revive_anywhere = from.coop_revive_anywhere; // coop-downrevive
+     to.coop_member_spots_any = from.coop_member_spots_any; // G15
++    to.day_banner = from.day_banner; // More Options
+ }
+ 
+ // coop-soakjoin (soak seed 1545): the shared settings one key at a time, as a change made while linked rides the lockstep
+@@ -669,6 +671,8 @@ const SharedKey kSharedKeys[] = {
+     {"game.coop_fast_transitions", [](const C &c) { return (std::uint32_t) c.coop_fast_transitions; }, [](C &c, std::uint32_t v) { c.coop_fast_transitions = v != 0; }},
+     {"game.coop_revive_anywhere", [](const C &c) { return (std::uint32_t) c.coop_revive_anywhere; }, [](C &c, std::uint32_t v) { c.coop_revive_anywhere = v != 0; }},
+     {"game.coop_member_spots_any", [](const C &c) { return (std::uint32_t) c.coop_member_spots_any; }, [](C &c, std::uint32_t v) { c.coop_member_spots_any = v != 0; }}, // G15
++    // More Options: Minimal/None skip the time change's pause, so it is the pair's (player 1's), not each player's.
++    {"video.day_banner", [](const C &c) { return (std::uint32_t) c.day_banner; }, [](C &c, std::uint32_t v) { c.day_banner = v <= 2 ? (int) v : 0; }},
+ };
+ } // namespace
+ 
+@@ -714,6 +718,7 @@ void NetplayHelloAdopt(const NetplayHello &host) {
+     config.coop_fast_transitions = (host.story_gather & 64) != 0; // coop-transitions
+     config.coop_revive_anywhere = (host.story_gather & 128) != 0; // coop-downrevive
+     config.coop_member_spots_any = (host.story_gather & 1) != 0; // G15
++    config.day_banner = (host.story_gather >> 3) & 3; // More Options: the time change runs alike on every copy
+     NetplaySharedSettingsTaking(true); // coop-soakjoin: the host's, no change of this copy's player's
+     ConfigChange(config);
+     NetplaySharedSettingsTaking(false);
