@@ -74,7 +74,16 @@ const Draw3DVisual &GeoramaPlusRoadVisual(const Draw3DVisual &source,const float
     const bool overlay=game::GeoramaPlusRoadOverlay;
     Key key{&source,{},overlay};
     for(int c=0;c<4;c++) for(int r=0;r<4;r++) key.model[c*4+r]=model[c][r];
-    if(auto ready=roads.find(key);ready!=roads.end()) return ready->second;
+    // The game recomputes a plot's matrix each frame: float noise, and its height wobbles by ~0.01. The copy only
+    // uses where the matrix puts x and z (rows 0 and 2), so a copy made for nearly the same x/z is the same copy. (An
+    // exact match made a new one almost every frame, which Modern Grass & Relief took for a new thing each time and
+    // let grass grow over the road until it had stayed put.)
+    for(auto &[k,copy]:roads){
+        if(k.source!=&source||k.overlay!=overlay) continue;
+        bool near=true;
+        for(int i=0;i<16&&near;i++) near=i%4==1||std::fabs(k.model[i]-key.model[i])<0.01f;
+        if(near) return copy;
+    }
     const float det=model[0][0]*model[2][2]-model[2][0]*model[0][2];
     if (std::fabs(det)<1e-6f) return source;
     if (roads.size()>32) roads.clear();
