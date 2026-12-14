@@ -3,6 +3,111 @@
 Mods for the Chronicle PC port of Dark Cloud. You need the game set up with the
 [Dark Cloud Mod Manager](https://github.com/rebell0w/dark-cloud-mod-manager) first.
 
+## Features
+
+A clip of what each mod does. Click one for the mod's own page with more clips and how to use it.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="Companions%20of%20Terra/README.md"><img src="_media/companions-of-terra/town.webp" width="100%"></a><br>
+<b>Eight companions.</b> Find their Atla in the dungeons and they come home in their own cutscene, then follow you, live in town, bond with you and help. <a href="Companions%20of%20Terra/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Beyond%20the%20Walls/README.md"><img src="_media/beyond-the-walls/noclip.webp" width="100%"></a><br>
+<b>Clip out of the world.</b> Push into a dungeon wall, hear the hum, and fall into the Backrooms: endless yellow halls, buzzing lights and things that live there. <a href="Beyond%20the%20Walls/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Weather/README.md"><img src="_media/weather/storm.webp" width="100%"></a><br>
+<b>Rain and storms.</b> Weather builds and clears on its own: clouds gather, drizzle turns to rain and thunderstorms, and puddles form and dry. <a href="Weather/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Seasons/README.md"><img src="_media/seasons/four-seasons.webp" width="100%"></a><br>
+<b>Four seasons.</b> Every 10 Adventure Days the season turns, from green leaves to red ones to snow on the roofs. <a href="Seasons/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Modern%20Movement/README.md"><img src="_media/modern-movement/jump.webp" width="100%"></a><br>
+<b>Jump and swim.</b> Circle jumps anywhere in town, you can walk under the Mayor's stairs and off his mound, and swim in Norune's pond and rivers. <a href="Modern%20Movement/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Fishing%20Overhaul/README.md"><img src="_media/fishing-overhaul/fight.webp" width="100%"></a><br>
+<b>Fish fight back.</b> A hooked fish pulls against you: reel in, ease off when the line goes red, then land it and see it go into the Fish Guide. <a href="Fishing%20Overhaul/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Instruments/README.md"><img src="_media/instruments/play.webp" width="100%"></a><br>
+<b>Play along.</b> Take out any of the game's 246 instruments, play chords and notes in the song's key, and play songs that put monsters to sleep or heal you. <a href="Instruments/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Modern%20Grass%20%26%20Relief/README.md"><img src="_media/modern-grass-relief/grass.webp" width="100%"></a><br>
+<b>Living grass.</b> Thick grass and flowers sway in the wind out to the horizon, and little birds land near you. <a href="Modern%20Grass%20%26%20Relief/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Distant%20Hills/README.md"><img src="_media/distant-hills/norune.webp" width="100%"></a><br>
+<b>Far country.</b> Mountain ranges beyond the towns, laid out from the world map, with the Dark Heaven Castle floating in the sky. <a href="Distant%20Hills/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Shader%20Packs%20%28Iris-style%29/README.md"><img src="_media/shader-packs/compare.webp" width="100%"></a><br>
+<b>Shader packs.</b> Run OptiFine/Iris packs: per-pixel lighting, real sun shadows, water reflections and the pack's own sky. <a href="Shader%20Packs%20%28Iris-style%29/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Modern%20Camera/README.md"><img src="_media/modern-camera/orbit.webp" width="100%"></a><br>
+<b>Camera all the way round.</b> Turn the camera a full circle in towns, look in first person, and a camera that follows you round inside houses. <a href="Modern%20Camera/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="First%20Person%20Combat/README.md"><img src="_media/first-person-combat/fight.webp" width="100%"></a><br>
+<b>Fight through your eyes.</b> R2 puts the camera at your eyes on dungeon floors: attack, guard, lock on and use items in first person. <a href="First%20Person%20Combat/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Georama%20Plus/README.md"><img src="_media/georama-plus/build.webp" width="100%"></a><br>
+<b>Build with the mouse.</b> Point and click to place parts, undo with Ctrl+Z, zoom out to the whole town, and pick from 16 new Norune props. <a href="Georama%20Plus/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Remastered%20World%20Map/README.md"><img src="_media/remastered-world-map/map.webp" width="100%"></a><br>
+<b>A map worth unfolding.</b> A newly drawn 2048 px Western Terra on aged parchment, where places stay unnamed until you unlock them. <a href="Remastered%20World%20Map/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Waving%20Cloth/README.md"><img src="_media/waving-cloth/banner.webp" width="100%"></a><br>
+<b>Waving cloth.</b> Norune's banner and the covers on Gaffer's Buggy ripple in the wind like Toan's poncho. <a href="Waving%20Cloth/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Norune%20Farmyard/README.md"><img src="_media/norune-farmyard/crow.webp" width="100%"></a><br>
+<b>A home for the rooster.</b> A chicken pen by the Mayor's airship, where hens peck and wander and the rooster crows from his post every morning. <a href="Norune%20Farmyard/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="More%20Options/README.md"><img src="_media/more-options/day-banner-option.webp" width="100%"></a><br>
+<b>More settings.</b> Pick how the new-day banner looks, and give music, ambience, effects, voices and enemies their own volume sliders. <a href="More%20Options/README.md">More</a>
+</td>
+</tr>
+</table>
+
+**Also in this repo** (nothing to film):
+
+- **[Model Swap](Model%20Swap/README.md)**: Any model in the game looks like a model you download: Toan, the party, monsters, villagers, weapons, furniture.
+- **[More Dungeons](More%20Dungeons)**: Framework that lets mods add dungeons beyond the game's seven (Beyond the Walls uses it).
+- **[More Dungeons Example](More%20Dungeons%20Example)**: A small test dungeon showing how More Dungeons works.
+- **[Dev Tools](Dev%20Tools)**: Testing aids for mod makers: an in-game console (warp, give, weather, free camera and more).
+- **[Game Fixes](Game%20Fixes)**: Fixes crashes in the port itself.
+- **[Chests (Creation Kit)](Chests%20%28Creation%20Kit%29)**: Lets Creation Kit projects change what dungeon chests hold.
+- **[Dungeon Floors (Creation Kit)](Dungeon%20Floors%20%28Creation%20Kit%29)**: Lets the game load dungeon floors made in the World Editor.
+- **[Enemies (Creation Kit)](Enemies%20%28Creation%20Kit%29)**: Lets Creation Kit projects change enemy stats and drops.
+- **[Shops (Creation Kit)](Shops%20%28Creation%20Kit%29)**: Lets Creation Kit projects change what shops sell.
+
 ## Download
 
 **[Download all mods (zip)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/All-Dark-Cloud-Mods.zip)**: unzip it into your `DarkCloudPC\mods` folder.
@@ -33,6 +138,15 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 | [Weather](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Weather.zip) | 0.4 | Dynamic weather in the towns: clouds, rain, thunderstorms, snow with Seasons, sandstorms in Muska Lacka, building and clearing on their own. |
 
 ## HD and Remastered Textures (big downloads)
+
+<table>
+<tr>
+<td width="50%"><img src="_media/textures/town-before-after.webp" width="100%"></td>
+<td width="50%"><img src="_media/textures/closeup-before-after.webp" width="100%"></td>
+</tr>
+</table>
+
+The original game on the left, HD + Remastered Textures on the right.
 
 These are too big for one file, so each comes in parts (about 1.9 GB each):
 **HD Textures** (~10 GB, every texture redrawn at 4x) and **Remastered Textures** (~4 GB,
