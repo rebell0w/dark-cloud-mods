@@ -22,7 +22,7 @@ The same view without the mod, then with it.
 
 <img src="../_media/distant-hills/castle.webp" width="600">
 
-The game's own model of the castle (read from your game data), slowly bobbing in a ring of dark storm clouds. It hangs where the world map puts it from each town, Queens too, across its sea of cloud.
+The game's own model of the castle (read from your game data), slowly bobbing in its storm from the game's own castle scenes: violet and gold clouds, blue streaks hanging below and the odd flash of lightning. It hangs where the world map puts it from each town, Queens too, across its sea of cloud.
 
 ## The other towns
 
