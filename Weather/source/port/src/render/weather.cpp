@@ -569,8 +569,8 @@ const Textures &Make() {
         for (int y = 0; y < kNoise; y++) {
             for (int x = 0; x < kNoise; x++) {
                 float n = field[y * kNoise + x];
-                if (look == kWisps) { // streaked along x: high cirrus
-                    n = 0.5f * n + 0.5f * field[((y * 3) % kNoise) * kNoise + (x / 2 + y / 7) % kNoise];
+                if (look == kWisps) { // streaked along x: high cirrus (rows squeezed 3:1; whole steps only, so it still tiles)
+                    n = 0.5f * n + 0.5f * field[((y * 3) % kNoise) * kNoise + x];
                 }
                 const float d = std::clamp((n - cover[look]) / (1.0f - cover[look]), 0.0f, 1.0f);
                 // Light thin edges, darker thick cores, and a darker underside where the cloud thickens
