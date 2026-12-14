@@ -1,0 +1,13 @@
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -1902,4 +1902,10 @@
+     sceVu0CopyVector(cloud_position, position);
+     cloud_position[1] -= 50.0f;
+ 
++    bool ModernSkyDraw(int town); // Modern Sky mod, render/modern_sky.cpp: the sky as one smooth dome
++    if (ModernSkyDraw(NowEditMap)) {
++        clouds = nullptr; // the game's sky models and cloud layer are left out
++        current_sky = following_sky = nullptr;
++    }
++
+     mgRenderInfo.unlit = 1;
