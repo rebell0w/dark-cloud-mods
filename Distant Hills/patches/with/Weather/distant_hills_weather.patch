@@ -1,6 +1,6 @@
 --- a/port/src/render/backdrop.cpp
 +++ b/port/src/render/backdrop.cpp
-@@ -51,4 +51,3 @@
+@@ -53,4 +53,3 @@
  bool WeatherDrawsLand(int town) {
 -    (void)town;
 -    return false;

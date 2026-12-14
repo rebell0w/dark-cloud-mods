@@ -12,10 +12,12 @@
 // to the foothills in winter, browner grass in autumn. KZ_BACKDROP=0 turns it off.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -437,28 +439,152 @@ struct Ring {
     std::vector<float>         haze;  // 0 clear .. 1 all fog colour
     std::vector<float>         sky;   // how much of the haze is the sky's blue rather than the fog's (0..1)
     std::vector<std::uint32_t> index; // the land, far rows first: drawn back to front with no depth test
-    std::vector<std::uint32_t> castle_index; // the castle's, from ring.castle (its vertices come last)
     std::vector<std::uint8_t>  alpha; // per vertex, 128 opaque (the clouds about the castle fade out at their edges)
-    std::size_t                castle = 0, castle_end = 0; // the castle's vertices (it bobs)
+    std::size_t                castle = 0, castle_end = 0; // the castle's vertices, storm included (it bobs); they come last
     std::vector<float>         bob;   // per castle vertex: how much of the bob it takes (its clouds lag behind)
+    std::vector<float>         uv;    // per castle vertex, u v: the storm's textures
+    // The castle's vertices in draw order, each run unindexed (three to a triangle) and drawn its own way.
+    enum Group { kCloudsBehind, kCastle, kCloudsBefore, kStreaks, kBolt }; // kBolt + n: the n-th lightning bolt
+    struct Part {
+        std::size_t first = 0, last = 0;
+        int         group = kCastle;
+    };
+    std::vector<Part> parts;
+    int               bolts = 0;
 };
 
+std::uint8_t Byte(float v) {
+    return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f));
+}
+
+// The storm round the castle, as its own scene (gedit/s14, the castle seen from afar, the sky Toan flies through to
+// it) paints it: the game's own textures, read from the player's data once the renderer is up. Null if missing.
+struct Storm {
+    bool               made = false;
+    gfx::TextureHandle clouds = gfx::kNullTexture;  // dark violet billows lit gold
+    gfx::TextureHandle streaks = gfx::kNullTexture; // blue-violet streaks, drawn added
+    gfx::TextureHandle bolt[2] = {gfx::kNullTexture, gfx::kNullTexture};
+};
+
+// A texture from RGBA pixels, its mip chain box-filtered down (no shimmer, far off and small as it is).
+gfx::TextureHandle MakeTexture(std::vector<std::uint8_t> pixels, int w, int h) {
+    int levels = 0;
+    for (int a = w, b = h; a >= 4 && b >= 4; a >>= 1, b >>= 1) {
+        levels++;
+    }
+    gfx::TextureDesc desc;
+    desc.width = static_cast<std::uint32_t>(w);
+    desc.height = static_cast<std::uint32_t>(h);
+    desc.mip_levels = static_cast<std::uint32_t>(levels);
+    desc.has_alpha = true;
+    const gfx::TextureHandle texture = gfx::CreateTexture(desc);
+    for (int level = 0; texture != gfx::kNullTexture && level < levels; level++, w /= 2, h /= 2) {
+        gfx::UpdateTextureNow(texture, static_cast<std::uint32_t>(level), 0, 0, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h),
+                              pixels.data());
+        std::vector<std::uint8_t> half(static_cast<std::size_t>(w / 2) * (h / 2) * 4);
+        for (int y = 0; y < h / 2; y++) {
+            for (int x = 0; x < w / 2; x++) {
+                for (int c = 0; c < 4; c++) {
+                    const int sum = pixels[((2 * y) * w + 2 * x) * 4 + c] + pixels[((2 * y) * w + 2 * x + 1) * 4 + c] +
+                                    pixels[((2 * y + 1) * w + 2 * x) * 4 + c] + pixels[((2 * y + 1) * w + 2 * x + 1) * 4 + c];
+                    half[(static_cast<std::size_t>(y) * (w / 2) + x) * 4 + c] = static_cast<std::uint8_t>(sum / 4);
+                }
+            }
+        }
+        pixels = std::move(half);
+    }
+    return texture;
+}
+
+const Storm &StormTextures() {
+    static Storm s;
+    if (s.made) {
+        return s;
+    }
+    s.made = true;
+    std::vector<std::uint8_t> text;
+    if (!dc::data::DataReadReadFile("gedit/s14/scene.scn.offset_352944.gltf", text)) {
+        return s;
+    }
+    const auto g = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
+    const auto images = g.is_discarded() ? nlohmann::json::array() : g.value("images", nlohmann::json::array());
+    // Its images: 0 the clouds, 1 an atlas whose lower half is the streaks, 2 and 3 lightning.
+    auto load = [&](std::size_t k, int &w, int &h, std::vector<std::uint8_t> &rgba) {
+        std::vector<std::uint8_t> png;
+        std::string               uri = k < images.size() ? images[k].value("uri", "") : "";
+        if (uri.starts_with("../../")) {
+            uri.erase(0, 6);
+        }
+        return !uri.empty() && dc::data::DataReadReadFile(uri, png) && dc::platform::PngDecodeRgba(png, w, h, rgba) && w >= 4 && h >= 8;
+    };
+    int                       w = 0, h = 0;
+    std::vector<std::uint8_t> rgba;
+    if (load(0, w, h, rgba)) {
+        // Its shadows lifted toward indigo, as the scene's blue streaks lay over them there.
+        for (std::size_t p = 0; p < rgba.size(); p += 4) {
+            const float dark = 1.0f - (rgba[p] + rgba[p + 1] + rgba[p + 2]) / 765.0f;
+            rgba[p] = Byte(rgba[p] * 0.9f + 18.0f * dark);
+            rgba[p + 1] = Byte(rgba[p + 1] * 0.85f + 18.0f * dark);
+            rgba[p + 2] = Byte(rgba[p + 2] * 0.6f + 75.0f * dark);
+            rgba[p + 3] = 255;
+        }
+        s.clouds = MakeTexture(std::move(rgba), w, h);
+    }
+    if (load(1, w, h, rgba)) {
+        std::vector<std::uint8_t> lower(rgba.begin() + static_cast<std::ptrdiff_t>(rgba.size() / 2), rgba.end());
+        for (std::size_t p = 0; p < lower.size(); p += 4) { // faint, as the game lays several over each other
+            for (int c = 0; c < 3; c++) {
+                lower[p + c] = Byte(lower[p + c] * 3.0f);
+            }
+        }
+        s.streaks = MakeTexture(std::move(lower), w, h / 2);
+    }
+    for (int b = 0; b < 2; b++) {
+        if (load(2 + b, w, h, rgba)) {
+            s.bolt[b] = MakeTexture(std::move(rgba), w, h);
+        }
+    }
+    return s;
+}
+
+// The storm's lightning: now and then a bolt flickers among the clouds under the castle. The bolt lit this frame (-1
+// none) and how bright.
+int Lightning(int frame, int bolts, float &flash) {
+    static constexpr float kFlicker[12] = {1.0f, 0.55f, 1.0f, 0.2f, 0.0f, 0.0f, 0.85f, 0.7f, 0.5f, 0.3f, 0.15f, 0.05f};
+    constexpr int          kPeriod = 200;
+    std::uint32_t          h = static_cast<std::uint32_t>(frame / kPeriod) * 2654435761u;
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12;
+    const int t = frame % kPeriod - static_cast<int>(h % 150u);
+    flash = 0.0f;
+    if (bolts == 0 || (h >> 9) % 3u == 0 || t < 0 || t >= 12) { // about two periods in three
+        return -1;
+    }
+    flash = kFlicker[t];
+    return static_cast<int>((h >> 17) % static_cast<std::uint32_t>(bolts));
+}
+
 // The Dark Heaven Castle, far off and high in the sky where the world map puts it: the game's own model (GameCastle)
-// in a ring of dark storm clouds. Flat-shaded triangles, sorted far to near from the town (the camera is
-// always at the ring's centre, so that order holds) and drawn before the land.
-void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
+// in the storm of its own scene (Storm): violet billows lit gold, blue-violet streaks hanging under it and now and
+// then a bolt of lightning. Flat-shaded triangles, sorted far to near from the town (the camera is always at the
+// ring's centre, so that order holds) and drawn before the land.
+void AddCastle(Ring &ring, const Style &s) {
     constexpr float kAbove = 22000.0f; // the same height everywhere: ~26 degrees up from Norune, over its peaks
+    constexpr float kSpan = 7000.0f;   // world units to one repeat of the cloud texture
     const float     bearing = s.castle[0] * kPi / 180.0f, away = s.castle[1];
     const float     cx = away * std::sin(bearing), cz = -away * std::cos(bearing), cy = s.base + kAbove;
     const float     light_dir[3] = {-0.45f, 0.75f, 0.48f};
     struct Tri {
         float p[3][3];
         float rgb[3][3];
+        float uv[3][2] = {};
         float alpha[3] = {1.0f, 1.0f, 1.0f};
         float key = 0.0f; // squared distance from the town: drawn far first
-        bool  cloud = false;
+        int   group = Ring::kCastle;
     };
     std::vector<Tri> tris;
+    auto key = [&](const float *p) { return p[0] * p[0] + (p[1] - s.base) * (p[1] - s.base) + p[2] * p[2]; };
     auto tri = [&](const float *a, const float *b, const float *c, const float *rgb) {
         Tri t{};
         for (int k = 0; k < 3; k++) {
@@ -476,8 +602,8 @@ void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
         for (int c = 0; c < 3; c++) {
             t.rgb[0][c] = t.rgb[1][c] = t.rgb[2][c] = rgb[c] * (0.45f + 0.65f * lit);
         }
-        const float mx = a[0] + b[0] + c[0], my = a[1] + b[1] + c[1] - 3.0f * s.base, mz = a[2] + b[2] + c[2];
-        t.key = (mx * mx + my * my + mz * mz) / 9.0f;
+        const float m[3] = {(a[0] + b[0] + c[0]) / 3.0f, (a[1] + b[1] + c[1]) / 3.0f, (a[2] + b[2] + c[2]) / 3.0f};
+        t.key = key(m);
         tris.push_back(t);
     };
     // The game's own castle, its front (the model's +z) turned to the town and a little aside.
@@ -490,74 +616,155 @@ void AddCastle(Ring &ring, const Style &s, std::vector<std::uint32_t> &index) {
             q[k][1] = cy + m.p[k][1];
             q[k][2] = cz - m.p[k][0] * st + m.p[k][2] * ct;
         }
-        tri(q[0], q[1], q[2], m.rgba);
+        static constexpr float kDusk[3] = {0.85f, 0.8f, 1.15f}; // its stone violet in the storm's light, as in its scene
+        const float            rgb[3] = {m.rgba[0] * kDusk[0], m.rgba[1] * kDusk[1], m.rgba[2] * kDusk[2]};
+        tri(q[0], q[1], q[2], rgb);
         tris.back().alpha[0] = tris.back().alpha[1] = tris.back().alpha[2] = std::min(m.rgba[3], 1.0f);
     }
-    // Dark storm clouds about it: soft puffs (fans, clear at the edge) facing the town, a broken ring round the
-    // island and a shelf under it. The ones on the town's side stay low, so the castle shows over them.
+    const float centre[3] = {cx, cy, cz};
+    const float castle_key = key(centre);
     std::uint32_t lcg = 0xc10d5u + static_cast<std::uint32_t>(s.castle[0]);
     auto          rnd = [&lcg] {
         lcg = lcg * 1664525u + 1013904223u;
         return static_cast<float>(lcg >> 8) / 16777216.0f;
     };
-    auto puff = [&](float ox, float oy, float oz, float r) {
-        static constexpr float kTop[3] = {0.30f, 0.28f, 0.34f}, kUnder[3] = {0.08f, 0.07f, 0.10f};
+    // A card facing the town at p (offsets across and up from it), its corners' alpha and texture coordinates given.
+    auto at = [&](const float *p, float across, float up, float *out) {
+        out[0] = p[0] + across * fz;
+        out[1] = p[1] + up;
+        out[2] = p[2] - across * fx;
+    };
+    // Storm clouds: soft puffs of the cloud texture (a centre, an opaque inner ring, a clear rim), darker underneath.
+    auto puff = [&](float ox, float oy, float oz, float r, float opacity = 1.0f, float tone = 1.0f, float squash = 0.6f, float core = 0.55f) {
+        static constexpr float kTop[3] = {1.05f, 1.0f, 1.1f}, kUnder[3] = {0.5f, 0.45f, 0.7f};
         constexpr int          kRim = 14;
         const float            p[3] = {cx + ox, cy + oy, cz + oz};
-        const float            key = p[0] * p[0] + (p[1] - s.base) * (p[1] - s.base) + p[2] * p[2];
         const std::uint32_t    seed = lcg;
-        float                  rim[kRim + 1][3];
+        const float            su = rnd(), sv = rnd(); // where in the texture
+        const int              group = key(p) > castle_key ? Ring::kCloudsBehind : Ring::kCloudsBefore;
+        // Behind, lit up so the castle stands dark against them (as in its own scene); before it, thinner.
+        const float            lift = tone * (group == Ring::kCloudsBehind ? 1.3f : 1.0f);
+        const float            thick = opacity * (group == Ring::kCloudsBehind ? 1.0f : 0.65f);
+        float                  ring_at[2][kRim + 1][3], ring_uv[2][kRim + 1][2];
         for (int i = 0; i <= kRim; i++) {
             const float a = 2.0f * kPi * static_cast<float>(i % kRim) / kRim;
             const float rr = r * (0.7f + 0.6f * Noise(static_cast<float>(i % kRim) * 0.9f, 0.5f, seed));
-            const float u = rr * std::cos(a), v = rr * std::sin(a) * 0.6f; // wider than tall
-            rim[i][0] = p[0] + u * fz;
-            rim[i][1] = p[1] + v;
-            rim[i][2] = p[2] - u * fx;
+            for (int ring_k = 0; ring_k < 2; ring_k++) {
+                const float f = ring_k == 0 ? core : 1.0f;
+                const float u = f * rr * std::cos(a), v = f * rr * std::sin(a) * squash; // wider than tall
+                at(p, u, v, ring_at[ring_k][i]);
+                ring_uv[ring_k][i][0] = su + u / kSpan;
+                ring_uv[ring_k][i][1] = sv - v / kSpan;
+            }
         }
+        auto vert = [&](Tri &t, int k, const float *q, const float *uv, float alpha) {
+            const float lit = std::clamp((q[1] - (p[1] - 0.6f * r)) / (1.2f * r), 0.0f, 1.0f); // light on top
+            for (int c = 0; c < 3; c++) {
+                t.p[k][c] = q[c];
+                t.rgb[k][c] = 0.5f * lift * (kUnder[c] + (kTop[c] - kUnder[c]) * lit); // 0.5: the texture as it is
+            }
+            t.uv[k][0] = uv[0];
+            t.uv[k][1] = uv[1];
+            t.alpha[k] = alpha * thick;
+        };
+        const float puv[2] = {su, sv};
         for (int i = 0; i < kRim; i++) {
             Tri t{};
-            t.cloud = true;
-            t.key = key;
-            const float *q[3] = {p, rim[i], rim[i + 1]};
-            for (int k = 0; k < 3; k++) {
-                const float lit = std::clamp((q[k][1] - (p[1] - 0.6f * r)) / (1.2f * r), 0.0f, 1.0f); // light on top
-                for (int c = 0; c < 3; c++) {
-                    t.p[k][c] = q[k][c];
-                    t.rgb[k][c] = kUnder[c] + (kTop[c] - kUnder[c]) * lit;
-                }
-                t.alpha[k] = k == 0 ? 0.85f : 0.0f;
-            }
+            t.group = group;
+            t.key = key(p);
+            vert(t, 0, p, puv, 0.95f);
+            vert(t, 1, ring_at[0][i], ring_uv[0][i], 0.85f);
+            vert(t, 2, ring_at[0][i + 1], ring_uv[0][i + 1], 0.85f);
+            tris.push_back(t);
+            vert(t, 0, ring_at[0][i], ring_uv[0][i], 0.85f); // the inner ring out to the clear rim
+            vert(t, 1, ring_at[1][i], ring_uv[1][i], 0.0f);
+            vert(t, 2, ring_at[1][i + 1], ring_uv[1][i + 1], 0.0f);
+            tris.push_back(t);
+            vert(t, 0, ring_at[0][i], ring_uv[0][i], 0.85f);
+            vert(t, 1, ring_at[1][i + 1], ring_uv[1][i + 1], 0.0f);
+            vert(t, 2, ring_at[0][i + 1], ring_uv[0][i + 1], 0.85f);
             tris.push_back(t);
         }
     };
-    for (int k = 0; k < 34; k++) {
-        const float a = 2.0f * kPi * (static_cast<float>(k) + rnd()) / 34.0f;
-        const float d = 3200.0f + 3600.0f * rnd();
+    // A card of rows: rows[k] = {up, alpha} from the top, `w` wide, texture u0..u1 across and v down the rows.
+    auto card = [&](const float *p, float w, const std::vector<std::array<float, 2>> &rows, float u0, float u1, int group, float rgb) {
+        for (std::size_t k = 0; k + 1 < rows.size(); k++) {
+            float q[4][3];
+            at(p, -w / 2, rows[k][0], q[0]);
+            at(p, w / 2, rows[k][0], q[1]);
+            at(p, w / 2, rows[k + 1][0], q[2]);
+            at(p, -w / 2, rows[k + 1][0], q[3]);
+            const float v0 = static_cast<float>(k) / (rows.size() - 1), v1 = static_cast<float>(k + 1) / (rows.size() - 1);
+            const float uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+            const float a[4] = {rows[k][1], rows[k][1], rows[k + 1][1], rows[k + 1][1]};
+            for (const auto &f : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 3}}) {
+                Tri t{};
+                t.group = group;
+                t.key = key(p);
+                for (int i = 0; i < 3; i++) {
+                    for (int c = 0; c < 3; c++) {
+                        t.p[i][c] = q[f[i]][c];
+                        t.rgb[i][c] = rgb;
+                    }
+                    t.uv[i][0] = uv[f[i]][0];
+                    t.uv[i][1] = uv[f[i]][1];
+                    t.alpha[i] = a[f[i]];
+                }
+                tris.push_back(t);
+            }
+        }
+    };
+    for (int k = 0; k < 38; k++) { // a broken ring round the island; the ones on the town's side stay low
+        const float a = 2.0f * kPi * (static_cast<float>(k) + rnd()) / 38.0f;
+        const float d = 3200.0f + 3800.0f * rnd();
         const float ox = d * std::cos(a), oz = d * std::sin(a);
-        const bool  front = ox * fx + oz * fz < 0.0f; // on the town's side
+        const bool  front = ox * fx + oz * fz < 0.0f;
         const float side = std::fabs(ox * fz - oz * fx) / d; // 1 straight out to the side, 0 in front or behind
-        const float oy = front ? -5600.0f + (2800.0f + 3000.0f * side) * rnd() : -4200.0f + 7600.0f * rnd();
-        puff(ox, oy, oz, 1100.0f + 1300.0f * rnd());
+        const float oy = front ? -6200.0f + (1200.0f + 3800.0f * side * side) * rnd() : -4200.0f + 7600.0f * rnd(); // the rock's point is ~-2400
+        puff(ox, oy, oz, 1300.0f + 1500.0f * rnd());
     }
-    for (int k = 0; k < 10; k++) { // the shelf, wide and low under the point of the rock
-        const float a = 2.0f * kPi * rnd(), d = 5000.0f * rnd();
-        puff(d * std::cos(a), -5800.0f - 900.0f * rnd(), d * std::sin(a), 2400.0f + 1600.0f * rnd());
+    for (int k = 0; k < 14; k++) { // the shelf, wide and low under the point of the rock
+        const float a = 2.0f * kPi * rnd(), d = 5500.0f * rnd();
+        puff(d * std::cos(a), -5800.0f - 1200.0f * rnd(), d * std::sin(a), 2600.0f + 1800.0f * rnd());
     }
+    for (int k = 0; k < 10; k++) { // streaks hanging from the storm, as through the castle's own sky
+        const float across = 10000.0f * (rnd() - 0.5f), top = -3000.0f - 2000.0f * rnd(), h = 3000.0f + 4000.0f * rnd();
+        const float p[3] = {cx - 1500.0f * fx + across * fz, cy + top, cz - 1500.0f * fz - across * fx};
+        const float u0 = rnd(), w = 500.0f + 900.0f * rnd();
+        card(p, w, {{{0.0f, 0.0f}, {-0.3f * h, 0.6f}, {-h, 0.0f}}}, u0, u0 + w / 2500.0f, Ring::kStreaks, 0.45f);
+    }
+    // A dark pall behind it all, so the castle hangs in a pocket of its own night sky, as in its scene: straight back
+    // along the line from the town (pushed back level, it would sink below the castle).
+    const float back = 7000.0f / std::max(std::sqrt(castle_key), 1.0f);
+    puff(back * cx, back * (cy - s.base) + 600.0f, back * cz, 11000.0f, 0.55f, 0.3f, 0.85f, 0.2f); // a long soft edge: no outline
+    ring.bolts = 6;
+    for (int k = 0; k < ring.bolts; k++) { // lightning among the clouds below
+        const float across = 8000.0f * (rnd() - 0.5f), mid = -3500.0f - 3000.0f * rnd(), h = 2600.0f + 1400.0f * rnd();
+        const float p[3] = {cx - 2500.0f * fx + across * fz, cy + mid + h / 2, cz - 2500.0f * fz - across * fx};
+        card(p, h, {{{0.0f, 1.0f}, {-h, 1.0f}}}, 0.0f, 1.0f, Ring::kBolt + k, 0.55f); // the texture's own gold
+    }
+    // Far first, then in groups (the castle between the clouds behind it and before it), each kept far first.
     std::sort(tris.begin(), tris.end(), [](const Tri &a, const Tri &b) { return a.key > b.key; });
+    std::stable_sort(tris.begin(), tris.end(), [](const Tri &a, const Tri &b) { return a.group < b.group; });
     ring.alpha.resize(ring.haze.size(), 128);
     ring.sky.resize(ring.haze.size(), 0.0f);
     ring.castle = ring.haze.size();
+    const float haze = std::min(0.18f * away / 45000.0f, 0.4f); // dark against the sky, paler further off
     for (const Tri &t : tris) {
+        if (ring.parts.empty() || ring.parts.back().group != t.group) {
+            ring.parts.push_back({ring.haze.size(), ring.haze.size(), t.group});
+        }
+        const bool added = t.group >= Ring::kStreaks; // light added to the sky: no haze
         for (int k = 0; k < 3; k++) {
-            index.push_back(static_cast<std::uint32_t>(ring.haze.size()));
             ring.at.insert(ring.at.end(), {t.p[k][0], t.p[k][1], t.p[k][2]});
             ring.own.insert(ring.own.end(), {t.rgb[k][0], t.rgb[k][1], t.rgb[k][2]});
-            ring.haze.push_back(std::min(0.18f * away / 45000.0f, 0.4f)); // dark against the sky, paler further off
+            ring.uv.insert(ring.uv.end(), {t.uv[k][0], t.uv[k][1]});
+            ring.haze.push_back(added ? 0.0f : haze);
             ring.alpha.push_back(static_cast<std::uint8_t>(128.0f * t.alpha[k]));
-            ring.sky.push_back(0.6f);
-            ring.bob.push_back(t.cloud ? 0.35f : 1.0f);
+            ring.sky.push_back(added ? 0.0f : 0.6f);
+            ring.bob.push_back(t.group == Ring::kCastle ? 1.0f : 0.35f);
         }
+        ring.parts.back().last = ring.haze.size();
     }
     ring.castle_end = ring.haze.size();
 }
@@ -645,14 +852,7 @@ void Build(Ring &ring, int town, int season, const Style &s) {
             ring.index.insert(ring.index.end(), {centre, e0, e0 + 1});
         }
     }
-    AddCastle(ring, s, ring.castle_index);
-    for (auto &k : ring.castle_index) {
-        k -= static_cast<std::uint32_t>(ring.castle);
-    }
-}
-
-std::uint8_t Byte(float v) {
-    return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f));
+    AddCastle(ring, s);
 }
 
 } // namespace
@@ -677,10 +877,18 @@ Ring *Ready(int town) {
 
 int g_frame = 0; // counts BackdropDraw calls: the castle's slow bob
 
-// Draws vertices [first, last) of the ring with `index` (counted from first). `veil` (r g b 0-255, a 0-1), if given,
-// lays a colour over them: the Weather mod's overcast.
-void DrawPart(const Ring &ring, std::size_t first, std::size_t last, const std::vector<std::uint32_t> &index, const float *veil) {
-    if (index.empty()) {
+// Draws vertices [first, last) of the ring with `index` (counted from first; null: three to a triangle, in order),
+// `texture` times the vertex colour (128 the texture as it is), times `bright`, added to the sky if `added`. `veil`
+// (r g b 0-255, a 0-1), if given, lays a colour over them: the Weather mod's overcast.
+void DrawPart(const Ring &ring, std::size_t first, std::size_t last, const std::vector<std::uint32_t> *index, gfx::TextureHandle texture,
+              bool added, float bright, const float *veil) {
+    static std::vector<std::uint32_t> in_order;
+    if (index == nullptr) {
+        in_order.resize(last - first);
+        std::iota(in_order.begin(), in_order.end(), 0u);
+        index = &in_order;
+    }
+    if (index->empty()) {
         return;
     }
     const RenderInfo &info = mgRenderInfo;
@@ -705,13 +913,15 @@ void DrawPart(const Ring &ring, std::size_t first, std::size_t last, const std::
             const float h = ring.haze[k], b = ring.sky[k];
             const float air = fog[c] + (255.0f * kSkyHaze[c] * light[c] - fog[c]) * b;
             float       rgb = 255.0f * ring.own[k * 3 + c] * light[c] * (1.0f - h) + air * h;
-            if (veil != nullptr) {
+            if (veil != nullptr && k < ring.castle) { // the castle and its storm fade into the overcast instead
                 rgb += (veil[c] - rgb) * veil[3];
             }
             x.color[c] = Byte(rgb);
         }
-        x.uv[0] = x.uv[1] = 0.0f;
-        x.color[3] = ring.alpha[k];
+        const bool storm = k >= ring.castle && !ring.uv.empty();
+        x.uv[0] = storm ? ring.uv[(k - ring.castle) * 2] : 0.0f;
+        x.uv[1] = storm ? ring.uv[(k - ring.castle) * 2 + 1] : 0.0f;
+        x.color[3] = veil != nullptr && k >= ring.castle ? Byte(ring.alpha[k] * (1.0f - veil[3])) : ring.alpha[k];
     }
 
     const float        model[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
@@ -720,12 +930,12 @@ void DrawPart(const Ring &ring, std::size_t first, std::size_t last, const std::
     render::Draw3DSceneConstants(constants, info, model, &transform);
     constants.flags = gfx::kMeshVertexColor;
     for (int d = 0; d < 4; d++) {
-        constants.diffuse[d] = constants.ambient_material[d] = 1.0f;
+        constants.diffuse[d] = constants.ambient_material[d] = d < 3 ? bright : 1.0f;
     }
     gfx::DrawState state = render::Draw3DState(info, false);
     state.blend = true;
-    state.alpha.a = 0; // (Cs - Cd) * As + Cd: the vertex alpha, 128 opaque
-    state.alpha.b = 1;
+    state.alpha.a = 0; // (Cs - Cd) * As + Cd: the vertex alpha, 128 opaque; added: Cs * As + Cd
+    state.alpha.b = added ? 2 : 1;
     state.alpha.c = 0;
     state.alpha.d = 1;
     state.depth_test = gfx::DepthTest::Always;
@@ -733,16 +943,37 @@ void DrawPart(const Ring &ring, std::size_t first, std::size_t last, const std::
     state.alpha_test = false;
     state.cull = gfx::CullMode::None;
     gfx::TextureBinding binding{};
-    binding.texture = gfx::kNullTexture;
-    gfx::DrawMeshImmediate(v, index, constants, binding, state, &transform);
+    binding.texture = texture;
+    binding.wrap_u = binding.wrap_v = gfx::Wrap::Repeat;
+    gfx::DrawMeshImmediate(v, *index, constants, binding, state, &transform);
 }
 
 // The castle, then the land before it, under `veil` if given.
 void DrawAll(int town, const float *veil) {
     if (Ring *ring = Ready(town); ring != nullptr) {
         g_frame++;
-        DrawPart(*ring, ring->castle, ring->castle_end, ring->castle_index, veil);
-        DrawPart(*ring, 0, ring->castle, ring->index, veil);
+        const Storm &storm = StormTextures();
+        float        flash = 0.0f;
+        const int    bolt = Lightning(g_frame, ring->bolts, flash);
+        for (const Ring::Part &p : ring->parts) {
+            gfx::TextureHandle texture = gfx::kNullTexture;
+            float              bright = 1.0f + 0.6f * flash; // the storm lights up with its lightning
+            if (p.group == Ring::kCastle) {
+                bright = 1.0f + 0.25f * flash;
+            } else if (p.group == Ring::kStreaks) {
+                texture = storm.streaks;
+            } else if (p.group >= Ring::kBolt) {
+                texture = p.group - Ring::kBolt == bolt ? storm.bolt[(p.group - Ring::kBolt) % 2] : gfx::kNullTexture;
+                bright = flash;
+            } else {
+                texture = storm.clouds;
+            }
+            if (p.group >= Ring::kStreaks && texture == gfx::kNullTexture) {
+                continue; // added light needs its texture (a bolt not lit now, or the data missing)
+            }
+            DrawPart(*ring, p.first, p.last, nullptr, texture, p.group >= Ring::kStreaks, bright, veil);
+        }
+        DrawPart(*ring, 0, ring->castle, &ring->index, gfx::kNullTexture, false, 1.0f, veil);
     }
 }
 
