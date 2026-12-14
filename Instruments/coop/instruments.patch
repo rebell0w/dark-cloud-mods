@@ -20,8 +20,30 @@ index 66801fb..0436b61 100644
              if (result == 0 && LocalizeLanguagePending() && !MenuOptionOpen() &&
                  (mode == GAME_MODE_EDIT || mode == GAME_MODE_TITLE)) {
                  // The language was changed in this town or title and the Options screen has closed: load
+diff --git a/port/src/coop/coop_fullmenu.cpp b/port/src/coop/coop_fullmenu.cpp
+index a547841..bf72758 100644
+--- a/port/src/coop/coop_fullmenu.cpp
++++ b/port/src/coop/coop_fullmenu.cpp
+@@ -82,6 +82,7 @@ extern CUserStatus    *PerBoardStatusPt;
+ extern PERSONAL_BOARD *PerBoardPt;
+ 
+ extern s32 gameTask;
++bool InstrumentHeld(); // Instruments mod (game/instrument.cpp): Toan's instrument is out
+ } // namespace dc::game
+ namespace dc::battlemenu {
+ // coop-saveload: the ring's choosers and its load under way (port/src/battlemenu/main_ring.cpp).
+@@ -1638,6 +1639,9 @@ void TrySecondOpen() {
+ 
+     bool down = DownOf(coop::PlayerFromWire(other)); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
+ 
++    if (other == 1 && dc::game::InstrumentHeld()) {
++        return; // Instruments mod: his Triangle is a note while it is out
++    }
+     if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || coop::LinkPlayer().none() || Mutated("menuboth_off") ||
+         down || PausePlayer(other) || (other != 1 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
+         return;
 diff --git a/port/src/coop/coop_wheel.cpp b/port/src/coop/coop_wheel.cpp
-index 5b6c5e6..5224134 100644
+index 5b6c5e6..bb8c045 100644
 --- a/port/src/coop/coop_wheel.cpp
 +++ b/port/src/coop/coop_wheel.cpp
 @@ -37,6 +37,7 @@ namespace dc::game {
@@ -37,7 +59,7 @@ index 5b6c5e6..5224134 100644
  // the player's D-pad Down press, with their own Character Quick Select on (game.chara_quick_select, on by default; off: the
  // game's D-pad Down, which does nothing on a floor). Every copy alike (the agreed pads, each player's own option row).
 +// Instruments mod: L3 + R3 takes Toan's instrument out (not R3's wheel), and while it is out his pad plays it (the D-pad's
-+// notes, Select's instruments): his wheel stays shut.
++// notes, Select's instruments): every ring of his stays shut (D-pad Up elements, D-pad Down / Select characters).
 +std::uint16_t InstrumentPressed(std::uint16_t pressed, const InputPadState &pad, coop::PlayerNum player) {
 +    if (player.n() == 1 && dc::game::InstrumentHeld()) {
 +        return 0;
@@ -48,6 +70,15 @@ index 5b6c5e6..5224134 100644
  bool DownOpens(std::uint16_t pressed, const InputPadState &pad, coop::PlayerNum player) {
      if ((pressed & kInputDown) == 0 || (pad.buttons & kInputSelect) != 0) {
          return false;
+@@ -851,7 +861,7 @@ void CloseWheelForPause(coop::MaybePlayer player) {
+ bool StepPlayerWheel(const InputPadState &pad) {
+     Wheel        &w = g_wheels[0];
+     SoundOwner    sound(1); // coop-menuse
+-    std::uint16_t pressed = pad.buttons & ~w.held;
++    std::uint16_t pressed = InstrumentPressed(pad.buttons & ~w.held, pad, coop::kHost); // Instruments mod
+     const bool    stale = w.stepped < NetplayLinkTick() - 1;
+ 
+     w.held = pad.buttons;
 @@ -1043,6 +1053,7 @@ bool StepWheel(const InputPadState &pad) {
      SoundOwner            sound(player); // coop-menuse: its player's wheel
  
@@ -56,6 +87,24 @@ index 5b6c5e6..5224134 100644
      // coop-wheelcrash: her Select opens it (Jep's 2026-10-27 playtest: "P2 pressing Select no longer opens her wheel").
      const bool    select = SelectOpens(CurWheel(), pad.buttons, pressed, player);
  
+@@ -1203,7 +1214,7 @@ void CloseElementRing(coop::PlayerNum player, const char *how, std::uint16_t hel
+ void StepElementRing(coop::PlayerNum player, const InputPadState &pad) {
+     Wheel        &w = g_wheels[player.slot()];
+     SoundOwner    sound(player); // coop-menuse: its sounds are its player's
+-    std::uint16_t pressed = pad.buttons & ~g_ring_held[player.slot()];
++    std::uint16_t pressed = InstrumentPressed(pad.buttons & ~g_ring_held[player.slot()], pad, SlotPlayer(player)); // Instruments mod: no D-pad Up ring
+ 
+     g_ring_held[player.slot()] = pad.buttons;
+     if (!w.open) {
+@@ -1330,7 +1341,7 @@ void OpenPlayerTown() {
+ void StepPlayerTownWheel(const InputPadState &pad) {
+     Wheel        &w = g_wheels[0];
+     SoundOwner    sound(1);
+-    std::uint16_t pressed = pad.buttons & ~g_town_p1_held;
++    std::uint16_t pressed = InstrumentPressed(pad.buttons & ~g_town_p1_held, pad, SlotPlayer(coop::kHost)); // Instruments mod
+ 
+     g_town_p1_held = pad.buttons;
+     if (!w.open) {
 @@ -1562,6 +1573,7 @@ bool StepTownWheel(const InputPadState &pad, int loaded) {
      const int             port = player.slot();
      SoundOwner            sound(player); // coop-menuse
