@@ -42,6 +42,28 @@ index a547841..bf72758 100644
      if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || coop::LinkPlayer().none() || Mutated("menuboth_off") ||
          down || PausePlayer(other) || (other != 1 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
          return;
+diff --git a/port/src/coop/coop_pause.cpp b/port/src/coop/coop_pause.cpp
+index 8e1addb..6d6775c 100644
+--- a/port/src/coop/coop_pause.cpp
++++ b/port/src/coop/coop_pause.cpp
+@@ -48,6 +48,7 @@ namespace dc::game {
+ extern s32 gameTask;
+ extern int poison_counter; // BtStatusErrStep's
+ extern int mode;
++bool InstrumentHeld(); // Instruments mod (game/instrument.cpp): Toan's instrument is out
+ } // namespace dc::game
+ 
+ namespace coop {
+@@ -516,7 +517,8 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
+         NetplayAgreedPad(CoopWorldsPairApart() ? coop::OwnPlayer().or_host() : coop::kHost, one);
+     }
+ 
+-    bool start[kMaxPlayers] = {(one.buttons & kInputStart) != 0};
++    // Instruments mod: while his instrument is out his Start pauses nothing (L3 + R3 puts it away first)
++    bool start[kMaxPlayers] = {(one.buttons & kInputStart) != 0 && !dc::game::InstrumentHeld()};
+     bool pressed[kMaxPlayers];
+ 
+     // coop-six wave 2d, coop-playerno-a3 (same rules): players 2-6 alike, each its own agreed pad's Start while its body is on this floor; with
 diff --git a/port/src/coop/coop_wheel.cpp b/port/src/coop/coop_wheel.cpp
 index 5b6c5e6..bb8c045 100644
 --- a/port/src/coop/coop_wheel.cpp
