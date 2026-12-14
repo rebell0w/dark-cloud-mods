@@ -187,9 +187,7 @@ index b236924..1f1f329 100644
  #include "gfx/gfx.hpp"
  #include "input/camera_zoom.hpp"
  #include "input/mouse_look.hpp"
-@@ -3520,6 +3521,7 @@ void EditMainDraw() {
- 
-                 draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
+@@ -3522,4 +3523,5 @@ void EditMainDraw() {
                  const auto draw_start = draw_trace.Start();
 +                InstrumentLookDraw(CoopTownSkinsToan() ? nullptr : Chara); // Instruments mod: what he plays, in his hands (not when he isn't drawn)
                  // coop-worlds: player 2's copy apart draws her in Toan's place, so Toan himself is not drawn.
