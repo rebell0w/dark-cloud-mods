@@ -6,6 +6,20 @@
    "picture": 0,
    "name": 120,
    "image": "textures/georama_plus/e03p_aquarium.png"
+  },
+  {
+   "plot": 25,
+   "max": 1,
+   "picture": 0,
+   "name": 121,
+   "image": "textures/georama_plus/e03p_baitbarrel.png"
+  },
+  {
+   "plot": 26,
+   "max": 1,
+   "picture": 0,
+   "name": 122,
+   "image": "textures/georama_plus/e03p_fishshed.png"
   }
  ]
 }

@@ -1127,8 +1127,42 @@ PROPS_MATATAKI = [
 
 # --- Queens (e03): the Aquarium (Fishing Overhaul swims the player's own kept fish in it). Queens loads neither
 # Matataki's pictures nor most of Norune's, so its tank is made of Queens' own (and the e01 water Queens keeps).
+QUEENS_PICTURES = {
+    'MOSS_PLANKS': ('e03t06', (0.26, 0.01, 0.49, 0.48)),  # blue painted boards
+    'BOARDS': ('e03b08', (0.0, 0.0, 0.48, 0.48)),         # dark planks
+    'FISH_SIGN': ('e03b08', (0.0, 0.0, 0.48, 0.48)),      # a bare board: its fish is a model (queens_bait_shop)
+    'BARK': ('e03t06', (0.26, 0.01, 0.49, 0.48)),
+    'POST': ('e03t06', (0.02, 0.0, 0.23, 0.48)),          # brown grained wood
+    'EARTH': ('e03t06', (0.56, 0.31, 0.84, 0.61)),        # a tub of crabs
+    'DEEP': ('e03t06', (0.56, 0.67, 0.84, 0.97)),         # a tub of small fish
+    'LIT': ('e03t02', (0.69, 0.64, 0.98, 0.80)),          # a lit window
+    'PAINT': ('e03t22', (0.05, 0.05, 0.45, 0.95)),        # plain white
+}
+
+
+def in_queens(build):
+    """One of Matataki's buildings in Queens' own pictures."""
+    def built(m):
+        own = {k: globals()[k] for k in QUEENS_PICTURES}
+        globals().update(QUEENS_PICTURES)
+        try:
+            return build(m)
+        finally:
+            globals().update(own)
+    return built
+
+
+def queens_bait_shop(m):
+    size = bait_shop(m)
+    for z in (-6.8, -5.5):  # the sign's blue fish, seen from the street and from behind
+        fish_shape(m, (0.6, 17.3, z), 5.6, (0.35, 0.6, 0.95, 1))
+    return size
+
+
 PROPS_QUEENS = [
     ('aquarium', 24, 2, 'Aquarium', ['A glass tank to show', 'off your catches:', 'your best swim here.'], aquarium),
+    ('baitbarrel', 25, 1, 'Bait Shop', ['Fresh from the sea.', 'Spare bait after', 'a catch, now and then.'], in_queens(queens_bait_shop)),
+    ('fishshed', 26, 1, 'Tackle Shed', ['The anglers\' shop.', 'Tackle costs a fifth', 'less to buy.'], in_queens(tackle_shed)),
 ]
 
 TOWNS = {'e01': (0, PROPS), 'e02': (1, PROPS_MATATAKI), 'e03': (2, PROPS_QUEENS)}

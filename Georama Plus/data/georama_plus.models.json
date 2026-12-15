@@ -286,5 +286,29 @@
   "crc32": 2126344641,
   "kind": "model",
   "size": 912
+ },
+ "gedit/e03/e03p_baitbarrel.pts#offset:352": {
+  "bundle": "gedit/e03/e03p_baitbarrel.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e03/e03p_baitbarrel.pts#offset:896": {
+  "bundle": "gedit/e03/e03p_baitbarrel.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e03/e03p_fishshed.pts#offset:352": {
+  "bundle": "gedit/e03/e03p_fishshed.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e03/e03p_fishshed.pts#offset:896": {
+  "bundle": "gedit/e03/e03p_fishshed.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
  }
 }
