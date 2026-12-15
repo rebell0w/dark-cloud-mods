@@ -6,7 +6,7 @@ same, with every town in the same place, so the map's X marks land on them.
 
 **[Download](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Remastered-World-Map.zip)**
 
-Needs **HD Textures** (its loader takes the bigger pictures). Not in the co-op build yet.
+Needs **HD Texture Loader** (it takes the bigger pictures). Not in the co-op build yet.
 
 ## The new map
 

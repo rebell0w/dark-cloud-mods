@@ -42,7 +42,7 @@ mods\My Mod\
   "author": "you",
   "description": "What it does, in a sentence or two.",
   "url": "where people get it",
-  "requires": ["HD Textures"],
+  "requires": ["HD Texture Loader"],
   "load_after": ["Remastered Textures"],
   "incompatible": ["Some Other Mod"]
 }
@@ -82,8 +82,8 @@ Textures are PNGs under `data\textures\...`. Easiest way: the Mod Manager's **Te
 Rules the game enforces (Check Mod tells you if you break one):
 
 - A replacement is the **same size** as the game's, or **exactly 2, 4 or 8 times** it, same shape.
-- Bigger than the game's needs the **HD Textures** mod on (it carries the loader for big textures). Put
-  `"requires": ["HD Textures"]` in your `mod.json`.
+- Bigger than the game's needs the **HD Texture Loader** mod on (the loader for big textures). Put
+  `"requires": ["HD Texture Loader"]` in your `mod.json`.
 - Mip levels (`_1.png`, `_2.png`, ... next to `_0.png`, listed together in the folder's `.json`) must each be
   half the one before. The Textures tab makes them for you.
 

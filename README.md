@@ -157,7 +157,7 @@ towns and dungeons redrawn with modern detail; needs HD Textures).
    (e.g. all `HD-Textures-part…` files) into the same folder.
 3. Double-click **Install-Textures.bat**. It checks that no part is missing, finds your
    Dark Cloud folder (or asks you for it) and unpacks everything into `mods`.
-4. In the Mod Manager turn on **HD Textures** (and **Remastered Textures** below it), then **Build & Play**.
+4. In the Mod Manager turn on **HD Texture Loader** and **HD Textures** (and **Remastered Textures** below it), then **Build & Play**.
 
 No installer? Each part is a normal zip: right-click → Extract All into your `mods` folder, one by one.
 
@@ -167,7 +167,7 @@ No installer? Each part is a normal zip: right-click → Extract All into your `
 2. Open **Dark Cloud Mod Manager**, install the zip, and double-click the mod to turn it on.
 3. Press **Build & Play**. Code mods rebuild the game, which takes a minute.
 
-Some mods need others: Beyond the Walls and More Dungeons Example need **More Dungeons**; Companions of Terra needs **HD Textures** (installed and on).
+Some mods need others: Beyond the Walls and More Dungeons Example need **More Dungeons**; Companions of Terra, Model Swap and the texture mods need **HD Texture Loader** (small, on); none of them needs HD Textures itself.
 Fishing Overhaul, Seasons and Weather work alone and add extras when they are on together.
 The Mod Manager tells you if one is missing.
 

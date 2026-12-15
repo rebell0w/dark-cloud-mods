@@ -4,7 +4,7 @@ Pets for Dark Cloud. Find a companion's Atla in the dungeons and it comes home i
 
 **[Download](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Companions-of-Terra.zip)**
 
-Needs **HD Textures** (installed and on).
+Needs **HD Texture Loader** (on).
 
 ## Your dog comes home
 

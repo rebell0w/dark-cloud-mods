@@ -1,0 +1,78 @@
+--- a/port/src/render/texture_registry.hpp
++++ b/port/src/render/texture_registry.hpp
+@@ -71,6 +71,7 @@
+ struct PortDecodedTexture {
+     unsigned                          width = 0;
+     unsigned                          height = 0;
++    unsigned                          logical_width = 0, logical_height = 0; // DCHD HD textures: the game's size (0: width, height)
+     gfx::TextureFormat                format = gfx::TextureFormat::Rgba8;
+     bool                              has_alpha = true;
+     std::vector<std::vector<uint8_t>> levels;
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -604,6 +604,29 @@
+             out.width = width == 0 ? static_cast<unsigned>(decoded_width) : width;
+             out.height = height == 0 ? static_cast<unsigned>(decoded_height) : height;
+         }
++        // DCHD { HD textures: a PNG redrawn at 2, 4 or 8 times the size stands in at the game's size.
++        // A caller that gives only the width (the fixed-Z "stayframe" sheet) takes the height from the file: scale it too.
++        if (level == 0 && height == 0 && width != 0 && std::cmp_greater(decoded_width, width) &&
++            decoded_width % width == 0) {
++            out.height = static_cast<unsigned>(decoded_height) / (static_cast<unsigned>(decoded_width) / width);
++        }
++        if (level == 0 && out.width != 0 && out.height != 0 && std::cmp_greater(decoded_width, out.width) &&
++            decoded_width % out.width == 0 &&
++            std::cmp_equal(static_cast<unsigned>(decoded_width) / out.width * out.height, decoded_height)) {
++            const unsigned scale = static_cast<unsigned>(decoded_width) / out.width;
++            if (scale == 2 || scale == 4 || scale == 8) {
++                out.logical_width = out.width;
++                out.logical_height = out.height;
++                out.width *= scale;
++                out.height *= scale;
++            }
++        }
++        if (level > 0 && out.logical_width != 0 &&
++            (std::cmp_not_equal(decoded_width, std::max(1u, out.width >> level)) ||
++             std::cmp_not_equal(decoded_height, std::max(1u, out.height >> level)))) {
++            break; // a mip level left at the old size: the HD levels before it are enough
++        }
++        // DCHD }
+         const unsigned expected_width = std::max(1u, out.width >> level);
+         const unsigned expected_height = std::max(1u, out.height >> level);
+         if (std::cmp_not_equal(decoded_width, expected_width) || std::cmp_not_equal(decoded_height, expected_height)) {
+@@ -676,12 +699,15 @@
+     Entry   &entry = Reg().entries[key];
+     entry.width = decoded.width;
+     entry.height = decoded.height;
++    if (decoded.logical_width != 0) { entry.width = decoded.logical_width; entry.height = decoded.logical_height; } // DCHD
+     entry.format = decoded.format;
+     entry.has_alpha = decoded.has_alpha;
+     if (RendererUp()) {
+         gfx::TextureDesc desc;
+         desc.width = decoded.width;
+         desc.height = decoded.height;
++        desc.logical_width = decoded.logical_width;   // DCHD: the game's texels over the bigger image
++        desc.logical_height = decoded.logical_height; // DCHD
+         desc.format = decoded.format;
+         desc.mip_levels = static_cast<uint32_t>(decoded.levels.size());
+         desc.has_alpha = decoded.has_alpha;
+--- a/port/src/game/texture.cpp
++++ b/port/src/game/texture.cpp
+@@ -834,6 +834,8 @@
+     if (!PortLoadBakedTexture(*document, name, 0, 640, 0, 0, nullptr, 0, decoded, error)) {
+         StopBakedTexture(name, error);
+     }
++    const unsigned hd_width = decoded.width, hd_height = decoded.height; // DCHD: the game's size below, the HD one after
++    if (decoded.logical_width != 0) { decoded.width = decoded.logical_width; decoded.height = decoded.logical_height; } // DCHD
+     if (decoded.height > SCREEN_HALF_HEIGHT) {
+         StopBakedTexture(name, "fixed-Z baked texture exceeds the logical height limit");
+     }
+@@ -846,6 +848,8 @@
+     tex->height = static_cast<int>(decoded.height);
+     tex->bpp = 1;
+     tex->block = 73;
++    decoded.width = hd_width;   // DCHD
++    decoded.height = hd_height; // DCHD
+     LocalizeTexture(name, decoded);
+     caption::PreparePainted(name, decoded);
+     DumpTexture(name, decoded);

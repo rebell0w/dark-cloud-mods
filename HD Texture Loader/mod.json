@@ -1,0 +1,7 @@
+{
+  "name": "HD Texture Loader",
+  "version": "1.0",
+  "author": "rebel",
+  "description": "Code mod: the small engine change that lets the PC port take a texture PNG at 2, 4 or 8 times the game's size. No pictures of its own (about 3 KB): mods with bigger pictures need it (HD Textures, Remastered Textures, Model Swap, Companions of Terra...), so you can use those without the 7 GB HD Textures. Split out of HD Textures 0.3.1. Needs a rebuild (Build & Play).",
+  "coop": ["hd_texture_loader.patch"]
+}

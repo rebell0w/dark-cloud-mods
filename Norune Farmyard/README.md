@@ -5,7 +5,7 @@ airship, with a rooster and three hens.
 
 **[Download](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Norune-Farmyard.zip)**
 
-Needs **HD Textures** and **Companions of Terra**. Works in co-op: every player sees the same birds.
+Needs **HD Texture Loader** and **Companions of Terra**. Works in co-op: every player sees the same birds.
 
 ## The pen
 

@@ -4,7 +4,7 @@ Any model in the game can look like a model you download: Toan, Xiao, Goro, Ruby
 
 **[Download](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Model-Swap.zip)**
 
-Needs **HD Textures** (installed and on) and [Blender](https://www.blender.org/) installed.
+Needs **HD Texture Loader** (on; HD Textures itself is not needed) and [Blender](https://www.blender.org/) installed.
 
 ## Swapping a model
 

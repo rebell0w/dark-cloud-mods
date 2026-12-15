@@ -1,0 +1,24 @@
+diff --git a/port/src/render/texture_registry.cpp b/port/src/render/texture_registry.cpp
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -1071,16 +1071,19 @@
+ void FillImage(Entry &entry, const PortDecodedTexture &decoded, PortTextureOwner owner) {
+     // As PortCreateTexture's entry.
+     entry = Entry{};
+     entry.kind = EntryKind::Image;
+     entry.owner = owner;
+     entry.stamp = NewStamp(); // coop-swapbtn
+     entry.width = decoded.width;
+     entry.height = decoded.height;
++    if (decoded.logical_width != 0) { entry.width = decoded.logical_width; entry.height = decoded.logical_height; } // DCHD (co-op: a texture made again after a state set)
+     entry.format = decoded.format;
+     entry.has_alpha = decoded.has_alpha;
+     if (RendererUp()) {
+         gfx::TextureDesc desc;
+         desc.width = decoded.width;
+         desc.height = decoded.height;
++        desc.logical_width = decoded.logical_width;   // DCHD: the game's texels over the bigger image
++        desc.logical_height = decoded.logical_height; // DCHD
+         desc.format = decoded.format;
+         desc.mip_levels = static_cast<uint32_t>(decoded.levels.size());
+         desc.has_alpha = decoded.has_alpha;
