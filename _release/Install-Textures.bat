@@ -60,5 +60,5 @@ foreach ($r in $ready) {
 }
 
 Write-Host ''
-Write-Host 'Done. Open Dark Cloud Mod Manager, turn on HD Textures (and Remastered Textures, placed below it),' -ForegroundColor Green
+Write-Host 'Done. Open Dark Cloud Mod Manager, turn on HD Texture Loader (from the mods download), HD Textures and Remastered Textures (in that order),' -ForegroundColor Green
 Write-Host 'then press Build & Play. You can delete the downloaded zip parts now.' -ForegroundColor Green
