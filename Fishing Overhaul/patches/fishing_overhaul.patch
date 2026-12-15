@@ -135,6 +135,21 @@
                              chara->SetMotion(0, 0);
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
+@@ -1569,6 +1569,12 @@
+                     TownZoomBegin(&MainCamera, pEditGround, MapNo);
+                 }
+-                MainMode();
++                bool FishingTankView(); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++                if (!FishingTankView()) { // Fishing Overhaul mod: he stands still while he looks at the aquarium's fish
++                    MainMode();
++                }
+             }
+ 
+-            MainEditMode();
++            bool FishingTankViewing(); // Fishing Overhaul mod
++            if (!FishingTankViewing()) {
++                MainEditMode();
++            }
 @@ -2119,4 +2119,28 @@
      }
  
@@ -164,13 +179,18 @@
 +
      if (GameMode != ED_MODE_EVENT) {
          auto *player = static_cast<CMainChara *>(Chara);
-@@ -2245,4 +2269,6 @@
+@@ -2245,4 +2269,7 @@
  }
  
 +void FishingOverhaulDraw(); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++void FishingWorldDraw();    // Fishing Overhaul mod: the boat (3D, with the characters)
 +
  namespace {
  // How far from the player retail draws a villager (KeepNearVillagers, editloop3.cpp); the port
+@@ -2590,2 +2591,3 @@
+                 draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
++                FishingWorldDraw(); // Fishing Overhaul mod: the boat at Queens' pier
+                 const auto draw_start = draw_trace.Start();
 @@ -2748,4 +2774,6 @@
              }
          }
@@ -261,3 +281,62 @@
 +    FishingVisualBuilt(visual); // Fishing Overhaul mod: keeps the triangles of the ground a river may carve
      if (visual.cache_strip_runs_on_finish) {
          BuildStripRuns(visual);
+diff --git a/port/src/game/fish.cpp b/port/src/game/fish.cpp
+--- a/port/src/game/fish.cpp
++++ b/port/src/game/fish.cpp
+@@ -196,10 +196,15 @@
+             case FISH_ACTION_EAT_FOOD:
+                 if (BiteHook()) {
+                     action = FISH_ACTION_BITE_HOOK;
+                 }
+ 
+                 if (LeaveHook()) {
+                     action = FISH_ACTION_LEAVE;
+                 }
+ 
++                // Fishing Overhaul mod: a bite holds 24 ticks (0.4 s) longer. Retail's shortest, 20 ticks, is less than a
++                // reaction plus co-op's input delay, so the press came after the fish had let go and it took the bait.
++                if (action == FISH_ACTION_BITE_HOOK) {
++                    action_timer += 24;
++                }
+                 break;
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -98,2 +98,5 @@
+ namespace dc::game {
+ 
++bool DungeonFishingStart(); // Fishing Overhaul mod, game/fishing_overhaul.cpp: fishing a floor's water
++void DungeonFishingStep();
++
+@@ -266,5 +269,6 @@
+                 PlayTimeCountFlag(0);
+                 SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
+                 gameTask = GAME_TASK_PAUSE;
++            } else if (DungeonFishingStart()) { // Fishing Overhaul mod: Circle by a floor's water
+             } else {
+                 move_x = lx * cos(angle) + ly * sinf(angle);
+@@ -2055,3 +2059,6 @@
++        case 0x2BC: // Fishing Overhaul mod: fishing a floor's water (fishing_overhaul.cpp kTaskFishing)
++            DungeonFishingStep();
++            break;
+         case GAME_TASK_PAUSE:
+             if (GamePad.Down(PAD_START) != 0) {
+                 driveStepHold = 0;
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -101,2 +101,5 @@
+ namespace dc::game {
+ 
++void DungeonFishingDraw(); // Fishing Overhaul mod, game/fishing_overhaul.cpp: fishing a floor's water
++void DungeonFishingDraw3D();
++
+@@ -2294,3 +2296,4 @@
+     }
+ 
++    DungeonFishingDraw3D(); // Fishing Overhaul mod: the rod, line and float, rings, the fish held up
+     NowDngMap->DrawNPCDraw();
+@@ -3166,3 +3168,4 @@
+         topStatusInfo(rogoY3, itemNowSel, UserStatus->cur_floor);
+         BtStatusErrDraw(rogoY3);
+         gfx::SetUiAnchor({});
++        DungeonFishingDraw(); // Fishing Overhaul mod: the hint by a floor's water, and fishing it

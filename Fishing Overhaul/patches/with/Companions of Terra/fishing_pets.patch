@@ -1,0 +1,14 @@
+--- a/port/src/game/fishing_overhaul.cpp
++++ b/port/src/game/fishing_overhaul.cpp
+@@ -49,3 +49,4 @@
+ #include "npcharacter.hpp"
++#include "companions.hpp"
+ #include "dngstatusdata.hpp"
+ #include "main.hpp"
+@@ -70,5 +71,5 @@
+ // The Companions of Terra companion at Toan's side (its roster number: 0 dog, 1 owl, 2 hare, 3 cat, 4 fox, 5 bot,
+ // 6 familiar, 7 dragon), or -1 without that mod. patches\with\Companions of Terra fills it in.
+ int FishingPet() {
+-    return -1;
++    return companions::ActiveIndex();
+ }

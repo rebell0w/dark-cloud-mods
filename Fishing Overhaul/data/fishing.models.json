@@ -1,0 +1,16 @@
+{
+  "gedit/fishing/fishboat.chr/e228lamp.mds": {
+    "bundle": "gedit/fishing/fishboat.gltf",
+    "crc32": 2198488365,
+    "index": 0,
+    "kind": "model",
+    "size": 10864
+  },
+  "gedit/fishing/fishboat.chr/e228lamp.mot": {
+    "bundle": "gedit/fishing/fishboat.gltf",
+    "crc32": 2449808662,
+    "index": 0,
+    "kind": "animations",
+    "size": 2176
+  }
+}

@@ -380,15 +380,20 @@ index b236924..0ed569e 100644
      if (GameMode != ED_MODE_EVENT) {
          auto *player = static_cast<CMainChara *>(Chara);
  
-@@ -3158,6 +3182,8 @@ town_frame: // coop-menuflash
+@@ -3158,6 +3182,9 @@ town_frame: // coop-menuflash
      return 0;
  }
  
 +void FishingOverhaulDraw(); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++void FishingWorldDraw();    // Fishing Overhaul mod: the boat (3D, with the characters)
 +
  namespace {
  // How far from the player retail draws a villager (KeepNearVillagers, editloop3.cpp); the port
  // keeps those within video.detail_distance too.
+@@ -2590,2 +2591,3 @@
+                 draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
++                FishingWorldDraw(); // Fishing Overhaul mod: the boat at Queens' pier
+                 const auto draw_start = draw_trace.Start();
 @@ -3739,6 +3765,8 @@ void EditMainDraw() {
          }
          CoopEventSlotsDraw(); // coop-eventslots: each parked event's sprites, windows and fade, on its own player's copy
@@ -445,9 +450,9 @@ index fac83b9..c055b86 100644
  #include "ui/framework.hpp"
  
  namespace dc::game {
-@@ -1616,6 +1617,18 @@ int  g_pick = 0;      // the selection in a menu
- int  g_race_class = 0;
- int  g_contest_sel = 0;
+@@ -2048,6 +2049,18 @@
+     return w;
+ }
  
 +int SlotOf(const CFish *fish);
 +} // namespace
@@ -482,7 +487,7 @@ index fac83b9..c055b86 100644
 +    ui::Label(g_toasts.front(), ui::ColorGold, ui::Alignment::Center, true, 0.72f).Draw(320, y + 8, std::min(0x80, frames * 4));
  }
  
- void DrawGuide() {
+ // ---------------------------------------------------------------- v0.7: the tackle box page
 @@ -4236,6 +4244,29 @@ void FishingSetUpFish(CFish *fish, int slot) {
      fish->angle_model_scale = std::min(fish->angle_model_scale, 1.6f);
  }
@@ -542,7 +547,7 @@ index fac83b9..c055b86 100644
      if ((pending == 0x85 || pending == 0x86) && g_placed >= 0) {
          if (!FillSpot(g_placed, g_placed_place)) {
              return nullptr;
-@@ -4642,23 +4675,78 @@ bool StandGuideHint() {
+@@ -4642,23 +4675,84 @@ bool StandGuideHint() {
  void FishingHelpMesDrawn(int mes_no) {
      g_help_mes = mes_no;
      g_help_frame = g_frame;
@@ -609,6 +614,12 @@ index fac83b9..c055b86 100644
 +    add(static_cast<void *>(&g_race_class), sizeof g_race_class, "g_race_class", context);
 +    add(static_cast<void *>(&g_contest_sel), sizeof g_contest_sel, "g_contest_sel", context);
 +    add(static_cast<void *>(&g_fight_frames), sizeof g_fight_frames, "g_fight_frames", context);
++    add(static_cast<void *>(&g_traits), sizeof g_traits, "g_traits", context);
++    add(static_cast<void *>(&g_stage), sizeof g_stage, "g_stage", context);
++    add(static_cast<void *>(&g_stage_frames), sizeof g_stage_frames, "g_stage_frames", context);
++    add(static_cast<void *>(&g_box_sel), sizeof g_box_sel, "g_box_sel", context);
++    add(static_cast<void *>(&g_rowed_out), sizeof g_rowed_out, "g_rowed_out", context);
++    add(static_cast<void *>(&g_in_boat), sizeof g_in_boat, "g_in_boat", context);
 +}
 +
 +// Co-op: what the draw did to the state, each step of the fishing (EdFishingStepIn: every player's, theirs swapped in), so
@@ -628,7 +639,7 @@ index fac83b9..c055b86 100644
          }
          g_guide = false;
          g_fighting = false;
-@@ -4674,17 +4762,67 @@ void FishingOverhaulDraw() {
+@@ -4674,17 +4762,68 @@ void FishingOverhaulDraw() {
          g_mode = Mode::kList;
          return;
      }
@@ -649,6 +660,7 @@ index fac83b9..c055b86 100644
 +    g_banner_frames = std::max(0, g_banner_frames - 1);
 +    g_odd_frames = std::max(0, g_odd_frames - 1);
 +    g_strike_frames = std::max(0, g_strike_frames - 1);
++    g_stage_frames = std::max(0, g_stage_frames - 1); // (v0.7: a legend's stage banner)
 +    if (!g_toasts.empty() && (chara_fishing == ED_FISHING_STAND || chara_fishing == ED_FISHING_WAIT_BITE)) {
 +        if (g_toast_frames <= 0) {
 +            g_toast_frames = 200;
@@ -718,6 +730,11 @@ index fac83b9..c055b86 100644
  
  
  // ---------------------------------------------------------------- v0.6: a river that reaches a pond runs into it
+@@ -5158,3 +5158,4 @@
+ void BoardBoat() {
++    return; // co-op: each fisher stands where co-op's own fishing puts them (the boat to fish from is single player)
+     if (g_in_boat || MapNo != kHarbour || !AtSea(g_spot) || Chara == nullptr) {
+         return;
 diff --git a/port/src/render/draw3d_visual.cpp b/port/src/render/draw3d_visual.cpp
 index e0ed086..3b385f0 100644
 --- a/port/src/render/draw3d_visual.cpp
@@ -737,3 +754,22 @@ index e0ed086..3b385f0 100644
      if (visual.cache_strip_runs_on_finish) {
          BuildStripRuns(visual);
      }
+diff --git a/port/src/game/fish.cpp b/port/src/game/fish.cpp
+--- a/port/src/game/fish.cpp
++++ b/port/src/game/fish.cpp
+@@ -196,10 +196,15 @@
+             case FISH_ACTION_EAT_FOOD:
+                 if (BiteHook()) {
+                     action = FISH_ACTION_BITE_HOOK;
+                 }
+ 
+                 if (LeaveHook()) {
+                     action = FISH_ACTION_LEAVE;
+                 }
+ 
++                // Fishing Overhaul mod: a bite holds 24 ticks (0.4 s) longer. Retail's shortest, 20 ticks, is less than a
++                // reaction plus co-op's input delay, so the press came after the fish had let go and it took the bait.
++                if (action == FISH_ACTION_BITE_HOOK) {
++                    action_timer += 24;
++                }
+                 break;

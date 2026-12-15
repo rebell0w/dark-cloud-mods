@@ -27,3 +27,14 @@
 !ps2:*FishingFightStep(*)::autopilot
 !ps2:*FishingKeepStep(*)::auto_keep
 !ps2:*FishingSpotCount(*)::check
+# v0.8: the boat's model, loaded as it is first drawn (only what is drawn; where he stands is g_in_boat, per player):
+!ps2:dc::game::(anonymous_namespace)::g_boat
+!ps2:dc::game::(anonymous_namespace)::g_world_map
+!ps2:*FishingWorldDraw(*)::boat_test
+!ps2:*DrawAquarium(*)::tank_test
+!ps2:*DrawAquarium(*)::samples
+!ps2:dc::game::(anonymous_namespace)::g_tank_fish
+# v0.8: dungeon fishing has no co-op hooks; its message text (a std::string) never changes there:
+!ps2:dc::game::(anonymous_namespace)::g_dive_text
+# v0.8.1: the hooked fish's model (dungeon fishing, no co-op hooks):
+!ps2:dc::game::(anonymous_namespace)::g_dive_fish
