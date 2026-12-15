@@ -1,0 +1,53 @@
+{
+ "parts": [
+  {
+   "plot": 24,
+   "max": 2,
+   "picture": 0,
+   "name": 120,
+   "image": "textures/georama_plus/e02p_fishdock.png"
+  },
+  {
+   "plot": 25,
+   "max": 1,
+   "picture": 0,
+   "name": 121,
+   "image": "textures/georama_plus/e02p_baitbarrel.png"
+  },
+  {
+   "plot": 26,
+   "max": 2,
+   "picture": 0,
+   "name": 122,
+   "image": "textures/georama_plus/e02p_wormbed.png"
+  },
+  {
+   "plot": 27,
+   "max": 1,
+   "picture": 0,
+   "name": 123,
+   "image": "textures/georama_plus/e02p_fishshed.png"
+  },
+  {
+   "plot": 28,
+   "max": 2,
+   "picture": 0,
+   "name": 124,
+   "image": "textures/georama_plus/e02p_fishpond.png"
+  },
+  {
+   "plot": 30,
+   "max": 3,
+   "picture": 0,
+   "name": 125,
+   "image": "textures/georama_plus/e02p_rowboat.png"
+  },
+  {
+   "plot": 31,
+   "max": 2,
+   "picture": 0,
+   "name": 126,
+   "image": "textures/georama_plus/e02p_fishrack.png"
+  }
+ ]
+}

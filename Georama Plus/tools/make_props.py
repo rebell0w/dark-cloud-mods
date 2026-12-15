@@ -29,8 +29,9 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.dirname(HERE)
 DATA_DEFAULT = r'D:\Games\PCSX2\DarkCloudPC\Chronicle\port\run\data'
-TOWN = 'e01'
-TOWN_NO = 0  # message numbers: 1000 + town * 200 + name
+SOURCE = 'e01'  # the town whose tree, road and windmill records every prop's record is made from
+TOWN = 'e01'    # the town being written (main sets it per town in TOWNS)
+TOWN_NO = 0     # message numbers: 1000 + town * 200 + name
 FIRST_NAME, DESCRIPTION_GAP = 120, 20  # georama_plus.hpp kGeoramaPlusFirstName, kGeoramaPlusDescriptionGap
 
 # where the copied pieces sit in gedit/e01/scene.scn (pts directory order: e01t01, e01r01, e01h08)
@@ -889,6 +890,250 @@ PROPS = [
 ]
 
 
+# --- Matataki (e02): the fishing buildings (Fishing Overhaul reads which stand, by these names). Its own pictures:
+MOSS_PLANKS = ('e02t16', (0.0, 0.0, 1.0, 1.0))  # mossy horizontal boards
+BOARDS = ('e01b24', (0.0, 0.0, 1.0, 0.5))       # clean horizontal planks
+FISH_SIGN = ('e01b24', (0.01, 0.51, 0.49, 0.835))  # the painted sign of a rod and a blue fish
+BARK = ('e02t17', (0.0, 0.0, 1.0, 1.0))         # rough bark
+POST = ('e02t01', (0.02, 0.0, 0.48, 1.0))       # a dark slatted post
+MOSS_STONE = ('e02t15', (0.0, 0.0, 1.0, 1.0))   # mossy flagstones
+RIVER = ('e02b14', (0.0, 0.0, 1.0, 1.0))        # the river's green water
+DEEP = ('e01b20', (0.0, 0.0, 1.0, 1.0))         # dark blue-green water
+TURF = ('e02b22', (0.0, 0.0, 1.0, 1.0))         # dark grass
+EARTH = ('e02b06', (0.15, 0.15, 0.85, 0.85))    # brown earth
+LIT = ('e02t18', (0.0, 0.0, 1.0, 1.0))          # a lit window
+PAINT = ('e02b24', (0.1, 0.1, 0.9, 0.9))        # plain white: takes its colour from the vertices
+
+
+def fish_shape(m, centre, length, colour, turn=0.0, bend=0.0):
+    """A small fish: a body of rings and a tail fin, nose along +x before turn (about y)."""
+    since = m.mark()
+    L = length
+    m.loft(PAINT, [(-0.5 * L, 0.02, 0.02), (-0.36 * L, 0.11 * L, 0.06 * L), (-0.05 * L, 0.17 * L, 0.09 * L),
+                   (0.25 * L, 0.13 * L, 0.07 * L), (0.42 * L, 0.06 * L, 0.035 * L), (0.5 * L, 0.01, 0.01)], sides=8, colour=colour)
+    m.transform(since, rot_z(-math.pi / 2), (0, 0, 0))  # its length along x
+    tail = [(-0.48 * L, 0, 0), (-0.72 * L, 0.16 * L, 0), (-0.66 * L, 0, 0), (-0.72 * L, -0.16 * L, 0)]
+    m.poly(PAINT, tail, [(0.5, 0.5), (0, 0), (0, 0.5), (0, 1)], colour, normal=(0, 0, 1))
+    m.poly(PAINT, tail[::-1], [(0, 1), (0, 0.5), (0, 0), (0.5, 0.5)], colour, normal=(0, 0, -1))
+    m.transform(since, np.asarray(rot_y(turn), float) @ np.asarray(rot_z(bend), float), centre)
+
+
+def rod(m, foot, top, colour=(0.75, 0.6, 0.4, 1)):
+    m.beam(PAINT, foot, top, 0.32, 0.32, colour, chamfer=0.08)
+
+
+def fish_dock(m):
+    rng = np.random.default_rng(31)
+    length, half = 34.0, 6.0
+    for x in np.arange(-length / 2 + 1, length / 2, 7.6):  # piles
+        for z in (-half + 0.6, half - 0.6):
+            m.cylinder(BARK, (x, z), 0, 4.6, 0.85, sides=8, cap=POST, colour=shade(rng))
+    for z in (-half + 0.6, half - 0.6):  # stringers under the deck
+        m.beam(POST, (-length / 2, 3.9, z), (length / 2, 3.9, z), 0.9, 0.9, shade(rng))
+    n = 17
+    for i in range(n):  # deck boards across, a hand's gap apart
+        x0 = -length / 2 + i * length / n
+        m.box(MOSS_PLANKS if i % 3 else BOARDS, (x0 + 0.1, 4.35, -half), (x0 + length / n - 0.1, 4.85, half), shade(rng, 0.8, 1.05))
+    for x, z in ((length / 2 - 1.4, half - 1.4), (length / 2 - 1.4, -half + 1.4)):  # mooring bollards
+        m.cylinder(BARK, (x, z), 4.85, 7.2, 0.75, sides=8, cap=POST, colour=(0.8, 0.7, 0.6, 1))
+    m.loft(PAINT, [(5.6, 0.9, 0.9), (6.4, 1.05, 1.05), (7.0, 0.9, 0.9)], sides=10, centre=(length / 2 - 1.4, half - 1.4),
+           colour=(0.85, 0.72, 0.5, 1))  # rope wound round one
+    barrel(m, -length / 2 + 3.4, -half + 2.6, 4.85, 3.4, 1.6, (0.9, 0.85, 0.8, 1))  # a bait pail
+    rod(m, (-length / 2 + 4.6, 4.85, half - 1.2), (-length / 2 + 0.6, 15.0, half + 3.0))  # a rod propped on the rail
+    return (-length / 2, 0, -half), (length / 2, 4.85, half)
+
+
+def bait_shop(m):
+    rng = np.random.default_rng(32)
+    w, d = 16.0, 9.0
+    m.box(BOARDS, (-w / 2, 0, -d / 2), (w / 2, 5.4, -d / 2 + 2.2), shade(rng))  # the counter
+    m.box(MOSS_PLANKS, (-w / 2 - 0.2, 5.4, -d / 2 - 0.2), (w / 2 + 0.2, 5.9, -d / 2 + 2.4), (0.8, 0.75, 0.7, 1))
+    for x in (-w / 2 + 0.6, w / 2 - 0.6):
+        for z in (-d / 2 + 0.6, d / 2 - 0.6):
+            m.beam(POST, (x, 0, z), (x, 14.0 if z > 0 else 12.0, z), 1.0, 1.0, shade(rng), chamfer=0.25)
+    for side in range(2):  # a sloping board roof, front low
+        y0, y1 = 12.0 + side * 0.3, 14.0 + side * 0.3
+        pts = [(-w / 2 - 1.5, y0, -d / 2 - 1.8), (w / 2 + 1.5, y0, -d / 2 - 1.8), (w / 2 + 1.5, y1, d / 2 + 1.0), (-w / 2 - 1.5, y1, d / 2 + 1.0)]
+        m.poly(MOSS_PLANKS, pts if side else pts[::-1], [(0, 1), (1, 1), (1, 0), (0, 0)] if side else [(0, 0), (1, 0), (1, 1), (0, 1)],
+               (0.8, 0.85, 0.75, 1))
+    m.box(BOARDS, (-w / 2, 0, d / 2 - 1.0), (w / 2, 12.5, d / 2 - 0.4), shade(rng, 0.7, 0.85))  # the back wall
+    z = -d / 2 - 1.9  # the sign faces the street (-z): seen from there, +x is on the left
+    m.poly(FISH_SIGN, [(4.2, 14.6, z), (-4.2, 14.6, z), (-4.2, 20.0, z), (4.2, 20.0, z)], [(0, 1), (1, 1), (1, 0), (0, 0)])
+    m.box(POST, (-4.4, 14.4, -d / 2 - 1.75), (4.4, 20.2, -d / 2 - 1.55), (0.7, 0.6, 0.5, 1))
+    m.poly(FISH_SIGN, [(-4.2, 14.6, z + 0.55), (4.2, 14.6, z + 0.55), (4.2, 20.0, z + 0.55), (-4.2, 20.0, z + 0.55)],
+           [(0, 1), (1, 1), (1, 0), (0, 0)])  # and from behind
+    for x in (-3.0, 3.0):
+        m.beam(POST, (x, 11.9, -d / 2 - 1.6), (x, 14.6, -d / 2 - 1.6), 0.3, 0.3)
+    for x, h in ((-5.0, 3.2), (-1.4, 3.6), (2.6, 3.0)):  # bait tubs on the counter, worms and minnows
+        barrel(m, x, -d / 2 + 1.1, 5.9, h, 1.3, shade(rng, 0.85, 1.0))
+        m.poly(EARTH if x < 0 else DEEP, [(x + 1.2 * math.cos(a), 5.9 + h - 0.3, -d / 2 + 1.1 - 1.2 * math.sin(a))
+                                          for a in np.linspace(0, 2 * math.pi, 10, endpoint=False)],
+               [(0.5 + 0.5 * math.cos(a), 0.5 - 0.5 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 10, endpoint=False)], normal=(0, 1, 0))
+    for i, x in enumerate((-5.5, -3.5, -1.5, 0.5, 2.5)):  # rods for sale against the back wall
+        rod(m, (x, 0.2, d / 2 - 1.6), (x + 0.8, 11.6, d / 2 - 1.3), (0.7 + 0.06 * i, 0.55, 0.38, 1))
+    for k, x in enumerate((-6.5, 5.6)):  # a fish hung up for show at each side
+        fish_shape(m, (x, 10.0, -d / 2 - 1.0), 3.0, (0.9, 0.75 - 0.2 * k, 0.45 + 0.3 * k, 1), bend=math.pi / 2)
+        m.beam(PAINT, (x, 11.7, -d / 2 - 1.0), (x, 12.0, -d / 2 - 1.0), 0.1, 0.1, (0.85, 0.7, 0.5, 1))
+    return (-w / 2, 0, -d / 2), (w / 2, 14.0, d / 2)
+
+
+def worm_garden(m):
+    rng = np.random.default_rng(33)
+    w, d = 15.0, 9.0
+    m.box(EARTH, (-w / 2 + 0.6, 0, -d / 2 + 0.6), (w / 2 - 0.6, 1.4, d / 2 - 0.6), (0.75, 0.62, 0.5, 1))
+    for (x0, z0), (x1, z1) in (((-w / 2, -d / 2), (w / 2, -d / 2 + 0.8)), ((-w / 2, d / 2 - 0.8), (w / 2, d / 2)),
+                               ((-w / 2, -d / 2), (-w / 2 + 0.8, d / 2)), ((w / 2 - 0.8, -d / 2), (w / 2, d / 2))):
+        m.box(MOSS_PLANKS, (x0, 0, z0), (x1, 2.0, z1), shade(rng, 0.8, 1.0))  # the board frame
+    for _ in range(9):  # worms on the turned earth
+        x, z = rng.uniform(-w / 2 + 2, w / 2 - 2), rng.uniform(-d / 2 + 2, d / 2 - 2)
+        a = rng.uniform(0, 2 * math.pi)
+        pts = [np.array([x + k * 0.5 * math.cos(a + 0.5 * math.sin(k)), 1.55, z - k * 0.5 * math.sin(a + 0.5 * math.sin(k))]) for k in range(5)]
+        for q0, q1 in zip(pts, pts[1:]):
+            m.beam(PAINT, q0, q1, 0.32, 0.26, (0.9, 0.5, 0.5, 1), chamfer=0.1)
+    for x in (-4.0, 1.5):  # leaf mould heaped on it
+        m.ball(TURF, (x, 1.2, 1.5), (2.0, 0.9, 1.6), colour=(0.75, 0.7, 0.45, 1))
+    m.cylinder(BARK, (w / 2 + 2.4, -1.0), 0, 3.2, 1.3, sides=10, cap=EARTH, colour=(0.85, 0.8, 0.7, 1))  # a pail of them
+    m.beam(POST, (-w / 2 - 1.0, 0, d / 2 - 1.0), (-w / 2 + 2.0, 7.4, d / 2 - 2.6), 0.4, 0.4, (0.75, 0.65, 0.5, 1))  # a spade
+    m.box(PAINT, (-w / 2 + 1.5, 0.0, d / 2 - 3.3), (-w / 2 + 2.8, 2.0, d / 2 - 1.9), (0.55, 0.55, 0.58, 1))
+    return (-w / 2, 0, -d / 2), (w / 2 + 3.7, 3.2, d / 2)
+
+
+def tackle_shed(m):
+    rng = np.random.default_rng(34)
+    w, d, h = 14.0, 11.0, 11.0
+    m.box(MOSS_PLANKS, (-w / 2, 0, -d / 2), (w / 2, h, d / 2), (0.85, 0.82, 0.75, 1), tile=(7.0, 5.5))
+    for side in (1, -1):  # a steep board roof along x
+        pts = [(-w / 2 - 1.2, h - 0.4, side * (d / 2 + 1.4)), (w / 2 + 1.2, h - 0.4, side * (d / 2 + 1.4)), (w / 2 + 1.2, h + 6.0, 0),
+               (-w / 2 - 1.2, h + 6.0, 0)]
+        if side < 0:
+            pts = [pts[1], pts[0], pts[3], pts[2]]
+        m.poly(BARK, pts, [(0, 1), (1, 1), (1, 0), (0, 0)], (0.7, 0.75, 0.7, 1))
+        m.poly(BARK, [(x, y - 0.1, z) for x, y, z in pts[::-1]], [(0, 0), (1, 0), (1, 1), (0, 1)], (0.5, 0.5, 0.5, 1))
+    for x in (-w / 2, w / 2):
+        tri = [(x, h, -d / 2), (x, h, d / 2), (x, h + 6.0, 0)]
+        m.poly(BOARDS, tri if x > 0 else tri[::-1], [(0, 1), (1, 1), (0.5, 0)], (0.8, 0.75, 0.7, 1))
+    m.box(POST, (-2.6, 0, -d / 2 - 0.3), (2.6, 8.6, -d / 2 + 0.1), (0.6, 0.55, 0.5, 1))  # the door
+    m.poly(LIT, [(w / 2 + 0.05, 5.0, 2.8), (w / 2 + 0.05, 5.0, -0.8), (w / 2 + 0.05, 8.2, -0.8), (w / 2 + 0.05, 8.2, 2.8)][::-1],
+           [(1, 1), (0, 1), (0, 0), (1, 0)][::-1])  # a lit window at the side
+    for i, z in enumerate((-3.6, -2.2, -0.8, 0.6, 2.0)):  # rods leaning on the other side
+        rod(m, (-w / 2 - 2.4, 0, z), (-w / 2 - 0.2, 13.5 - i * 0.6, z + 0.6), (0.65 + 0.07 * i, 0.55, 0.38, 1))
+    m.box(BOARDS, (w / 2 - 4.0, 0, -d / 2 - 4.0), (w / 2, 3.6, -d / 2 - 0.6), shade(rng))  # a tackle chest by the door
+    m.box(POST, (w / 2 - 4.2, 3.6, -d / 2 - 4.2), (w / 2 + 0.2, 4.3, -d / 2 - 0.4), (0.7, 0.6, 0.5, 1))
+    return (-w / 2 - 2.6, 0, -d / 2 - 4.2), (w / 2, h + 6.0, d / 2)
+
+
+def fish_pond(m):
+    rng = np.random.default_rng(35)
+    r = 13.0
+    for i in range(22):  # a ring of mossy stones
+        a = 2 * math.pi * (i + rng.uniform(-0.15, 0.15)) / 22
+        stone_ = (r * math.cos(a), 0.0, -r * math.sin(a))
+        m.ball(MOSS_STONE, (stone_[0], 0.5, stone_[2]), (rng.uniform(1.6, 2.2), rng.uniform(1.0, 1.5), rng.uniform(1.4, 1.9)),
+               sides=7, rings=4, colour=shade(rng, 0.75, 1.0))
+    ring = [(r * math.cos(2 * math.pi * i / 24), 0.55, -r * math.sin(2 * math.pi * i / 24)) for i in range(24)]
+    m.poly(DEEP, ring, [(0.5 + 0.5 * math.cos(2 * math.pi * i / 24), 0.5 - 0.5 * math.sin(2 * math.pi * i / 24)) for i in range(24)],
+           (0.75, 0.9, 0.95, 1), normal=(0, 1, 0))
+    for x, z, c, t in ((-4.0, 2.0, (1.0, 0.55, 0.15, 1), 0.4), (3.0, -3.5, (1.0, 0.95, 0.9, 1), 2.6), (5.5, 4.0, (1.0, 0.4, 0.2, 1), 4.2),
+                       (-6.0, -5.0, (0.95, 0.85, 0.4, 1), 5.3)):  # koi just under the surface
+        fish_shape(m, (x, 0.8, z), 3.6, c, turn=t)
+    for x, z, s in ((6.0, -7.0, 2.0), (-8.0, 4.5, 1.6), (0.5, 8.0, 1.8)):  # lily pads
+        pad = [(x + s * math.cos(a), 0.62, z - s * math.sin(a)) for a in np.linspace(0.35, 2 * math.pi, 12)] + [(x, 0.62, z)]
+        m.poly(PAINT, pad, [(0.5, 0.5)] * len(pad), (0.35, 0.7, 0.3, 1), normal=(0, 1, 0))
+    m.ball(PAINT, (6.6, 0.9, -7.2), (0.6, 0.45, 0.6), sides=6, rings=3, colour=(1.0, 0.75, 0.85, 1))  # a flower on one
+    return (-r - 2, 0, -r - 2), (r + 2, 2.0, r + 2)
+
+
+def aquarium(m):
+    rng = np.random.default_rng(36)
+    POST = ('e03t06', (0.02, 0.0, 0.23, 0.48))   # Queens: brown grained wood
+    BOARDS = ('e03b08', (0.0, 0.0, 0.48, 0.48))  # dark planks
+    EARTH = ('e03b03', (0.1, 0.1, 0.9, 0.9))     # sand
+    DEEP = RIVER = ('e01b20', (0.0, 0.0, 1.0, 1.0))  # dark water (Queens has e01b20)
+    PAINT = ('e03t22', (0.05, 0.05, 0.45, 0.95))  # plain white
+    w, d = 16.0, 7.0
+    for x in (-w / 2 + 0.6, w / 2 - 0.6):  # the stand
+        for z in (-d / 2 + 0.6, d / 2 - 0.6):
+            m.beam(POST, (x, 0, z), (x, 6.0, z), 1.0, 1.0, shade(rng), chamfer=0.25)
+    m.box(BOARDS, (-w / 2 - 0.4, 6.0, -d / 2 - 0.4), (w / 2 + 0.4, 7.0, d / 2 + 0.4), shade(rng))
+    y0, y1 = 7.0, 15.5  # the tank: a wooden frame, its bed, and water down its middle (Fishing Overhaul's
+    # FishingWorldDraw swims the player's own kept fish before and behind it, z +-1.6)
+    m.box(EARTH, (-w / 2 + 0.2, y0, -d / 2 + 0.2), (w / 2 - 0.2, y0 + 0.4, d / 2 - 0.2), (0.8, 0.75, 0.65, 1))
+    m.box(DEEP, (-w / 2 + 0.3, y0 + 0.4, -0.15), (w / 2 - 0.3, y1 - 0.3, 0.15), (0.75, 0.95, 1.05, 1), top=RIVER)
+    for x in (-w / 2, w / 2 - 0.6):
+        for z in (-d / 2, d / 2 - 0.6):
+            m.box(POST, (x, y0, z), (x + 0.6, y1 + 0.4, z + 0.6), (0.7, 0.6, 0.5, 1))
+    for y in (y0, y1):
+        for z in (-d / 2, d / 2 - 0.6):
+            m.box(POST, (-w / 2, y, z), (w / 2, y + 0.4, z + 0.6), (0.7, 0.6, 0.5, 1))
+    for x in (-6.0, -5.2, 5.6):  # weed on the water's two faces
+        for z in (-0.2, 0.2):
+            m.blade(PAINT, (x, y0 + 0.4, z), (x + 0.4, y0 + 4.9, z), 0.7, (0.3, 0.65, 0.3, 1))
+    return (-w / 2 - 0.4, 0, -d / 2 - 0.4), (w / 2 + 0.4, y1 + 0.4, d / 2 + 0.4)
+
+
+def rowboat(m):
+    rng = np.random.default_rng(37)
+    since = m.mark()  # a hull: rings along its length, pointed at both ends, open at the top
+    m.loft(MOSS_PLANKS, [(-11.0, 0.05, 0.05), (-9.0, 2.6, 2.2), (-5.0, 4.2, 3.2), (0.0, 4.8, 3.5), (5.0, 4.4, 3.3), (9.0, 2.8, 2.4),
+                         (11.5, 0.05, 0.05)], sides=14, colour=(0.85, 0.8, 0.72, 1), double=True)
+    m.transform(since, rot_z(-math.pi / 2), (0, 3.6, 0))
+    part = m.parts[MOSS_PLANKS[0]]  # its top half cut away: an open boat
+    cut = set()
+    for i in range(since.get(MOSS_PLANKS[0], 0), len(part['P'])):
+        if part['P'][i][1] > 3.6 + 1e-6:
+            part['P'][i] = np.array([part['P'][i][0], 3.6, part['P'][i][2]])
+            cut.add(i)
+    part['T'] = [t for t in part['T'] if not all(i in cut for i in t)]
+    for x in (-3.0, 3.5):  # thwarts to sit on
+        m.box(BOARDS, (x - 0.9, 2.6, -3.2), (x + 0.9, 3.2, 3.2), shade(rng))
+    for z, a in ((-1.0, 0.25), (1.2, -0.2)):  # two oars laid in it
+        m.beam(POST, (-7.0, 3.4, z), (8.0, 3.7, z + a * 4), 0.35, 0.35, (0.8, 0.7, 0.55, 1))
+        m.box(BOARDS, (5.8, 3.4, z + a * 3.2 - 0.7), (8.6, 3.6, z + a * 3.2 + 0.7), (0.8, 0.7, 0.55, 1))
+    m.loft(PAINT, [(0.0, 0.7, 0.7), (0.5, 0.85, 0.85), (1.0, 0.7, 0.7)], sides=8, centre=(-9.4, 1.0),
+           colour=(0.85, 0.72, 0.5, 1))  # a coil of rope at the bow
+    return (-11.5, 0, -3.8), (11.5, 3.8, 3.8)
+
+
+def drying_rack(m):
+    rng = np.random.default_rng(38)
+    w = 16.0
+    for x in (-w / 2, w / 2):  # two A-frames and a pole across
+        for z in (-2.6, 2.6):
+            m.beam(BARK, (x, 0, z), (x, 11.0, 0), 0.8, 0.8, shade(rng), chamfer=0.2)
+    m.beam(BARK, (-w / 2 - 0.8, 10.6, 0), (w / 2 + 0.8, 10.6, 0), 0.7, 0.7, shade(rng))
+    m.beam(BARK, (-w / 2, 5.0, 0), (w / 2, 5.0, 0), 0.5, 0.5, shade(rng))
+    colours = [(0.75, 0.7, 0.6, 1), (0.85, 0.65, 0.45, 1), (0.7, 0.72, 0.75, 1), (0.9, 0.7, 0.5, 1)]
+    for i, x in enumerate(np.linspace(-w / 2 + 1.8, w / 2 - 1.8, 7)):  # fish hung by their tails to dry
+        y = 10.2 - 0.25 * (i % 2)
+        m.beam(PAINT, (x, 10.3, 0), (x, y - 1.0, 0), 0.08, 0.08, (0.85, 0.7, 0.5, 1))
+        fish_shape(m, (x, y - 2.8, 0), 3.4 - 0.4 * (i % 3), colours[i % 4], turn=math.pi / 2 * (i % 2), bend=-math.pi / 2)
+    for i, x in enumerate(np.linspace(-w / 2 + 2.6, w / 2 - 2.6, 5)):  # smaller ones on the lower bar
+        fish_shape(m, (x, 3.0, 0), 2.4, colours[(i + 1) % 4], turn=math.pi / 2, bend=-math.pi / 2)
+    barrel(m, w / 2 + 2.6, 2.0, 0, 4.4, 1.9, (0.9, 0.85, 0.8, 1))  # a salt barrel
+    m.poly(PAINT, [(w / 2 + 2.6 + 1.8 * math.cos(a), 4.15, 2.0 - 1.8 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 10, endpoint=False)],
+           [(0.5, 0.5)] * 10, (1.05, 1.05, 1.0, 1), normal=(0, 1, 0))
+    return (-w / 2 - 1, 0, -2.9), (w / 2 + 4.5, 11.0, 2.9)
+
+
+PROPS_MATATAKI = [
+    ('fishdock', 24, 2, 'Fishing Dock', ['A plank pier for', 'anglers. One more', 'fish bites nearby.'], fish_dock),
+    ('baitbarrel', 25, 1, 'Bait Shop', ['Worms and minnows.', 'Spare bait after', 'a catch, now and then.'], bait_shop),
+    ('wormbed', 26, 2, 'Worm Garden', ['Rich earth full of', 'worms for bait.'], worm_garden),
+    ('fishshed', 27, 1, 'Tackle Shed', ['Rods and tackle.', 'Tackle costs a fifth', 'less to buy.'], tackle_shed),
+    ('fishpond', 28, 2, 'Fish Pond', ['Koi in a stone ring.', 'Aquarium fish rest', 'better there.'], fish_pond),
+    ('rowboat', 30, 3, 'Rowboat', ['A little boat drawn', 'up on the bank.'], rowboat),
+    ('fishrack', 31, 2, 'Drying Rack', ['Fish hung to dry.', 'Fish sell for a', 'quarter more Gilda.'], drying_rack),
+]
+
+# --- Queens (e03): the Aquarium (Fishing Overhaul swims the player's own kept fish in it). Queens loads neither
+# Matataki's pictures nor most of Norune's, so its tank is made of Queens' own (and the e01 water Queens keeps).
+PROPS_QUEENS = [
+    ('aquarium', 24, 2, 'Aquarium', ['A glass tank to show', 'off your catches:', 'your best swim here.'], aquarium),
+]
+
+TOWNS = {'e01': (0, PROPS), 'e02': (1, PROPS_MATATAKI), 'e03': (2, PROPS_QUEENS)}
+
+
 # --- files
 
 def put(path, data):
@@ -941,7 +1186,7 @@ def make_record(scene, records):
 
 def bundle(data, source_off, new_stem, edit=None):
     """Copies the published bundle of scene.scn's source at source_off as new_stem.{gltf,gltf.bin,game.json}."""
-    old = os.path.join(data, 'gedit', TOWN, f'scene.scn.offset_{source_off}')
+    old = os.path.join(data, 'gedit', SOURCE, f'scene.scn.offset_{source_off}')
     doc = json.load(open(old + '.gltf'))
     blob = bytearray(open(old + '.gltf.bin', 'rb').read())
     if edit:
@@ -1004,14 +1249,15 @@ def write_mesh(m, node, path):
 def textures(data):
     """Texture name -> RGB float array (the published PNGs)."""
     from PIL import Image
-    folder = os.path.join(data, 'textures', 'gedit', TOWN)
     out = {}
-    for f in os.listdir(folder):
-        if f.endswith('.json'):
-            for e in json.load(open(os.path.join(folder, f)))['entries']:
-                png = os.path.join(folder, e['pictures'][0]['levels'][0])
-                if os.path.exists(png):
-                    out[e['name']] = png
+    for town in TOWNS:
+        folder = os.path.join(data, 'textures', 'gedit', town)
+        for f in os.listdir(folder):
+            if f.endswith('.json'):
+                for e in json.load(open(os.path.join(folder, f)))['entries']:
+                    png = os.path.join(folder, e['pictures'][0]['levels'][0])
+                    if os.path.exists(png):
+                        out.setdefault(e['name'], png)
     cache = {}
 
     def get(name):
@@ -1100,17 +1346,29 @@ def png_bytes(image):
 
 
 def main(data, mod=MOD):
-    scene = open(os.path.join(data, 'gedit', TOWN, 'scene.scn'), 'rb').read()
+    models, lang = {}, {}
+    for town, (number, props) in TOWNS.items():
+        write_town(data, mod, town, number, props, models, lang)
+    put(os.path.join(mod, 'data', 'georama_plus.models.json'), json.dumps(models, indent=1, sort_keys=True).encode())
+    for f in ('en_us.json', 'en_gb.json'):
+        put(os.path.join(mod, 'lang', f), json.dumps(lang, indent=4, ensure_ascii=False).encode('utf-8'))
+
+
+def write_town(data, mod, town, number, props, models, lang):
+    """One town's props: its records, models, pictures and lists (models and lang: shared, filled in here)."""
+    global TOWN, TOWN_NO
+    TOWN, TOWN_NO = town, number
+    scene = open(os.path.join(data, 'gedit', SOURCE, 'scene.scn'), 'rb').read()
     records = pts_records(scene)
     index = json.load(open(os.path.join(data, 'models.json')))
     road_src = records[ROAD][0] + field(scene[records[ROAD][0]:], 0x48)
     box_src = records[WINDMILL][0] + field(scene[records[WINDMILL][0]:], 0x78)
-    road_node = json.load(open(os.path.join(data, 'gedit', TOWN, f'scene.scn.offset_{road_src}.gltf')))['nodes'][0]['name']
+    road_node = json.load(open(os.path.join(data, 'gedit', SOURCE, f'scene.scn.offset_{road_src}.gltf')))['nodes'][0]['name']
     texture = textures(data)
     out_data = os.path.join(mod, 'data')
     folder = os.path.join(out_data, 'gedit', TOWN)
-    models, cfg, parts, lang = {}, [], [], {}
-    for i, (key, plot, count, title, lines, build) in enumerate(((k, p, c, t, l, b) for k, p, c, t, l, b in PROPS)):
+    cfg, parts = [], []
+    for i, (key, plot, count, title, lines, build) in enumerate(props):
         name = f'{TOWN}p_{key}'
         assert len(name) <= 15
         m = Mesh()
@@ -1120,8 +1378,8 @@ def main(data, mod=MOD):
         record, model_at, box_at, road_model, box_size = make_record(scene, records)
         rel = f'gedit/{TOWN}/{name}.pts'
         put(os.path.join(out_data, *rel.split('/')), record)
-        entry_model = dict(index[f'gedit/{TOWN}/scene.scn#offset:{road_src}'])
-        entry_box = dict(index[f'gedit/{TOWN}/scene.scn#offset:{box_src}'])
+        entry_model = dict(index[f'gedit/{SOURCE}/scene.scn#offset:{road_src}'])
+        entry_box = dict(index[f'gedit/{SOURCE}/scene.scn#offset:{box_src}'])
         entry_model['bundle'] = f'{rel}.offset_{model_at}.gltf'
         entry_box['bundle'] = f'{rel}.offset_{box_at}.gltf'
         assert entry_model['crc32'] == zlib.crc32(road_model) and entry_box['size'] == box_size
@@ -1139,13 +1397,10 @@ def main(data, mod=MOD):
         lang[f'meswin.system.{first + DESCRIPTION_GAP}'] = '"' + title + '"\n' + '\n'.join(lines)
         tris = sum(len(p['T']) for p in m.parts.values())
         print(f'{name}: plot {plot}, {count} to place, {tris} triangles, collision {lo} .. {hi}')
-    put(os.path.join(out_data, 'georama_plus.models.json'), json.dumps(models, indent=1, sort_keys=True).encode())
     put(os.path.join(folder, 'mapinfo_plus.cfg'),
         ('// Georama Plus props (tools/make_props.py): parts 24 and up, read after mapinfo.cfg\r\n'
          + '\r\n'.join(cfg) + '\r\n').encode('ascii'))
     put(os.path.join(folder, 'georama_plus.json'), json.dumps({'parts': parts}, indent=1).encode())
-    for f in ('en_us.json', 'en_gb.json'):
-        put(os.path.join(mod, 'lang', f), json.dumps(lang, indent=4, ensure_ascii=False).encode('utf-8'))
 
 
 def settle(m):
@@ -1165,6 +1420,12 @@ def ground_shade(m):
 
 
 def check():
+    for town, (number, props) in TOWNS.items():
+        check_town(props)
+    print('ok')
+
+
+def check_town(PROPS):
     for key, plot, count, title, lines, build in PROPS:
         m = Mesh()
         lo, hi = build(m)
@@ -1181,7 +1442,6 @@ def check():
         assert len(title) <= 16 and all(len(line) <= 22 for line in lines), key
         assert FIRST_NAME + PROPS.index((key, plot, count, title, lines, build)) <= 135
     assert len({p[1] for p in PROPS}) == len(PROPS) and all(24 <= p[1] < 40 for p in PROPS)
-    print('ok')
 
 
 if __name__ == '__main__':

@@ -190,5 +190,101 @@
   "crc32": 2126344641,
   "kind": "model",
   "size": 912
+ },
+ "gedit/e02/e02p_baitbarrel.pts#offset:352": {
+  "bundle": "gedit/e02/e02p_baitbarrel.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e02/e02p_baitbarrel.pts#offset:896": {
+  "bundle": "gedit/e02/e02p_baitbarrel.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e02/e02p_fishdock.pts#offset:352": {
+  "bundle": "gedit/e02/e02p_fishdock.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e02/e02p_fishdock.pts#offset:896": {
+  "bundle": "gedit/e02/e02p_fishdock.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e02/e02p_fishpond.pts#offset:352": {
+  "bundle": "gedit/e02/e02p_fishpond.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e02/e02p_fishpond.pts#offset:896": {
+  "bundle": "gedit/e02/e02p_fishpond.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e02/e02p_fishrack.pts#offset:352": {
+  "bundle": "gedit/e02/e02p_fishrack.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e02/e02p_fishrack.pts#offset:896": {
+  "bundle": "gedit/e02/e02p_fishrack.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e02/e02p_fishshed.pts#offset:352": {
+  "bundle": "gedit/e02/e02p_fishshed.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e02/e02p_fishshed.pts#offset:896": {
+  "bundle": "gedit/e02/e02p_fishshed.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e02/e02p_rowboat.pts#offset:352": {
+  "bundle": "gedit/e02/e02p_rowboat.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e02/e02p_rowboat.pts#offset:896": {
+  "bundle": "gedit/e02/e02p_rowboat.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e02/e02p_wormbed.pts#offset:352": {
+  "bundle": "gedit/e02/e02p_wormbed.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e02/e02p_wormbed.pts#offset:896": {
+  "bundle": "gedit/e02/e02p_wormbed.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
+ },
+ "gedit/e03/e03p_aquarium.pts#offset:352": {
+  "bundle": "gedit/e03/e03p_aquarium.pts.offset_352.gltf",
+  "crc32": 2624468497,
+  "kind": "model",
+  "size": 544
+ },
+ "gedit/e03/e03p_aquarium.pts#offset:896": {
+  "bundle": "gedit/e03/e03p_aquarium.pts.offset_896.gltf",
+  "crc32": 2126344641,
+  "kind": "model",
+  "size": 912
  }
 }

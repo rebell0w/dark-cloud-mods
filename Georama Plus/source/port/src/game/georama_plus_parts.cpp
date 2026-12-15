@@ -308,7 +308,10 @@ void GeoramaPlusNewGame() {
     }
 }
 
-void GeoramaPlusSaveFile(const std::filesystem::path &save_directory) {
+namespace {
+
+// What georama_plus.json holds: the extra parts' progress and placements of every town.
+Json ToJson() {
     Json towns = Json::array();
 
     for (int georama = 0; georama < kTowns; georama++) {
@@ -350,32 +353,19 @@ void GeoramaPlusSaveFile(const std::filesystem::path &save_directory) {
         });
     }
 
-    const Json root = {
+    return {
         {"schema_version", kSaveSchema},
         {"towns",          towns      },
     };
-    const std::string           text = root.dump(1);
-    const std::filesystem::path file = save_directory / kSaveFile;
-
-    if (FilesWrite(file, text.data(), text.size(), true) != FilesResult::kWritten) {
-        Report(file.string(), "could not be written");
-    }
 }
 
-void GeoramaPlusLoadFile(const std::filesystem::path &save_directory) {
+// Every town's extra parts from root (as ToJson makes it), fresh first; where names the source in a report.
+void FromJson(const Json &root, std::string_view where) {
     GeoramaPlusNewGame();
-    const std::filesystem::path file = save_directory / kSaveFile;
-    std::ifstream               stream(file, std::ios::binary);
-
-    if (!stream) {
-        return; // a save from before the mod: every extra part fresh
-    }
-
-    const Json root = Json::parse(stream, nullptr, false);
     const auto towns = root.is_object() ? root.find("towns") : root.end();
 
     if (!root.is_object() || root.value("schema_version", 0) != kSaveSchema || towns == root.end() || !towns->is_array()) {
-        Report(file.string(), "not a Georama Plus file; the extra parts start again");
+        Report(where, "not a Georama Plus file; the extra parts start again");
         return;
     }
 
@@ -426,6 +416,29 @@ void GeoramaPlusLoadFile(const std::filesystem::path &save_directory) {
             }
         }
     }
+}
+
+} // namespace
+
+void GeoramaPlusSaveFile(const std::filesystem::path &save_directory) {
+    const std::string           text = ToJson().dump(1);
+    const std::filesystem::path file = save_directory / kSaveFile;
+
+    if (FilesWrite(file, text.data(), text.size(), true) != FilesResult::kWritten) {
+        Report(file.string(), "could not be written");
+    }
+}
+
+void GeoramaPlusLoadFile(const std::filesystem::path &save_directory) {
+    const std::filesystem::path file = save_directory / kSaveFile;
+    std::ifstream               stream(file, std::ios::binary);
+
+    if (!stream) {
+        GeoramaPlusNewGame(); // a save from before the mod: every extra part fresh
+        return;
+    }
+
+    FromJson(Json::parse(stream, nullptr, false), file.string());
 }
 
 void GeoramaPlusDeleteFile(const std::filesystem::path &save_directory) {

@@ -1,0 +1,99 @@
+--- a/port/src/game/editground.cpp
++++ b/port/src/game/editground.cpp
+@@ -373,6 +373,11 @@
+ 
+     CMapParts *target = &parts[parts_id];
+ 
++    // Georama Plus in co-op: its parts stand as the host placed them; none is picked up or put away.
++    if (target->parts_no >= kGeoramaRetailPlots) {
++        return -1;
++    }
++
+     if (CheckDelete(area, target, x, y, z) != 0) {
+         return -1;
+     }
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -5565,7 +5565,8 @@
+             sound_id = 333;
+         }
+ 
+-        int plot = pEditGround->SetMapParts(NowSelectParts, parts_pos[0], parts_pos[1], parts_pos[2], NowSelectAngle);
++        // Georama Plus in co-op: its own parts (24-39) are not placed; the host's layout stands as it is.
++        int plot = NowSelectParts >= kGeoramaRetailPlots ? -1 : pEditGround->SetMapParts(NowSelectParts, parts_pos[0], parts_pos[1], parts_pos[2], NowSelectAngle);
+ 
+         if (plot >= 0) {
+             pEditGround->SetBuildEffect(plot);
+--- a/port/src/game/georama_plus.cpp
++++ b/port/src/game/georama_plus.cpp
+@@ -110,7 +110,7 @@
+         }
+         // checked every frame: another screen (options) may have handed it back meanwhile. Only switched when off:
+         // InputSetMenuMouse drops the motion and wheel gathered so far, so calling it each frame would eat them.
+-        if (!InputMenuMouseOn()) {
++        if (!S.mouse) { // co-op: no InputMenuMouseOn there (Dev Tools adds it in single player); never reached, the mouse stays the game's
+             InputSetMenuMouse(true);
+         }
+         S.mouse = true;
+--- a/port/src/game/georama_plus_parts.cpp
++++ b/port/src/game/georama_plus_parts.cpp
+@@ -42,6 +42,7 @@
+ #include "platform/paths.hpp"
+ #include "platform/vfs.hpp"
+ #include "savedata.hpp"
++#include "coop/coop_state.hpp" // co-op: the carried part
+ 
+ namespace dc::game {
+ 
+@@ -281,17 +282,11 @@
+     return &g_towns[georama].info[plot - kGeoramaRetailPlots];
+ }
+ 
+-void GeoramaPlusExtraPlacedClear(int georama) {
+-    if (ValidTown(georama)) {
+-        g_towns[georama].placed.clear();
+-    }
+-}
++// Co-op: the placements are the host's, read-only (no part of the mod's is placed or taken up there), so the town's save
++// (CEditGround::Save) leaves them as they are instead of making them again from the ground.
++void GeoramaPlusExtraPlacedClear(int /*georama*/) {}
+ 
+-void GeoramaPlusExtraPlacedAdd(int georama, const SV_GRD_PART &record) {
+-    if (ValidTown(georama)) {
+-        g_towns[georama].placed.push_back(record);
+-    }
+-}
++void GeoramaPlusExtraPlacedAdd(int /*georama*/, const SV_GRD_PART & /*record*/) {}
+ 
+ std::span<const SV_GRD_PART> GeoramaPlusExtraPlaced(int georama) {
+     if (!ValidTown(georama)) {
+@@ -418,6 +413,29 @@
+     }
+ }
+ 
++// Co-op: georama_plus.json's content as a carried part, so a joining copy, a resync and a catch-up take the host's extra parts
++// (their progress and where they stand) and the alike start's digest compares them.
++std::string CarriedText() { return ToJson().dump(); }
++
++std::uint32_t CarriedHash() {
++    std::uint32_t hash = 2166136261u;
++    for (const unsigned char c : CarriedText()) {
++        hash = (hash ^ c) * 16777619u;
++    }
++    return hash;
++}
++
++void CarriedTake(std::vector<unsigned char> &out) {
++    const std::string text = CarriedText();
++    out.assign(text.begin(), text.end());
++}
++
++void CarriedPut(const unsigned char *data, std::size_t size) {
++    FromJson(Json::parse(data, data + size, nullptr, false), "co-op (the host's Georama Plus parts)");
++}
++
++COOP_STATE("georama plus", .order = 57, .carried_hash = CarriedHash, .carried_take = CarriedTake, .carried_put = CarriedPut);
++
+ } // namespace
+ 
+ void GeoramaPlusSaveFile(const std::filesystem::path &save_directory) {
