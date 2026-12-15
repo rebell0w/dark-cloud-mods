@@ -1,6 +1,15 @@
-Dev Tools console for Dark Cloud Co-op (D:\Games\PCSX2\CoopBuild\Chronicle\mods\Dark Cloud Co-op).
-devtools.patch is applied by that tree's build\build.ps1 after build\graphics\graphics.patch (a copy lives in build\devtools\).
-It adds port/src/devtools/dev_console_coop.cpp (outside the lockstep snapshot), hooks in app/gameloop.cpp, coop/netplay.cpp
-(OwnInput: neutral pad while typing) and game/gamepad.cpp, command kind kCmdDevTools = 60 in coop/netplay_cmd.hpp, and
-CoopDevTeleport() at the end of coop/coop_town.cpp. Only tp/tpa change the world, through the lockstep; other world commands
-say they are single-player only. To change it: edit the files in a staged tree, regenerate the patch (git diff), rebuild.
+Dev Tools console for Dark Cloud Co-op, built by the Mod Manager's co-op build (ModManager\dccoop.py stages coop\source and
+applies coop\devtools.patch to the co-op source).
+coop\source adds port/src/devtools/dev_console_coop.cpp (outside the lockstep snapshot: its UI and free camera are this copy's own).
+devtools.patch hooks app/gameloop.cpp (step, draw), coop/netplay.cpp (OwnInput: neutral pad while typing or with the free camera on,
+walk/jump/talk/pause keys off during noclip; the mouse filter feeds the free camera; NetplayCommandsWaiting), game/gamepad.cpp,
+game/editloop.cpp + game/edit_in.cpp (a town or room frame drawn from the free camera), coop/coop_camera.cpp CoopViewBegin (a floor
+frame drawn from it; ViewEnd puts the tick's view back), command kind kCmdDevTools = 60 in coop/netplay_cmd.hpp, and at the end of
+coop/coop_town.cpp CoopDevPut / CoopDevTeleport / CoopDevTownViewDrawn (CoopTownSkyCamera takes the free camera too).
+World changes (tp, give, heal, gold, kill, weather, season, day, god, map, noclip's flight) go through the lockstep as commands,
+applied on every copy on the same tick; none needs debug_mode (0.19). noclip sends the player's spot every tick (half units);
+noclip off sends kNoclipLand: every copy's CoopDevLand puts the player on the ground under it (probe stepped down to -100), or back where
+noclip began (a floor spot with no ground ran retail's fell-below-the-floor script over and over and killed the player).
+To change it: copy the touched files from a built tree (out\build\src) into a scratch git repo, reverse this patch, commit,
+apply it, edit, git diff > devtools.patch, rebuild. Test: two linked headless copies (DC_NETPLAY=1/2), DC_COOP_TEST_DRAW_TWICE=15
+on a floor checks the draw changes nothing.

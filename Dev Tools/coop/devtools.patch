@@ -1,5 +1,5 @@
 diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
-index 66801fb..4367d99 100644
+index fb65390..d74341e 100644
 --- a/port/src/app/gameloop.cpp
 +++ b/port/src/app/gameloop.cpp
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index 66801fb..4367d99 100644
  #include "app/gameloop.hpp"
  
  #include <algorithm>
-@@ -1185,6 +1186,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+@@ -1219,6 +1220,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
              PolyCount = 0;
              old_main_mode = mode;
  
@@ -15,7 +15,7 @@ index 66801fb..4367d99 100644
              result = ModeLoop(skip_title);
              // coop: netplay: DC_TICK_RAND_LOG=1 logs the random generator after each tick's mode loop, so two runs of the
              // same play drawn differently (render size, interpolation) can be shown to step the simulation alike: the
-@@ -1230,6 +1232,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+@@ -1275,6 +1277,7 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
              // option is applied where its controller is sent to (CoopRumbleSend). DC_NETPLAY_MUTATE=pad_record_own (twin): as before.
              GamePad.VibrationEnable(NetplayOwnsPads() && !NetplayMutated("pad_record_own") ? 1 : ConfigWords()[kConfigVibrationOff] == 0);
              GamePad.Step();
@@ -23,11 +23,50 @@ index 66801fb..4367d99 100644
              // coop-splitcard, coop-pt4lobbyshape: a split view's own end of frame (its held area card, view 0's window lobby)
              SplitFrameEnd();
              MGEndFrame();
+diff --git a/port/src/coop/coop_camera.cpp b/port/src/coop/coop_camera.cpp
+index 4bfe756..c7a9657 100644
+--- a/port/src/coop/coop_camera.cpp
++++ b/port/src/coop/coop_camera.cpp
+@@ -1,3 +1,4 @@
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "coop/game_ns.hpp"
+ #include "coop/coop_opener.hpp" // coop-opt7
+ #include "coop/coop.hpp"
+@@ -5580,6 +5581,14 @@ void CoopViewBegin() {
+     }
+     PartnerBoxDrawBegin(); // coop-chestfix
+     CoopViewChoose();
++    // Dev Tools mod: the console's free camera draws this copy's floor (its view put back after the draw, as every swap's: ViewEnd)
++    if (CCameraFollow *free = devtools::CoopConsoleFloorCamera(NowCamera__3); free != nullptr && g_view_active) {
++        if (!g_view_swapped) {
++            g_view_shown = NowCamera__3;
++        }
++        NowCamera__3 = free;
++        g_view_swapped = true;
++    }
+     sceVu0CopyVector(g_view_drawn_ref, NowCamera__3->ref); // coop-menutpose: what this draw looked at (CoopViewDrawnRef)
+     // coop-p2rot90: the drawn look, for the steer check (a play view: its own camera, the game's or the body's)
+     SteerViewDrawn(NowCamera__3->ref[0] - NowCamera__3->pos[0], NowCamera__3->ref[2] - NowCamera__3->pos[2], !g_view_swapped || NowCamera__3 == CurCamera().camera);
 diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
-index 6d160c7..9cced83 100644
+index 243db01..64374ce 100644
 --- a/port/src/coop/coop_town.cpp
 +++ b/port/src/coop/coop_town.cpp
-@@ -18595,3 +18595,69 @@ float CoopTownPartnerCameraAngle() {
+@@ -1,3 +1,4 @@
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "coop/game_ns.hpp"
+ #include "coop/coop.hpp"
+ #include "coop/coop_actor.hpp" // coop-playfix: whose screen this is (ActorLocalIndex); coop-localmenu: the in-menu bits
+@@ -16058,6 +16059,9 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
+ // built, and her sky swung with his cursor (Jep's playtest, 2026-10-25, note 7). Drawing only.
+ // DC_COOP_MUTATE=georama_sky_his_camera: the town's NowCamera, as before (twin).
+ CCamera *CoopTownSkyCamera(CCamera *camera) {
++    if (CCamera *free = devtools::CoopConsoleDrawnCamera(); free != nullptr) {
++        return free; // Dev Tools mod: the console's free camera (its sky, and the areas the frame draws: CoopTownAreaClip)
++    }
+     TownScopeIf pair(TownBesidePlayer()); // (R3 S11 town: the pair partner's camera)
+     CCamera *sky = camera;
+ 
+@@ -18707,3 +18711,119 @@ float CoopTownPartnerCameraAngle() {
             : EdMoveCharaInfo.camera != nullptr      ? EdMoveCharaInfo.camera->GetAngleH()
                                                      : MainCamera.GetAngleH();
  }
@@ -35,9 +74,84 @@ index 6d160c7..9cced83 100644
 +#include "coop/coop_player.hpp" // Dev Tools mod: PosOf, ResidentPlayer
 +#include "devtools/dev_console_coop.hpp"
 +
-+// Dev Tools mod (its co-op console's tp): player mover stands beside player anchor, a spot (kSpawnSpot) off them on the mover's side. Run by
-+// the console's lockstep word on every copy of the group on one tick, so every copy moves the same body the same way. nullptr: done; else
-+// why not (every copy alike: it reads only the group's state).
++// Dev Tools mod (its co-op console's tp and noclip): player stands at `at` (its height too), still: run by the console's lockstep words on
++// every copy of the group on one tick, so every copy moves the same body the same way. nullptr: done; else why not (every copy alike: it
++// reads only the group's state).
++const char *CoopDevPut(int player, const float *at) {
++    using namespace dc::game;
++    float here[4] = {};
++
++    if (!coop::PosOf(coop::PlayerFromWire(player), here)) {
++        return "the one to move is not standing here right now";
++    }
++    float to[4] = {at[0], at[1], at[2], 1.0f};
++
++    if (mode == GAME_MODE_EDIT) { // the town's table, as CoopTownPlayerPos reads it: player 1 the game's Toan, the others their walkers
++        if (player == 1) {
++            if (Chara == nullptr || Chara->frame == nullptr) {
++                return "the one to move is not standing here right now";
++            }
++            Chara->SetPosition(to);
++            Chara->frame->SetPosition(to);
++            Chara->GetVelocity()->y = 0.0f; // (no fall built up while held in the air)
++        } else {
++            const auto &walker = coop::g_towns[player - 1];
++            const float yaw = walker.body != nullptr ? walker.body->GetRotation()->y : 0.0f;
++            coop::BodyScope body(player - 1);
++            coop::BodyToStand(to, yaw);
++            // (held in the air by noclip: no rescue to the ground it stood on before; let go, it falls from here, and one dropped over
++            // nothing is rescued beside Toan)
++            coop::CurTown().airborne = 0;
++            coop::CurTown().has_ground = false;
++        }
++        return nullptr;
++    }
++    if (mode != GAME_MODE_DUNGEON) {
++        return "not in a town or on a floor";
++    }
++    if (player == coop::ResidentPlayer()) { // the game's player (PosOf: CharaMain)
++        CharaMain.SetPosition(to);
++        velo__2[1] = 0.0f;
++        return nullptr;
++    }
++    coop::BodyScope body(coop::PlayerSlot(player)); // its body, as kCmdSeatStand's floor stand places one
++    coop::Partner  &seat = coop::CurBody();
++    for (int i = 0; i < 4; i++) {
++        seat.pos[i] = to[i];
++    }
++    seat.velocity[0] = seat.velocity[1] = seat.velocity[2] = 0.0f;
++    if (seat.chara != nullptr && seat.chara->frame != nullptr) {
++        seat.chara->frame->SetPosition(seat.pos);
++    }
++    return nullptr;
++}
++
++// Dev Tools mod (noclip off): on every copy on the same tick, the player lands on the ground under it; with none there (inside a wall,
++// past a floor's edge, where retail's fell-below-the-floor script would run over and over) it goes back to start, where noclip began.
++const char *CoopDevLand(int player, const float *start) {
++    using namespace dc::game;
++    float here[4] = {};
++
++    if (!coop::PosOf(coop::PlayerFromWire(player), here)) {
++        return "the one to move is not standing here right now";
++    }
++    // (stepped down: the town's pick takes the polygons round the height it is asked at; to 100 below the floor's 0, under that one has fallen)
++    for (float y = here[1]; y >= -100.0f; y -= 12.0f) {
++        sceVu0FVECTOR at = {here[0], y + 8.0f, here[2], 1.0f};
++        CCPoly       *polys;
++        CCPoly        poly;
++        sceVu0FVECTOR hit;
++        const int     count = mode == GAME_MODE_EDIT ? GatherTownPolys(at, &polys) : coop::GatherPolys(at, &polys);
++
++        if (count > 0 && GetFootPoly(at, 16.0f, &poly, hit, polys, count, 0)) {
++            const float ground[3] = {here[0], hit[1], here[2]};
++            return CoopDevPut(player, ground);
++        }
++    }
++    return CoopDevPut(player, start);
++}
++
++// Dev Tools mod (tp): player mover stands beside player anchor, a spot (kSpawnSpot) off them on the mover's side.
 +const char *CoopDevTeleport(int mover, int anchor) {
 +    using namespace dc::game;
 +    float to[4] = {}, from[4] = {};
@@ -62,43 +176,18 @@ index 6d160c7..9cced83 100644
 +    if (d < 1.0f) {
 +        dx = 1.0f, dz = 0.0f, d = 1.0f;
 +    }
-+    float at[4] = {to[0] + dx / d * coop::kSpawnSpot, to[1], to[2] + dz / d * coop::kSpawnSpot, 1.0f};
++    const float at[3] = {to[0] + dx / d * coop::kSpawnSpot, to[1], to[2] + dz / d * coop::kSpawnSpot};
++    return CoopDevPut(mover, at);
++}
 +
-+    if (mode == GAME_MODE_EDIT) { // the town's table, as CoopTownPlayerPos reads it: player 1 the game's Toan, the others their walkers
-+        if (mover == 1) {
-+            if (Chara == nullptr || Chara->frame == nullptr) {
-+                return "the one to move is not standing here right now";
-+            }
-+            Chara->SetPosition(at);
-+            Chara->frame->SetPosition(at);
-+        } else {
-+            const auto &walker = coop::g_towns[mover - 1];
-+            const float yaw = walker.body != nullptr ? walker.body->GetRotation()->y : 0.0f;
-+            coop::BodyScope body(mover - 1);
-+            coop::BodyToStand(at, yaw);
-+        }
-+        return nullptr;
-+    }
-+    if (mode != GAME_MODE_DUNGEON) {
-+        return "not in a town or on a floor";
-+    }
-+    if (mover == coop::ResidentPlayer()) { // the game's player (PosOf: CharaMain)
-+        CharaMain.SetPosition(at);
-+        return nullptr;
-+    }
-+    coop::BodyScope body(coop::PlayerSlot(mover)); // its body, as kCmdSeatStand's floor stand places one
-+    coop::Partner  &seat = coop::CurBody();
-+    for (int i = 0; i < 4; i++) {
-+        seat.pos[i] = at[i];
-+    }
-+    seat.velocity[0] = seat.velocity[1] = seat.velocity[2] = 0.0f;
-+    if (seat.chara != nullptr && seat.chara->frame != nullptr) {
-+        seat.chara->frame->SetPosition(seat.pos);
-+    }
-+    return nullptr;
++// Dev Tools mod (its free camera): this copy's town or room frame is drawn from the console's camera: CoopTownViewEnd puts the tick's
++// view back from the game's camera after it, as it does after this copy's own view (drawing only).
++void CoopDevTownViewDrawn() {
++    coop::g_town_view.active = true;
++    coop::HoldDrawRng();
 +}
 diff --git a/port/src/coop/netplay.cpp b/port/src/coop/netplay.cpp
-index 7a9279a..9d8b337 100644
+index 7a9279a..75b1287 100644
 --- a/port/src/coop/netplay.cpp
 +++ b/port/src/coop/netplay.cpp
 @@ -1,4 +1,5 @@
@@ -107,7 +196,26 @@ index 7a9279a..9d8b337 100644
  #include "coop/netplay_internal.hpp"
  #include "coop/coop_members.hpp" // ShownMember
  #include "coop/coop_state.hpp"
-@@ -1060,6 +1061,12 @@ InputPadState OwnInput(int player) {
+@@ -1002,6 +1003,10 @@ bool SDLCALL DropKeyboardAndMouse(void *keyboard, SDL_Event *event) {
+         case SDL_EVENT_MOUSE_MOTION: {
+             static const bool test_live = TestEnvOn("DC_COOP_TEST_MOUSE_CAMERA");
+ 
++            if ((MouseInputLive() || test_live) && devtools::CoopConsoleMouse(event->motion.xrel, event->motion.yrel, 0.0f)) { // Dev Tools mod: its free camera's look
++                return false;
++            }
++
+             if (MouseCamOn() && (MouseInputLive() || test_live)) {
+                 g_mouse_cam.dx += event->motion.xrel;
+                 g_mouse_cam.dy += event->motion.yrel;
+@@ -1019,6 +1024,7 @@ bool SDLCALL DropKeyboardAndMouse(void *keyboard, SDL_Event *event) {
+             }
+             return false;
+         case SDL_EVENT_MOUSE_WHEEL:
++            devtools::CoopConsoleMouse(0.0f, 0.0f, event->wheel.y); // Dev Tools mod: its free camera's speed
+             return false;
+         default:
+             return true;
+@@ -1060,6 +1066,17 @@ InputPadState OwnInput(int player) {
          state.connected = pad >= 0;
          return state;
      }
@@ -117,14 +225,39 @@ index 7a9279a..9d8b337 100644
 +        state.connected = pad >= 0;
 +        return state;
 +    }
++    // Dev Tools mod: noclip moves its player by the console's lockstep words: the game's walk, jump and talk keys stand still
++    if (devtools::CoopConsoleNoclip()) {
++        state.left_x = state.left_y = kInputAxisCentre;
++        state.buttons = (std::uint16_t) (state.buttons & ~(kInputCross | kInputSelect | kInputStart));
++    }
  
      // coop-ingamelobby stage 3: held under another split player's shared lobby screen, this player's game gets no press (they are in
      // a menu: the pause rule) and the newly pressed ones go to that lobby (any pane-mate can move its rows, change the layout, close it).
+@@ -5577,6 +5594,11 @@ void CommandsLand() {
+ }
+ } // namespace netplay_internal
+ 
++// Dev Tools mod: this copy's own commands not yet sent (its noclip sends one only when none waits).
++std::size_t NetplayCommandsWaiting() {
++    return g_command_queue.size();
++}
++
+ void NetplayQueueCommand(const NetCommand &command) {
+     if (command.kind == kCmdNone) {
+         return;
 diff --git a/port/src/coop/netplay_cmd.hpp b/port/src/coop/netplay_cmd.hpp
-index 592fb1d..3569d58 100644
+index 69e2966..9ac299b 100644
 --- a/port/src/coop/netplay_cmd.hpp
 +++ b/port/src/coop/netplay_cmd.hpp
-@@ -88,6 +88,7 @@ enum NetCommandKind : std::uint8_t {
+@@ -2,6 +2,7 @@
+ 
+ #include "coop/game_ns.hpp"
+ 
++#include <cstddef>
+ #include <cstdint>
+ 
+ // coop-localmenu (cause 3, stage 1): commands. A player's committed action that changes the
+@@ -89,6 +90,7 @@ enum NetCommandKind : std::uint8_t {
                        // (coop_inventory.cpp)
      kCmdUraGone = 53, // coop-oilvisit: a floor's back-half unlock kept (a = 1: someone is on it) or gone (a = 0: nobody is on it any more): b = dungeon << 8 |
                        // floor, c = its unlocking script + 1 (coop_interact.cpp UraVisitEnds)
@@ -132,7 +265,15 @@ index 592fb1d..3569d58 100644
      kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
                           // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
                           // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)
-@@ -141,6 +142,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
+@@ -96,6 +98,7 @@ enum NetCommandKind : std::uint8_t {
+ 
+ // This copy's own player's command, applied on every copy on its frame's tick (see above).
+ void NetplayQueueCommand(const NetCommand &command);
++std::size_t NetplayCommandsWaiting(); // Dev Tools mod: this copy's own commands not yet sent
+ 
+ // coop-cmdqueue (review 12-04): what becomes of this copy's own commands that were not played yet as its link closes (netplay_link.cpp Close). They
+ // stayed queued for its next link, minutes later and in whatever group. Every kind has its rule: a new kind without one does not build.
+@@ -142,6 +145,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
              return CommandEnd::kBack;
          case kCmdNone:
          case kCmdTest:
@@ -140,8 +281,44 @@ index 592fb1d..3569d58 100644
          case kCmdServe:
          case kCmdMembers:
          case kCmdJoinBag:     // (its join starts again, and says these again)
+diff --git a/port/src/game/edit_in.cpp b/port/src/game/edit_in.cpp
+index b94c6ab..1b8e712 100644
+--- a/port/src/game/edit_in.cpp
++++ b/port/src/game/edit_in.cpp
+@@ -1,4 +1,5 @@
+ #include "common.h"
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ 
+ #include <libvu0.h>
+ 
+@@ -1098,6 +1099,7 @@ int EditInLoop() {
+     // coop-inbuild: player 2's copy draws the room from her own camera (the drawing only; the shared view and random state
+     // back after the frame).
+     CoopTownView(view, eye, true);
++    devtools::CoopConsoleTownView(view, eye); // Dev Tools mod: its free camera, this copy's drawing only
+     MGSetViewMatrix(view, eye);
+ 
+     // coop-inbuild: her copy draws the room under his menu (she walks on through it). coop-roommenu: both copies, his live.
+diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+index bec4849..54312ed 100644
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -1,4 +1,5 @@
+ #include "common.h"
++#include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ 
+ #include <libgraph.h>
+ #include <libpkt.h>
+@@ -2654,6 +2655,7 @@ town_frame: // coop-menuflash
+     NowCamera->GetCameraMatrix(view);
+     NowCamera->GetPos(eye);
+     CoopTownView(view, eye, GameMode == ED_MODE_WALK); // coop-town: player 2's copy looks at player 2
++    devtools::CoopConsoleTownView(view, eye); // Dev Tools mod: its free camera, this copy's drawing only
+     MGSetViewMatrix(view, eye);
+ 
+     // coop-town: player 2's copy draws player 1's Georama as walking; the mode and the draw flags back after.
 diff --git a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
-index 7b99339..eddfaad 100644
+index b1ce892..4fba4e7 100644
 --- a/port/src/game/gamepad.cpp
 +++ b/port/src/game/gamepad.cpp
 @@ -1,3 +1,4 @@
@@ -149,7 +326,7 @@ index 7b99339..eddfaad 100644
  #include "gamepad.hpp"
  #include "sce/libgraph.h"
  #include "sce/libpad.h"
-@@ -193,6 +194,11 @@ int pad_button_read(PAD_STATUS *status, int port, int slot) {
+@@ -194,6 +195,11 @@ int pad_button_read(PAD_STATUS *status, int port, int slot) {
          return 0;
      }
      int mode = 0;

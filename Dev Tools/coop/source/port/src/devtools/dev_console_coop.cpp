@@ -1,11 +1,12 @@
 // Dev Tools mod, co-op build: the ` console in Dark Cloud Co-op. See dev_console_coop.hpp.
 //
-// What it does here: help, where, players (who is in the game and where), tp / tphere (the session's debug_mode on), tpa / tpahere
-// (an ask the other player answers with tpaccept / tpdeny), Tab fills commands and the players' names, Up / Down the earlier lines,
-// exec <file>, bind <key> <command> (kept in dev_binds.txt), echo; dev_autoexec.txt runs at the start. tpall brings everyone, asks
-// run out after a minute. The host's give / heal / gold / kill (debug_mode, nobody apart) go through the lockstep as commands, so
-// every copy changes its world alike on the same tick. The other single-player world commands (freecam, warp ...) would change one
-// copy's world alone and part the copies: here they only say so.
+// What it does here: help, where, players (who is in the game and where), tp / tphere / tpall, tpa / tpahere (an ask the other
+// player answers with tpaccept / tpdeny), Tab fills commands and the players' names, Up / Down the earlier lines, exec <file>, bind
+// <key> <command> (kept in dev_binds.txt), echo; dev_autoexec.txt runs at the start. Asks run out after a minute. give / heal / gold /
+// kill / weather / season / day / god / map (anyone's, nobody apart) and noclip go through the lockstep as commands, so every copy
+// changes its world alike on the same tick; none needs debug_mode. freecam / orbit are this copy's drawing alone (the step never reads
+// them). The other single-player world commands (warp, freeze ...) would change one copy's world alone and part the copies: here they
+// only say so.
 
 #include "devtools/dev_console_coop.hpp"
 
@@ -15,6 +16,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "camerafollow.hpp"
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_inventory.hpp" // each player's own bag and purse
 #include "coop/coop_player.hpp"
@@ -84,6 +87,10 @@ enum Op : std::uint8_t {
     kDay = 15,     // c = the Adventure Day
     kRegen = 16,   // god / regen: life and water full, quietly (the host sends it every 20 frames while on)
     kMap = 17,     // this floor's map, chests and monsters show, as the floor map and the Magical Crystal give them
+    // Dev Tools 0.19: noclip: the sender's player stands there (b = x, c = z | y << 16, each in half units + 32768), sent every
+    // tick it is on, so the copies hold it in the air alike
+    kNoclipAt = 18,
+    kNoclipLand = 19, // noclip off: the sender lands on the ground under it, or with none back where noclip began (b, c: that spot)
 };
 
 constexpr std::array<std::string_view, 9> kWeathers = {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
@@ -437,14 +444,13 @@ void Move(int mover, int anchor) {
     }
 }
 
-// The host's admin words, on every copy alike: the session's debug_mode (a joiner takes the host's), sent by the host, and nobody
-// apart (a copy apart steps its own world, which a word from here must not reach).
-bool AdminAllowed(int sender) {
-    const char *why = !dc::platform::ConfigGet().debug_mode ? "needs the host's debug_mode on (game.debug_mode)"
-                      : sender != 1                         ? "is the host's (player 1's) alone"
-                      : Me() != 0 && !CoopWorldsTogether()  ? "works while everyone plays together (nobody apart)"
-                      : SaveData == nullptr                 ? "needs a game"
-                                                            : nullptr;
+// The admin words, on every copy alike: any player's (pos the host's: it moves player 1's Toan), and nobody apart (a copy apart steps
+// its own world, which a word from here must not reach). Dev Tools 0.19: no longer behind the session's debug_mode.
+bool AdminAllowed(int sender, int op) {
+    const char *why = op == kPos && sender != 1            ? "is the host's (player 1's) alone"
+                      : Me() != 0 && !CoopWorldsTogether() ? "works while everyone plays together (nobody apart)"
+                      : SaveData == nullptr                ? "needs a game"
+                                                           : nullptr;
     if (why != nullptr && Me() == sender) {
         Notice(std::format("that {}", why));
     }
@@ -452,7 +458,7 @@ bool AdminAllowed(int sender) {
 }
 
 void ApplyAdmin(int sender, const NetCommand &command) {
-    if (!AdminAllowed(sender)) {
+    if (!AdminAllowed(sender, command.a)) {
         return;
     }
     switch (command.a) {
@@ -556,17 +562,23 @@ void Apply(int sender, const NetCommand &command, std::int64_t /*tick*/) {
     if (sender < 1 || sender > coop::kMaxPlayers) {
         return;
     }
+    if (command.a == kNoclipAt || command.a == kNoclipLand) {
+        const auto half = [](std::uint32_t q) { return static_cast<float>(static_cast<int>(q & 0xFFFF) - 32768) * 0.5f; };
+        const float at[3] = {half(command.b), half(command.c >> 16), half(command.c)};
+        if (InGame(sender)) {
+            if (command.a == kNoclipAt) {
+                CoopDevPut(sender, at); // (not standing here: nothing, on every copy alike)
+            } else {
+                CoopDevLand(sender, at);
+            }
+        }
+        return;
+    }
     if (command.a >= kGive) {
         ApplyAdmin(sender, command);
         return;
     }
     if (command.a == kBringAll) {
-        if (!dc::platform::ConfigGet().debug_mode) {
-            if (Me() == sender) {
-                Notice("tpall needs the host's debug_mode on (game.debug_mode)");
-            }
-            return;
-        }
         for (int p = 1; p <= coop::kMaxPlayers; ++p) {
             if (p != sender && InGame(p)) {
                 Move(p, sender);
@@ -603,13 +615,6 @@ void Apply(int sender, const NetCommand &command, std::int64_t /*tick*/) {
             break;
         case kGoNow:
         case kBringNow:
-            // the session's agreed setting (a joiner takes the host's), so every copy decides alike
-            if (!dc::platform::ConfigGet().debug_mode) {
-                if (Me() == sender) {
-                    Notice("tp needs the host's debug_mode on (game.debug_mode); tpa asks instead");
-                }
-                break;
-            }
             command.a == kGoNow ? Move(sender, other) : Move(other, sender);
             break;
         default:
@@ -618,6 +623,216 @@ void Apply(int sender, const NetCommand &command, std::int64_t /*tick*/) {
 }
 
 [[maybe_unused]] const bool g_handler = (NetplaySetCommandHandler(kCmdDevTools, Apply), true);
+
+// ---------------------------------------------------------------- free camera, orbit, noclip
+//
+// freecam / orbit: this copy's screen alone. The town, its rooms and the floors draw from Camera() in place of this copy's own view
+// (coop_town.cpp CoopTownView's caller, coop_camera.cpp CoopViewBegin) and put the tick's view back after the frame as their own
+// swaps do, so the step never sees it; this copy's player stands while it is on (CoopConsoleHoldsPad). noclip: this copy works out
+// where its player flies and sends it as a lockstep word every tick (kNoclipAt), which every copy applies alike (CoopDevPut).
+
+bool Linked(std::string_view what); // (below)
+bool InPlay();                       // (below)
+void NoclipOff();                    // (below)
+
+struct View {
+    int   camera = 0;      // 0 the game's, 1 free (flying), 2 orbit about this copy's player
+    bool  start = false;   // take the drawn view at the next frame drawn
+    int   place = -1;      // the map the look belongs to
+    int   moved = -1;      // the frame the camera last moved in
+    int   town_drawn = -1; // the frame a town or room was last drawn from it
+    float eye[3] = {};
+    float yaw = 0.0f;      // the look is (cos pitch sin yaw, -sin pitch, cos pitch cos yaw)
+    float pitch = 0.0f;
+    float speed = 2.0f;    // free camera: units a frame
+    float distance = 60.0f; // orbit: from the player's chest
+    float mouse_x = 0.0f, mouse_y = 0.0f, wheel = 0.0f; // gathered from the co-op's mouse filter (CoopConsoleMouse)
+    float look_yaw = 0.0f; // the drawn view's heading (noclip flies along it)
+    bool  noclip = false;
+    bool  body_set = false; // noclip: where it flies is taken
+    int   body_place = -1;
+    float body[3] = {};
+    float body_start[3] = {}; // where noclip began on this map (on ground): a landing with no ground under it goes back here
+} V;
+
+dc::game::CCameraFollow &Camera() {
+    static dc::game::CCameraFollow camera(60.0f, 0.0f, 0.0f, 1.0f);
+    static const bool still = (camera.FollowOff(), true); // only ever placed by hand
+    (void)still;
+    return camera;
+}
+
+int MapKey() {
+    return mode * 4096 + MapNo * 2 + EdInteriorFlag;
+}
+
+float KeyDown(const char *key) {
+    return InputBindSourceHeld(key) ? 1.0f : 0.0f;
+}
+
+float Fast() {
+    return (KeyDown("Left Shift") > 0.0f ? 4.0f : 1.0f) * (KeyDown("Left Ctrl") + KeyDown("Right Ctrl") > 0.0f ? 0.25f : 1.0f);
+}
+
+// Where this copy's own player stands (the orbit's centre: the chest); false when it does not (centre kept).
+bool OwnPlace(float *at) {
+    float here[4] = {};
+    if (!coop::PosOf(coop::PlayerFromWire(Me() != 0 ? Me() : 1), here)) {
+        return false;
+    }
+    at[0] = here[0], at[1] = here[1] + 12.0f, at[2] = here[2];
+    return true;
+}
+
+// Once a frame drawn: the camera on moves from the keys, mouse and wheel (the console shut) and is placed. drawn_eye / drawn_look: the
+// view the game would draw (a new map's start), centre: the orbit's.
+void CameraMove(const float *drawn_eye, const float *drawn_look, const float *centre) {
+    dc::game::CCameraFollow &camera = Camera();
+    if (MapKey() != V.place || C.frames - V.moved > 2) { // another map or room, or not drawn for a while
+        V.place = MapKey();
+        V.start = true;
+    }
+    if (V.moved == C.frames) {
+        return; // (drawn twice this frame: placed already)
+    }
+    V.moved = C.frames;
+    if (V.start) {
+        V.start = false;
+        std::copy_n(drawn_eye, 3, V.eye);
+        V.yaw = std::atan2(drawn_look[0], drawn_look[2]);
+        V.pitch = std::asin(std::clamp(-drawn_look[1], -1.0f, 1.0f));
+        V.distance = std::clamp(std::hypot(V.eye[0] - centre[0], V.eye[1] - centre[1], V.eye[2] - centre[2]), 10.0f, 1000.0f);
+    }
+    const bool  keys = !C.open;
+    const float fast = Fast();
+    const float ahead = keys ? KeyDown("W") - KeyDown("S") : 0.0f;
+    const float side = keys ? KeyDown("D") - KeyDown("A") : 0.0f;
+    const float rise = keys ? KeyDown("Space") - KeyDown("C") : 0.0f;
+    if (keys) { // the game's x is mirrored: +x is screen left looking along +z
+        V.yaw -= V.mouse_x * 0.004f + (KeyDown("Right") - KeyDown("Left")) * 0.03f * fast;
+        V.pitch = std::clamp(V.pitch + V.mouse_y * 0.004f + (KeyDown("Down") - KeyDown("Up")) * 0.02f * fast, -1.5f, 1.5f);
+    }
+    float ref[3];
+    const float look[3] = {std::cos(V.pitch) * std::sin(V.yaw), -std::sin(V.pitch), std::cos(V.pitch) * std::cos(V.yaw)};
+    if (V.camera == 1) {
+        if (keys) {
+            V.speed = std::clamp(V.speed * std::pow(1.25f, V.wheel), 0.1f, 60.0f);
+        }
+        const float right[3] = {-std::cos(V.yaw), 0.0f, std::sin(V.yaw)};
+        for (int i = 0; i < 3; i++) {
+            V.eye[i] += (look[i] * ahead + right[i] * side + (i == 1 ? rise : 0.0f)) * V.speed * fast;
+            ref[i] = V.eye[i] + look[i] * 100.0f;
+        }
+    } else {
+        if (keys) {
+            V.yaw -= side * 0.03f * fast;
+            V.pitch = std::clamp(V.pitch + rise * 0.02f * fast, -1.5f, 1.5f);
+            V.distance = std::clamp(V.distance * std::pow(0.8f, V.wheel) * (1.0f - ahead * 0.02f * fast), 5.0f, 3000.0f);
+        }
+        const float round[3] = {std::cos(V.pitch) * std::sin(V.yaw), -std::sin(V.pitch), std::cos(V.pitch) * std::cos(V.yaw)};
+        for (int i = 0; i < 3; i++) {
+            ref[i] = centre[i];
+            V.eye[i] = centre[i] - round[i] * V.distance;
+        }
+    }
+    V.mouse_x = V.mouse_y = V.wheel = 0.0f;
+    float eye4[4] = {V.eye[0], V.eye[1], V.eye[2], 1.0f};
+    float ref4[4] = {ref[0], ref[1], ref[2], 1.0f};
+    camera.SetPos(eye4);
+    camera.SetRef(ref4);
+    camera.SetRoll(0.0f);
+}
+
+void CameraCommand(int which) {
+    if (!InPlay()) {
+        Print("the camera works in a town, a building or on a floor");
+        return;
+    }
+    V.camera = V.camera == which ? 0 : which;
+    V.start = true;
+    if (V.camera == 0) {
+        Print("camera: back to the game's");
+        return;
+    }
+    Print(V.camera == 1 ? "freecam: WASD fly, Space / C up and down, mouse or arrows look, wheel speed, Shift fast, Ctrl slow. "
+                          "Your screen only: you stand still meanwhile. freecam or Esc: off"
+                        : "orbit: A / D round you, W / S nearer and farther, Space / C up and down, mouse or arrows look. "
+                          "Your screen only: you stand still meanwhile. orbit or Esc: off");
+    C.open = false; // on: straight to it
+}
+
+void NoclipCommand() {
+    if (!Linked("noclip") || !InPlay()) {
+        if (Me() != 0) {
+            Print("noclip works in a town, a building or on a floor");
+        }
+        return;
+    }
+    if (V.noclip) {
+        NoclipOff();
+    } else {
+        V.noclip = true;
+        V.body_set = false;
+    }
+    Print(V.noclip ? "noclip: WASD flies you through anything the way your camera looks, Space / C up and down, Shift fast. "
+                     "Everyone sees you fly. noclip or Esc: off"
+                   : "noclip off: you land on the ground under you (none there: back where noclip began)");
+    C.open = !V.noclip && C.open;
+}
+
+// Once a frame: noclip's flight from the keys, along the drawn view, sent as a lockstep word (one waiting at most: the lockstep takes
+// one a tick, the rest of this copy's words go on between).
+// A spot as a lockstep word: x, y, z in half units (+32768) in b and c.
+void SendSpot(Op op, const float *at) {
+    const auto half = [](float v) { return static_cast<std::uint32_t>(std::clamp(static_cast<int>(std::lround(v * 2.0f)), -32768, 32767) + 32768); };
+    Send(op, static_cast<int>(half(at[0])), static_cast<int>(half(at[2]) | half(at[1]) << 16));
+}
+
+void NoclipStep() {
+    if (!V.noclip) {
+        return;
+    }
+    if (Me() == 0 || !InPlay()) {
+        V.noclip = false;
+        return;
+    }
+    float here[4] = {};
+    if (!coop::PosOf(coop::PlayerFromWire(Me()), here)) {
+        V.body_set = false; // (between places: taken again where it lands)
+        return;
+    }
+    if (!V.body_set || V.body_place != MapKey()) {
+        std::copy_n(here, 3, V.body);
+        std::copy_n(here, 3, V.body_start);
+        V.body_set = true;
+        V.body_place = MapKey();
+    }
+    if (!C.open && V.camera == 0) {
+        const float fast = Fast();
+        const float ahead = KeyDown("W") - KeyDown("S");
+        const float side = KeyDown("D") - KeyDown("A");
+        const float rise = KeyDown("Space") - KeyDown("C");
+        const float step = 1.5f * fast;
+        V.body[0] += (std::sin(V.look_yaw) * ahead - std::cos(V.look_yaw) * side) * step; // the game's x is mirrored
+        V.body[1] += rise * step;
+        V.body[2] += (std::cos(V.look_yaw) * ahead + std::sin(V.look_yaw) * side) * step;
+    }
+    if (NetplayCommandsWaiting() != 0) {
+        return;
+    }
+    for (int i = 0; i < 3; i++) { // (kept to what the word can carry)
+        V.body[i] = std::clamp(V.body[i], -16384.0f, 16383.0f);
+    }
+    SendSpot(kNoclipAt, V.body);
+}
+
+// noclip off (the command, Esc): one last word, so every copy lands its player alike (CoopDevLand).
+void NoclipOff() {
+    if (V.noclip && V.body_set && Me() != 0 && InPlay()) {
+        SendSpot(kNoclipLand, V.body_start);
+    }
+    V.noclip = false;
+}
 
 // ---------------------------------------------------------------- commands
 
@@ -656,16 +871,12 @@ void Teleport(std::string_view command, const std::vector<std::string_view> &arg
     }
 }
 
-// The host's give / heal / gold / kill: checked here for a quick answer, decided by the handler on every copy.
+// give / heal / gold / kill ...: checked here for a quick answer, decided by the handler on every copy.
 bool Admin(std::string_view what) {
     if (!Linked(what)) {
         return false;
     }
-    if (!dc::platform::ConfigGet().debug_mode) {
-        Print(std::format("{} needs the host's debug_mode on (game.debug_mode in the host's config; a joiner takes the host's)", what));
-        return false;
-    }
-    if (Me() > 1) {
+    if (what == "pos" && Me() > 1) {
         Print(std::format("{} is the host's (player 1's) alone", what));
         return false;
     }
@@ -885,7 +1096,7 @@ struct Usage {
     std::string_view text;
 };
 
-constexpr std::array<Usage, 27> kUsage = {{
+constexpr std::array<Usage, 30> kUsage = {{
     {"help ?", "help [command]: every command, or how one works"},
     {"players who", "players: who is in the game, their number and where they are"},
     {"where", "where: your map and where you stand"},
@@ -893,18 +1104,21 @@ constexpr std::array<Usage, 27> kUsage = {{
     {"tpahere", "tpahere <player>: ask them to come to you"},
     {"tpaccept", "tpaccept [player]: yes to the last ask (or that player's); Tab offers who asked"},
     {"tpdeny", "tpdeny [player]: no to the last ask (or that player's)"},
-    {"tp", "tp <player>: go to them at once (the host's debug_mode on)"},
-    {"tphere", "tphere <player>: bring them to you at once (the host's debug_mode on)"},
-    {"tpall", "tpall: everyone on your map comes to you (the host's debug_mode on)"},
-    {"give", "give [player|all] <item> [count]: the host's, with debug_mode, nobody apart; bag items go to that player's own bag"},
-    {"heal", "heal: the host's, with debug_mode: everyone's life and water full, ailments cured"},
-    {"gold", "gold [player|all] <0-65535>: the host's, with debug_mode: sets purses (player 1's is the party's money)"},
-    {"kill", "kill: the host's, with debug_mode, on a floor: every monster falls the game's way as it comes near"},
-    {"weather", "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: the host's, with debug_mode: everyone's weather"},
-    {"season", "season [spring|summer|autumn|winter|auto]: the host's, with debug_mode: everyone's season (textures on the next map)"},
-    {"day", "day [0-99999]: the Adventure Day (alone: shows it); setting it is the host's, with debug_mode"},
-    {"god regen", "god: the host's, with debug_mode: everyone's life and water stay full until god again"},
-    {"map", "map: the host's, with debug_mode, on a floor: its map, chests and monsters show for everyone"},
+    {"tp", "tp <player>: go to them at once"},
+    {"tphere", "tphere <player>: bring them to you at once"},
+    {"tpall", "tpall: everyone on your map comes to you"},
+    {"give", "give [player|all] <item> [count]: anyone's, nobody apart; bag items go to that player's own bag"},
+    {"heal", "heal: everyone's life and water full, ailments cured"},
+    {"gold", "gold [player|all] <0-65535>: sets purses (player 1's is the party's money)"},
+    {"kill", "kill: on a floor: every monster falls the game's way as it comes near"},
+    {"weather", "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: everyone's weather"},
+    {"season", "season [spring|summer|autumn|winter|auto]: everyone's season (textures on the next map)"},
+    {"day", "day [0-99999]: the Adventure Day (alone: shows it), everyone's"},
+    {"god regen", "god: everyone's life and water stay full until god again"},
+    {"map", "map: on a floor: its map, chests and monsters show for everyone"},
+    {"freecam flycam", "freecam: your screen's camera flies free (WASD, Space/C up/down, mouse or arrows look, wheel speed, Shift fast); again or Esc: off"},
+    {"orbit", "orbit: your screen's camera circles you (A/D round, W/S nearer/farther, Space/C up/down, mouse or arrows); again or Esc: off"},
+    {"noclip", "noclip: you fly through anything the way your camera looks (WASD, Space/C up/down, Shift fast), seen by everyone; again or Esc: off"},
     {"exec", "exec <file>: runs its commands, one a line (# comments, wait N); dev_autoexec.txt runs at the start"},
     {"echo", "echo <text>: prints it"},
     {"bind binds", "bind <key> <command>: the key runs it with the console shut (e.g. bind F6 tpaccept); kept in dev_binds.txt"},
@@ -939,21 +1153,23 @@ void Help(const std::vector<std::string_view> &args) {
     Print("players               who is in the game, and where      where   your map and spot");
     Print("tpa <player>          ask to teleport to them           tpahere <player>   ask them to come to you");
     Print("tpaccept [player]     yes to the last ask (or theirs)   tpdeny [player]    no");
-    Print("tp <player>  tphere <player>  tpall   at once, no asking: only with the host's debug_mode on");
-    Print("Host, with debug_mode:  give [player|all] <item> [n]   heal   gold [player|all] <n>   kill   pos <x> <z> [facing]");
-    Print("                        weather <kind>   season <name>   day <n>   god   map   (everyone's, on every PC at once)");
+    Print("tp <player>  tphere <player>  tpall   at once, no asking");
+    Print("give [player|all] <item> [n]   heal   gold [player|all] <n>   kill   weather <kind>   season <name>   day <n>   god   map");
+    Print("                      (everyone's, on every PC at once; nobody may be apart)");
+    Print("freecam   orbit       your own screen's camera (nobody else sees it)   noclip   fly through walls (everyone sees you)");
     Print("exec <file>   run a file of commands (dev_autoexec.txt runs at start)   echo <text>   clear");
     Print("bind <key> <command>   the key runs it with the console shut (bind alone: list)   unbind <key>");
     Print("Teleports work between players on the same map (a town, a building, a floor).");
 }
 
-constexpr std::array<std::string_view, 28> kCommands = {"help", "players", "where", "tp", "tphere", "tpall", "tpa", "tpahere", "tpaccept", "tpdeny",
+constexpr std::array<std::string_view, 31> kCommands = {"help", "players", "where", "tp", "tphere", "tpall", "tpa", "tpahere", "tpaccept", "tpdeny",
                                                         "give", "heal", "gold", "kill", "weather", "season", "day", "god", "regen", "map",
+                                                        "freecam", "orbit", "noclip",
                                                         "exec", "echo", "bind", "unbind", "clear", "close", "?", "exit"};
-constexpr std::size_t kTabCommands = 26; // (not "?" and "exit")
-constexpr std::array<std::string_view, 30> kSinglePlayerOnly = {
-    "items", "warp", "goto", "unlock", "reach", "story", "atla", "flag", "intflag", "pos", "camera", "cam", "freecam", "flycam",
-    "orbit", "freeze", "pause", "noclip", "fly", "flypose", "fov", "roll", "dof", "smooth", "hud", "campos", "slowmo", "key", "spawn", "photo"};
+constexpr std::size_t kTabCommands = 29; // (not "?" and "exit")
+constexpr std::array<std::string_view, 26> kSinglePlayerOnly = {
+    "items", "warp", "goto", "unlock", "reach", "story", "atla", "flag", "intflag", "pos", "camera", "cam",
+    "freeze", "pause", "fly", "flypose", "fov", "roll", "dof", "smooth", "hud", "campos", "slowmo", "key", "spawn", "photo"};
 
 void Execute(std::string_view line) {
     const std::vector<std::string_view> args = Words(line);
@@ -1032,6 +1248,10 @@ void Execute(std::string_view line) {
         if (Admin("map")) {
             Send(kMap, 0);
         }
+    } else if (command == "freecam" || command == "flycam" || command == "orbit") {
+        CameraCommand(command == "orbit" ? 2 : 1);
+    } else if (command == "noclip") {
+        NoclipCommand();
     } else if (command == "exec") {
         if (args.size() < 2) {
             Print(std::format("exec <file>: paths start in {}", std::filesystem::current_path().string()));
@@ -1048,7 +1268,7 @@ void Execute(std::string_view line) {
         SaveBinds();
     } else if (std::ranges::find(kSinglePlayerOnly, command) != kSinglePlayerOnly.end() || command == "ai" || command == "stat" ||
                command == "weapon") {
-        Print(std::format("{} is single-player only: in co-op it would change your copy of the world alone and split it from the others'", command));
+        Print(std::format("{} is single-player only: in co-op it would change your copy of the world alone and split it from the others' (help lists what works)", command));
     } else {
         Print(std::format("unknown command \"{}\" - type help", args[0]));
     }
@@ -1245,8 +1465,9 @@ bool InPlay() {
 
 void CoopConsoleStep() {
     ++C.frames;
-    // Modded co-op 0.3.1.15: the host's held switches again for a joiner (the mods' switches are each game's own, not in its state), and god
-    if (Me() == 1 && SaveData != nullptr && dc::platform::ConfigGet().debug_mode && CoopWorldsTogether()) {
+    // Modded co-op 0.3.1.15: the held switches again for a joiner (the mods' switches are each game's own, not in its state), and god:
+    // whoever set them sends them
+    if (Me() != 0 && SaveData != nullptr && CoopWorldsTogether()) {
         if (C.frames % 600 == 0 && C.weather_held >= 0) {
             Send(kWeather, 0, C.weather_held);
         }
@@ -1301,7 +1522,13 @@ void CoopConsoleStep() {
     if (C.hold && !InputBindSourceHeld("Grave") && !InputBindSourceHeld("Escape") && !InputBindSourceHeld("Return")) {
         C.hold = false;
     }
+    NoclipStep();
     if (!C.open) {
+        if (escape && (V.camera != 0 || V.noclip)) {
+            V.camera = 0;
+            NoclipOff();
+            Notice("back to the game: free camera and noclip off");
+        }
         if (grave && InPlay()) {
             Open();
         }
@@ -1443,7 +1670,60 @@ void CoopConsoleDraw() {
 }
 
 bool CoopConsoleHoldsPad() {
-    return C.open || C.hold;
+    return C.open || C.hold || (V.camera != 0 && InPlay());
+}
+
+bool CoopConsoleNoclip() {
+    return V.noclip && InPlay() && Me() != 0;
+}
+
+bool CoopConsoleMouse(float dx, float dy, float wheel) {
+    if (V.camera == 0 || C.open || !InPlay()) {
+        return false;
+    }
+    V.mouse_x += dx;
+    V.mouse_y += dy;
+    V.wheel += wheel;
+    return true;
+}
+
+void CoopConsoleTownView(float (*view)[4], float *eye) {
+    V.look_yaw = std::atan2(view[0][2], view[2][2]); // (the drawn look: noclip goes along it)
+    if (V.camera == 0 || mode != GAME_MODE_EDIT) {
+        return;
+    }
+    const float look[3] = {view[0][2], view[1][2], view[2][2]};
+    float       centre[3] = {eye[0] + look[0] * 60.0f, eye[1] + look[1] * 60.0f, eye[2] + look[2] * 60.0f};
+    OwnPlace(centre);
+    CameraMove(eye, look, centre);
+    Camera().GetCameraMatrix(view);
+    Camera().GetPos(eye);
+    V.town_drawn = C.frames;
+    CoopDevTownViewDrawn(); // the tick's view back after the frame (CoopTownViewEnd)
+}
+
+dc::game::CCamera *CoopConsoleDrawnCamera() {
+    return V.camera != 0 && mode == GAME_MODE_EDIT && V.town_drawn == C.frames ? &Camera() : nullptr;
+}
+
+dc::game::CCameraFollow *CoopConsoleFloorCamera(dc::game::CCameraFollow *shown) {
+    if (shown == nullptr) {
+        return nullptr;
+    }
+    float pos[4], dir[4];
+    shown->GetPos(pos);
+    shown->GetDir(dir);
+    V.look_yaw = std::atan2(dir[0], dir[2]);
+    if (V.camera == 0 || mode != GAME_MODE_DUNGEON) {
+        return nullptr;
+    }
+    const float length = std::max(1e-4f, std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]));
+    const float look[3] = {dir[0] / length, dir[1] / length, dir[2] / length};
+    float       centre[4];
+    shown->GetRef(centre);
+    OwnPlace(centre);
+    CameraMove(pos, look, centre);
+    return &Camera();
 }
 
 } // namespace devtools
