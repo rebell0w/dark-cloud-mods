@@ -98,6 +98,18 @@ namespace {
 using Json = nlohmann::json;
 using namespace dc::localize;
 
+constexpr int kHarbour = 19;      // MapNo of Queens' harbour (gedit/s09)
+constexpr int kYellowDrops = 23;  // MapNo of Yellow Drops outside the Moon Factory (gedit/s13): the yellow lake
+
+// v0.9: Queens is the anglers' town. The good tackle and every boat are sold only there; simple tackle anywhere.
+constexpr int kSimplePrice = 500;
+bool InQueens() {
+    return MapNo == TOWN_QUEENS || MapNo == kHarbour;
+}
+bool SoldHere(int price) {
+    return price <= kSimplePrice || InQueens();
+}
+
 constexpr int kBaits = FISH_FOOD_KIND_COUNT; // esa_info's order
 constexpr int kMaxFish = 64;                 // the guide's records have room for this many (46 + 18)
 constexpr int kSlots = 6;                    // CFish Fish[6]
@@ -178,13 +190,15 @@ struct Stage {
 // Where a spot of the mod's own is ("place" in fishing.json): in a town, by the water. The towns' own five spots
 // (0-4) have their boards; a placed one starts with {circle} where the angler stands (data/gedit/fishing/spot.stb).
 struct Place {
-    int                  town = -1;              // MapNo: 0 Norune, 1 Matataki, 2 Queens, 3 Muska Lacka, 4 Yellow Drops
+    int                  town = -1;              // MapNo: 0 Norune, 1 Matataki, 2 Queens, 3 Muska Lacka, 4 the Moon Factory, 23 Yellow Drops
     std::array<float, 4> angler{};               // where he stands: x, y, z, and facing (radians)
     std::array<float, 4> fish_area{};            // where the fish swim: min x, min z, max x, max z
     std::array<float, 2> water{-13.0f, -45.0f}; // the water's level near and far, below the angler (the towns': -13, -30 to -45)
     float                radius = 30.0f;         // how near his place Cross starts fishing
     bool                 river = false;          // anywhere on the bank of this town's Georama rivers: angler, fish_area and
                                                  // water are found where he stands
+    bool                 shore = false;          // v0.9: anywhere on the bank of the town's own water (a canal, a lake) at
+    float                level = 0.0f;           // this height, inside fish_area: where he stands and the fish swim is found there
     std::vector<int>     joins;                  // spots in a pond (Georama lake) a river reaching it shares its fish with
 };
 
@@ -472,6 +486,13 @@ void MoreFish(Data &d) {
     d.fish.push_back(Tinted(Legend("Celestial Garayan", d.fish[5], 34, 50, 2000, 3000, 7), {90, 90, 140}, 0.8f));       // 52 Banana
     d.fish.push_back(Tinted(Legend("Eternal Garayan", d.fish[17], 36, 54, 2200, 3200, 11), {120, 120, 120}, 0.8f));     // 53 Battan
     d.fish.push_back(Tinted(Legend("Abyssal Garayan", d.fish[17], 60, 90, 3000, 5000, 10), {40, 0, 60}, 1.0f, 1.5f));   // 54 Minon
+    // v0.9: the moon's own, in the yellow lake round the Moon Factory.
+    d.fish.push_back(Kind("Crescent Bobo", 0, 17.0f, 10, 20, 40, 80, kFruit, 0.30f, {100, 90, 20}));                 // 55
+    d.fish.push_back(Kind("Moondust Gummy", 6, 20.0f, 6, 12, 35, 75, kBug, 0.20f, {90, 90, 100}));                   // 56
+    d.fish.push_back(Kind("Comet Piccoly", 11, 20.0f, 7, 14, 60, 120, kBug, 0.50f, {20, 60, 130}, 0.0f, 9.0f));      // 57
+    d.fish.push_back(Kind("Crater Negie", 14, 21.0f, 10, 20, 50, 100, kOdd, 0.40f, {50, 45, 55}, 0.0f, 16.0f));      // 58
+    d.fish.push_back(Kind("Eclipse Niler", 7, 20.0f, 7, 13, 90, 170, kMeat, 0.35f, {60, 0, 80}, 0.4f));              // 59
+    d.fish.push_back(Kind("Starlit Hamahama", 13, 21.0f, 12, 24, 120, 220, kFruit, 0.55f, {70, 90, 140}, 0.5f));     // 60
 }
 
 // Where they swim (added to each spot's own list).
@@ -483,11 +504,11 @@ std::array<std::vector<Spawn>, 5> MoreSpawns() {
         {Sp(23, 20), Sp(24, 15, {1, 1.5f, 1, 1}), Sp(25, 15, kAny, {1, 2, 2, 1, 1}), Sp(26, 20, {1, 1, 1, 1.5f}), Sp(27, 6, kNight),
          Sp(47, 3, {0, 0, 0, 1}), Sp(53, 2, {0, 0, 1, 0}, kClear, {0, 0, .5f, 1.5f})},
         {Sp(28, 15, {1, 1, 1, 1.5f}), Sp(29, 15), Sp(30, 15), Sp(31, 8, kNight), Sp(48, 3, kAny, {0, 3, 3, 0, 0})},
-        {Sp(32, 15), Sp(33, 6, kNight), Sp(34, 15), Sp(35, 15), Sp(49, 3, {0, 0, 1, 0})},
+        {Sp(32, 15), Sp(33, 6, kNight), Sp(34, 15), Sp(35, 15)},
         {Sp(36, 20), Sp(37, 15), Sp(38, 10, {.5f, 1, 1.5f, 1}), Sp(39, 15), Sp(40, 6, {0, 1, 1.5f, 0}),
          Sp(41, 8, kAny, {.5f, 2, 3, 1, 1}), Sp(50, 2, {0, 0, 1, 0}, {.2f, 1, 3, 1, 1}), Sp(54, 1.5f, {0, 0, 1, 0})},
         {Sp(42, 20), Sp(43, 15), Sp(44, 12, {1.5f, 1, 0, 1}), Sp(45, 8, kNight), Sp(46, 12),
-         Sp(51, 3, {1, 0, 0, 0}, {1, 1, 1, 1, 3}), Sp(52, 2, {0, 0, 1, 0})},
+         Sp(51, 3, {1, 0, 0, 0}, {1, 1, 1, 1, 3})},
     }};
 }
 
@@ -529,6 +550,12 @@ std::vector<Quest> Quests() {
         q("Ungaga", "Sun Heela swim in the bright of day.", 44, 0, -1, 0, -1, 0, 300),
         q("Xiao", "A Mirage Nonky... is it even real?", 45, 0, -1, -1, -1, 0, 400, 10),
         q("Ruby", "The Pharaoh Garayan! The king of the oasis!", 51, 0, -1, -1, -1, ITEM_GOLD_BULLION, 600, 11),
+        // v0.9: the Queens market, which wants a fish from every town's water (one request after the other)
+        q("Jake", "Our market sells fish from all over! Start with a Pond Perch from Norune.", 23, 0, -1, -1, -1, 0, 150),
+        q("Jake", "Next, Matataki. A Rapid Trout, 120cm or more. They go fast!", 28, 120, -1, -1, -1, 0, 250, 13),
+        q("Jake", "A Scarab Gobbler from the desert. Nobody here believes they exist.", 46, 0, -1, -1, -1, 0, 350, 14),
+        q("Jake", "And now... a fish from the MOON. A Comet Piccoly! Can it be done?", 57, 0, -1, -1, -1, ITEM_GOLD_BULLION, 600, 15),
+        q("Jake", "One stall left to fill: the Starlit Hamahama. Then Queens has them all!", 60, 0, -1, -1, -1, ITEM_ATTACH_SUN, 1000, 16),
     };
 }
 
@@ -607,19 +634,26 @@ void MasterAngler(Data &d) {
             }
         }
     }
-    constexpr std::array<float, 4> kAny = {1, 1, 1, 1};
     constexpr std::array<float, 4> kNight = {0, .5f, 1.5f, 0};
-    auto river = [&](const char *name, int town, std::vector<Spawn> fish) {
+    // spots 8 and 10: the towns' own water, from any bank (Cross there); 9: the pool in the Sun and Moon Temple (only a
+    // dungeon's: kDungeonSpot). Each area keeps its own fish (the game's own are where the game had them).
+    auto shore = [&](const char *name, int town, float level, std::array<float, 4> water, std::vector<Spawn> fish) {
         d.spots.push_back({name, 4, 1, std::move(fish)});
         d.spots.back().place.town = town;
-        d.spots.back().place.river = true;
+        d.spots.back().place.shore = true;
+        d.spots.back().place.level = level;
+        d.spots.back().place.fish_area = water;
     };
-    // spots 8-10: the Georama rivers of Queens, Muska Lacka and Yellow Drops, from any bank (Cross there)
-    river("Queens Canal", 2, {Sp(36, 30), Sp(39, 25), Sp(12, 20), Sp(11, 20, {1.5f, 1, 1, 1}), Sp(37, 10, {1, 1, 2, 1})});
-    river("Oasis Spring", 3, {Sp(42, 30), Sp(43, 25), Sp(46, 20), Sp(14, 20), Sp(44, 10, {1.5f, 1, 0, 1})});
-    river("Moon Channel", 4, {Sp(7, 25), Sp(33, 20, kNight), Sp(27, 20, kNight), Sp(45, 10, kNight), Sp(6, 20, kAny),
-                              Sp(52, 1.5f, {0, 0, 1, 0})});
-    d.spots.back().fish.back().full_moon = 3.0f;
+    shore("Queens Canal", TOWN_QUEENS, 30.0f, {-699, -50, 1401, 50},
+          {Sp(36, 30), Sp(39, 25), Sp(12, 20), Sp(11, 20, {1.5f, 1, 1, 1}), Sp(37, 10, {1, 1, 2, 1})});
+    d.spots.push_back({"Sun and Moon Temple", 4, 0, {Sp(42, 30), Sp(43, 25), Sp(46, 20), Sp(14, 20), Sp(44, 10, {1.5f, 1, 0, 1})}});
+    shore("Yellow Drops", kYellowDrops, 0.0f, {-1200, -1200, 1200, 1200},
+          {Sp(55, 30), Sp(56, 30), Sp(57, 18, {1, 1.5f, 1, 1.5f}), Sp(58, 18, {1.5f, 1, 1, 1}), Sp(59, 10, kNight), Sp(60, 5, {.3f, 1, 1.5f, .5f}),
+           Sp(49, 3, {0, .5f, 1, 0}), Sp(52, 1.5f, {0, 0, 1, 0})});
+    d.spots.back().rain_bonus = 0;
+    for (Spawn &s : d.spots.back().fish) { // the moon's fish rise with the full moon, its legends most
+        s.full_moon = d.fish[s.fish].legend ? 3.0f : d.fish[s.fish].magic > 0.0f ? 2.0f : 1.0f;
+    }
 }
 
 Data Defaults() {
@@ -694,7 +728,7 @@ Data Defaults() {
     // spot 6: Norune's Georama river, from any bank (Cross there); where it runs into the pond, the pond's fish come too
     constexpr std::array<float, 4> kNight = {0, .5f, 1.5f, 0};
     d.spots.push_back({"Norune River", 4, 1,
-                       {Sp(26, 30), Sp(1, 25), Sp(28, 20, {1.5f, 1, 1, 1.2f}), Sp(7, 15, {1, 1, 2, 1}), Sp(30, 15),
+                       {Sp(26, 30), Sp(1, 25), Sp(24, 20, {1, 1.5f, 1, 1}), Sp(7, 15, {1, 1, 2, 1}),
                         Sp(25, 10, kAny, {1, 2, 2, 1, 1}), Sp(27, 4, kNight)}});
     d.spots.back().place.town = 0;
     d.spots.back().place.river = true;
@@ -779,8 +813,9 @@ Data Defaults() {
                 ITEM_FRUIT_OF_EDEN, 400),
         contest("Queen's Cup", 3, {0, 1, 0, 0}, "biggest", 5, {{"Sam", 0.4f}, {"Basker", 0.65f}, {"King", 0.9f}}, ITEM_GOLD_BULLION, 500),
         contest("Oasis Challenge", 4, {1, 0, 0, 0}, "points", 5, {{"Xiao", 0.45f}, {"Ruby", 0.7f}, {"Ungaga", 0.9f}}, ITEM_ATTACH_SUN, 600),
-        contest("Terra Grand Championship", -1, {1, 1, 1, 1}, "points", 8, {{"Goro", 0.75f}, {"Osmond", 0.9f}, {"Dran", 1.0f}},
+        contest("Terra Grand Championship", 3, {1, 1, 1, 1}, "points", 8, {{"Goro", 0.75f}, {"Osmond", 0.9f}, {"Dran", 1.0f}},
                 ITEM_ATTACH_SUN, 1500, 3),
+        contest("Yellow Lake Derby", 10, {0, 1, 1, 0}, "points", 5, {{"Gotch", 0.5f}, {"Tomahon", 0.7f}, {"Boon", 0.9f}}, ITEM_GOLD_BULLION, 800),
     };
     MasterAngler(d);
     return d;
@@ -1148,7 +1183,7 @@ Place ReadPlace(const Json &j) {
     if (!j.is_object()) {
         return p; // null: the spot has no place
     }
-    p.town = std::clamp(Int(j, "town", -1), -1, 4);
+    p.town = std::clamp(Int(j, "town", -1), -1, 99);
     p.angler = Floats(j, "angler", p.angler);
     p.fish_area = Floats(j, "fish_area", p.fish_area);
     if (p.fish_area[0] > p.fish_area[2]) {
@@ -1160,6 +1195,10 @@ Place ReadPlace(const Json &j) {
     p.water = Floats(j, "water", p.water);
     p.radius = std::clamp(Num(j, "radius", p.radius), 5.0f, 200.0f);
     p.river = j.value("river", false);
+    if (j.contains("shore") && j["shore"].is_number()) { // the height of the town's own water
+        p.shore = true;
+        p.level = j["shore"].get<float>();
+    }
     if (j.contains("joins") && j["joins"].is_array()) {
         for (const Json &s : j["joins"]) {
             if (s.is_number_integer()) {
@@ -1212,7 +1251,8 @@ Json ToJson(const Data &d) {
         if (const Place &p = spot.place; p.town >= 0) {
             auto r = [](auto a) { Json out = Json::array(); for (float v : a) { out.push_back(Round(v)); } return out; };
             Json &out = doc["spots"][std::to_string(n)]["place"];
-            out = p.river ? Json{{"town", p.town}, {"river", true}}
+            out = p.river   ? Json{{"town", p.town}, {"river", true}}
+                  : p.shore ? Json{{"town", p.town}, {"shore", Round(p.level)}, {"fish_area", r(p.fish_area)}}
                           : Json{{"town", p.town}, {"angler", r(p.angler)}, {"fish_area", r(p.fish_area)}, {"water", r(p.water)},
                                  {"radius", Round(p.radius)}};
             if (!p.joins.empty()) {
@@ -2561,6 +2601,9 @@ void DrawTackle(int kX, int top) {
                                     {d.rods[from].name, std::to_string(how->level)}),
                      ui::ColorWhite, 0x68);
             }
+        } else if (!SoldHere(r.price)) {
+            line(LocalizeFormat(LocalizeText("fishing.price", "Price:  %1 FP"), {std::to_string(r.price)}));
+            line(LocalizeText("fishing.only_queens", "Sold in Queens, at the anglers' shop."), ui::ColorYellow);
         } else {
             const bool afford = SaveData != nullptr && SaveData->GetFishingPoint() >= r.price;
             line(LocalizeFormat(LocalizeText("fishing.tackle.buy", "{cross} Buy for %1 FP"), {std::to_string(r.price)}),
@@ -2840,7 +2883,7 @@ void CatchExtras() {
     if (FishingGeoramaParts(1, "wormbed") > 0 && chance(15)) {
         GiveBait(ITEM_EVY, "fishing.georama.worms", "From the worm garden: a %1.");
     }
-    if (FishingGeoramaParts(1, "baitbarrel") > 0 && chance(20)) {
+    if (FishingGeoramaParts(1, "baitbarrel") + FishingGeoramaParts(TOWN_QUEENS, "baitbarrel") > 0 && chance(20)) {
         GiveBait(FishingGetEsaItemNo(), "fishing.georama.barrel", "The bait barrel had a spare %1.");
     }
     if (FishingGeoramaParts(1, "fishpond") > 0) { // the outdoor pond: the aquarium's racers rest better
@@ -3352,9 +3395,9 @@ std::vector<BoxRow> BoxRows() {
     return rows;
 }
 
-// A fishing shed built in Norune: its tackle sells for a fifth less.
+// A tackle shed built in Queens (or Matataki): its tackle sells for a fifth less.
 int Price(int price) {
-    return price > 0 && FishingGeoramaParts(1, "fishshed") > 0 ? price * 4 / 5 : price;
+    return price > 0 && FishingGeoramaParts(1, "fishshed") + FishingGeoramaParts(TOWN_QUEENS, "fishshed") > 0 ? price * 4 / 5 : price;
 }
 
 bool BoatOpen(int b) {
@@ -3463,6 +3506,8 @@ void DrawBox(int kX, int top) {
             line(LocalizeText("fishing.box.on", "It is on your rod."), ui::ColorYellow);
         } else if (HasGear(row.gear)) {
             line(LocalizeText("fishing.box.put_on", "{cross} Put it on"), ui::ColorYellow);
+        } else if (!SoldHere(g.price)) {
+            line(LocalizeText("fishing.only_queens", "Sold in Queens, at the anglers' shop."), ui::ColorYellow);
         } else {
             const bool afford = SaveData != nullptr && SaveData->GetFishingPoint() >= Price(g.price);
             line(LocalizeFormat(LocalizeText("fishing.tackle.buy", "{cross} Buy for %1 FP"), {std::to_string(Price(g.price))}), ui::ColorYellow,
@@ -3485,6 +3530,8 @@ void DrawBox(int kX, int top) {
         if (b.legends > 0) {
             line(LocalizeFormat(LocalizeText("fishing.box.boat_legends", "and %1 legends"), {std::to_string(b.legends)}), ui::ColorWhite, 0x70);
         }
+    } else if (!InQueens()) {
+        line(LocalizeText("fishing.only_queens", "Sold in Queens, at the anglers' shop."), ui::ColorYellow);
     } else {
         const bool afford = SaveData != nullptr && SaveData->GetFishingPoint() >= Price(b.price);
         line(LocalizeFormat(LocalizeText("fishing.tackle.buy", "{cross} Buy for %1 FP"), {std::to_string(Price(b.price))}), ui::ColorYellow, afford ? 0x80 : 0x50);
@@ -3509,7 +3556,7 @@ void BoxChoose() {
     if (row.gear >= 0) {
         const Gear &g = d.gear[row.gear];
         if (!HasGear(row.gear)) {
-            if (g.price < 0 || fp < Price(g.price)) {
+            if (g.price < 0 || fp < Price(g.price) || !SoldHere(g.price)) {
                 ComMenuSePlay(MENU_SOUND_REFUSE);
                 return;
             }
@@ -3524,7 +3571,7 @@ void BoxChoose() {
         ComMenuSePlay(MENU_SOUND_CONFIRM);
         return;
     }
-    if (HasBoat(row.boat) || !BoatOpen(row.boat) || fp < Price(d.boats[row.boat].price)) {
+    if (HasBoat(row.boat) || !BoatOpen(row.boat) || !InQueens() || fp < Price(d.boats[row.boat].price)) {
         ComMenuSePlay(MENU_SOUND_REFUSE);
         return;
     }
@@ -4378,9 +4425,31 @@ std::string QuestTalkText(int q) {
     return text + "\n" + LocalizeFormat(LocalizeText("fishing.quest.reward", "Reward:  %1"), {PrizeText(QuestReward(r))});
 }
 
+bool g_shop_asked = false; // a Queens angler's "Fishing shop...": FishingTankView opens it once he walks again
+bool g_shop_hooked = false; // editloop.cpp asks FishingTankView (single player)
+
+// Sam and Basker, Queens' two anglers, sell tackle and boats.
+void AddShopChoice(const dc::dialog::NpcContext &ctx, std::vector<dc::dialog::ChoiceItem> &out) {
+    const auto keeper = [&](const Villager &v) { return v.town == TOWN_QUEENS && v.villager == ctx.npc_id && (v.name == std::string_view("Sam") || v.name == std::string_view("Basker")); };
+    if (!g_shop_hooked || ctx.map_no != TOWN_QUEENS || EdCheckItem(185) < 0 || std::ranges::none_of(kVillagers, keeper)) {
+        return;
+    }
+    dc::dialog::ChoiceItem c;
+    c.id = "fishing.shop";
+    c.label_key = "fishing.shop.talk";
+    c.fallback_label = "Fishing shop...";
+    c.color = dc::dialog::ChoiceColor::Highlight;
+    c.on_select = [](dc::dialog::ISessionController &session) {
+        g_shop_asked = true;
+        session.Close();
+    };
+    out.push_back(std::move(c));
+}
+
 // A villager with a request (Quest town/villager) gets "About fishing..." in their talk menu.
 void RegisterTalk() {
     dc::dialog::RegisterOptionProvider([](const dc::dialog::NpcContext &ctx, std::vector<dc::dialog::ChoiceItem> &out) {
+        AddShopChoice(ctx, out);
         const Data &d = FishData();
         int         pick = -1;
         for (int q = 0; q < static_cast<int>(d.quests.size()); q++) {
@@ -4535,6 +4604,78 @@ bool RiverBank(Place &place, Cell &cell) {
     return best < kFar;
 }
 
+// The town's ground (its collision triangles) under (x, z), the highest no higher than `top`; -1e9 where there is none.
+float GroundUnder(float x, float z, float top) {
+    static std::vector<CCPoly> polys(1200);
+    CBoxVu0 box;
+    box.min[0] = x - 1.0f, box.min[1] = top - 400.0f, box.min[2] = z - 1.0f, box.min[3] = 1.0f;
+    box.max[0] = x + 1.0f, box.max[1] = top, box.max[2] = z + 1.0f, box.max[3] = 1.0f;
+    const int count = std::min(pEditGround->PickUpPoly(polys.data(), box, 0), static_cast<int>(polys.size()));
+    float     best = -1e9f;
+    for (int i = 0; i < count; i++) {
+        const float *a = polys[i].vertex[0], *b = polys[i].vertex[1], *c = polys[i].vertex[2];
+        const float  d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        if (std::abs(d) < 1e-6f) {
+            continue; // a wall
+        }
+        const float u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+        const float v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+        const float h = u * a[1] + v * b[1] + (1.0f - u - v) * c[1];
+        if (u >= -0.001f && v >= -0.001f && u + v <= 1.001f && h <= top) {
+            best = std::max(best, h);
+        }
+    }
+    return best;
+}
+
+// The bank of the town's own water he stands on, facing it: open water (inside p.fish_area, nothing above its level)
+// 35 to 85 ahead.
+bool ShoreBank(const Place &p, Place &place) {
+    if (Chara == nullptr || pEditGround == nullptr || EdInteriorFlag != 0) {
+        return false;
+    }
+    float pos[4] = {}, rot[4] = {};
+    Chara->GetPosition(pos);
+    Chara->GetRotation(rot);
+    if (pos[1] < p.level + 8.0f || pos[1] > p.level + 60.0f) {
+        return false; // in the water, or high above it
+    }
+    const float fx = std::sin(rot[1]), fz = std::cos(rot[1]);
+    // He steps up to the water (the cast is short), but not onto the very rim, where he would slip in: the ground is
+    // level before and behind him.
+    float back = -20.0f;
+    for (; back <= 24.0f; back += 4.0f) {
+        const float bx = pos[0] - fx * back, bz = pos[2] - fz * back;
+        const float y = GroundUnder(bx, bz, pos[1] + 12.0f);
+        if (y > p.level + 8.0f && std::abs(GroundUnder(bx + fx * 8.0f, bz + fz * 8.0f, y + 12.0f) - y) < 2.5f &&
+            std::abs(GroundUnder(bx - fx * 8.0f, bz - fz * 8.0f, y + 12.0f) - y) < 2.5f) {
+            pos[0] = bx, pos[1] = y, pos[2] = bz;
+            break;
+        }
+    }
+    if (back > 24.0f) {
+        return false;
+    }
+    for (const float out : {35.0f, 65.0f, 85.0f}) {
+        if (GroundUnder(pos[0] + fx * out, pos[2] + fz * out, pos[1] + 40.0f) > p.level - 2.0f) {
+            return false;
+        }
+    }
+    constexpr float kSwim = 30.0f;
+    const auto     &w = p.fish_area;
+    float           x = pos[0] + fx * 44.0f, z = pos[2] + fz * 44.0f; // round where the float lands
+    if (x < w[0] || x > w[2] || z < w[1] || z > w[3]) {
+        return false;
+    }
+    x = std::max(w[0] + kSwim, std::min(x, w[2] - kSwim)); // (max and min: a data file's area may be too small for it)
+    z = std::max(w[1] + kSwim, std::min(z, w[3] - kSwim));
+    place = p;
+    place.angler = {pos[0], pos[1], pos[2], rot[1]};
+    place.fish_area = {x - kSwim, z - kSwim, x + kSwim, z + kSwim};
+    place.water = {p.level - pos[1], p.level - 10.0f - pos[1]};
+    return true;
+}
+
 // Where the player is about to fish (NearPlace) and where he is fishing (from the start): a river spot's own.
 Place g_near_place, g_placed_place;
 Cell  g_near_cell, g_placed_cell;
@@ -4550,7 +4691,7 @@ int NearPlace() {
     Chara->GetPosition(pos);
     for (int s = 0; s < static_cast<int>(d.spots.size()); s++) {
         const Place &p = d.spots[s].place;
-        if (p.town >= 0 && p.town == MapNo && !p.river && !d.spots[s].fish.empty() &&
+        if (p.town >= 0 && p.town == MapNo && !p.river && !p.shore && !d.spots[s].fish.empty() &&
             std::hypot(pos[0] - p.angler[0], pos[2] - p.angler[2]) <= p.radius) {
             g_near_place = p;
             return s;
@@ -4560,6 +4701,9 @@ int NearPlace() {
         const Place &p = d.spots[s].place;
         if (p.town >= 0 && p.town == MapNo && p.river && !d.spots[s].fish.empty() && RiverBank(g_near_place, g_near_cell)) {
             g_near_place.joins = p.joins;
+            return s;
+        }
+        if (p.town >= 0 && p.town == MapNo && p.shore && !d.spots[s].fish.empty() && ShoreBank(p, g_near_place)) {
             return s;
         }
     }
@@ -5084,7 +5228,7 @@ void TackleChoose() {
         const int i = g_tackle_sel;
         if (!HasRod(i)) {
             const int fp = SaveData->GetFishingPoint();
-            if (d.rods[i].price < 0 || fp < d.rods[i].price) {
+            if (d.rods[i].price < 0 || fp < d.rods[i].price || !SoldHere(d.rods[i].price)) {
                 ComMenuSePlay(MENU_SOUND_REFUSE);
                 return;
             }
@@ -5127,7 +5271,6 @@ void TackleGrow() {
 // ---------------------------------------------------------------------------------------------------- v0.8: the boat
 // With a boat, fishing from Queens' pier (spot 3, in the harbour) puts Toan in a rowboat on the sea below it, drawn
 // by FishingWorldDraw: gedit/fishing/fishboat.chr (tools/make_boat.py), the harbour lamp's pack with a boat for a mesh.
-constexpr int   kHarbour = 19;          // MapNo of Queens' harbour (gedit/s09)
 constexpr int   kWorldBlock = 67;       // texture block, free in town (villagers 50-63, Farmyard 64-66, Companions 68-71)
 constexpr float kRowOut = 24.0f;        // how far out from where he stands on the pier
 constexpr float kRowReach = 160.0f;     // how far he may row from where the boat set out
@@ -5242,17 +5385,35 @@ struct ShownFish {
 };
 std::array<ShownFish, kTankShown> g_tank_fish;
 
-// The Aquarium part in this town (Queens), if one is placed.
-const CMapParts *AquariumPart() {
+constexpr int kShedPlot = 26; // Queens' Tackle Shed there: the shop
+
+// A Georama Plus part in this town (Queens), if one is placed.
+const CMapParts *QueensPart(int plot) {
     if (MapNo != TOWN_QUEENS || EdInteriorFlag != 0 || pEditGround == nullptr) {
         return nullptr;
     }
     for (const CMapParts &p : pEditGround->parts) {
-        if (p.handle >= 0 && p.parts_no == kAquariumPlot) {
+        if (p.handle >= 0 && p.parts_no == plot) {
             return &p;
         }
     }
     return nullptr;
+}
+
+// He stands by the Tackle Shed (its door is 5 out from its middle).
+bool NearShed() {
+    static const bool test = std::getenv("KZ_FISHING_SHED_TEST") != nullptr; // tests: one wherever he stands
+    if (test) {
+        return true;
+    }
+    const CMapParts *part = Chara != nullptr ? QueensPart(kShedPlot) : nullptr;
+    if (part == nullptr) {
+        return false;
+    }
+    float at[4] = {}, me[4] = {};
+    const_cast<CMapParts *>(part)->GetPosition(at);
+    Chara->GetPosition(me);
+    return std::hypot(me[0] - at[0], me[2] - at[2]) < 30.0f && std::abs(me[1] - at[1]) < 20.0f;
 }
 
 // He stands by a placed Aquarium (within reach of its middle; the tank is 17 wide).
@@ -5263,7 +5424,7 @@ bool NearTank() {
     if (const char *test = std::getenv("KZ_FISHING_TANK_TEST"); test != nullptr && *test == '1' && Chara != nullptr) {
         return MapNo == TOWN_QUEENS; // (tests: a tank where he stands)
     }
-    const CMapParts *part = Chara != nullptr ? AquariumPart() : nullptr;
+    const CMapParts *part = Chara != nullptr ? QueensPart(kAquariumPlot) : nullptr;
     if (part == nullptr) {
         return false;
     }
@@ -5276,7 +5437,7 @@ bool NearTank() {
 void DrawAquarium() {
     static const char *tank_test = std::getenv("KZ_FISHING_TANK_TEST"); // tests: four fish in a tank where he stands
     const bool         test = tank_test != nullptr && *tank_test == '1' && Chara != nullptr;
-    const CMapParts   *part = test ? nullptr : AquariumPart();
+    const CMapParts   *part = test ? nullptr : QueensPart(kAquariumPlot);
     const ExtraRecord *x = part != nullptr ? Extra(false) : nullptr;
     if (x == nullptr && !test) {
         return;
@@ -5969,14 +6130,18 @@ bool FishingGuideStand() {
 // editloop.cpp, walking in town (single player): Cross by Queens' Aquarium opens the guide's aquarium page there
 // (see your fish, feed them, race them); he stands still while it is open. True while it is.
 bool FishingTankView() {
-    g_tank_hooked = true;
+    g_tank_hooked = g_shop_hooked = true;
     if (!g_tank_view) {
-        if (GameMode != ED_MODE_WALK || GamePad.Down(PAD_CROSS) == 0 || !NearTank()) {
+        const bool asked = g_shop_asked && GameMode == ED_MODE_WALK;
+        const bool pressed = GameMode == ED_MODE_WALK && GamePad.Down(PAD_CROSS) != 0;
+        const bool tank = !asked && pressed && NearTank();
+        if (!asked && !tank && !(pressed && NearShed())) {
             return false;
         }
+        g_shop_asked = false;
         g_tank_view = true;
         g_guide = true;
-        g_tab = 3;
+        g_tab = tank ? 3 : 6; // the aquarium, or the shop's tackle and boats
         g_mode = Mode::kList;
         ComMenuSePlay(MENU_SOUND_CONFIRM);
         return true;
@@ -6237,16 +6402,30 @@ bool FishingCaught(int size_cm) {
 // names itself there (the game's message names the model it borrows: "Bon"), and the game's leaderboard and Mardan
 // Garayan count, which go by the model, are put back as they were.
 void FishingCatchMes() {
-    if (!g_own_catch) {
+    short *mes = EditMes1.GetTextLineDataTop(2000);
+    if (!g_own_catch && mes != nullptr) {
         return;
     }
-    g_own_catch = false;
-    std::copy(g_ranks_before.begin(), g_ranks_before.end(), SaveData->FishingRanks());
-    SaveData->FishingMardanCaught() = g_mardan_before;
-    if (const int extra = GetFishMardanGarayanNum() - g_mardan_num_before; extra != 0) {
-        SetFishMardanGarayanNum(-extra);
+    if (g_own_catch) {
+        g_own_catch = false;
+        std::copy(g_ranks_before.begin(), g_ranks_before.end(), SaveData->FishingRanks());
+        SaveData->FishingMardanCaught() = g_mardan_before;
+        if (const int extra = GetFishMardanGarayanNum() - g_mardan_num_before; extra != 0) {
+            SetFishMardanGarayanNum(-extra);
+        }
     }
-    short *mes = EditMes1.GetTextLineDataTop(2000);
+    std::vector<std::uint8_t> file; // Queens' streets and Yellow Drops have no fishing text of their own: Matataki's
+    ClsMes                    other;
+    for (const char *kind : {"talk", ""}) {
+        if (mes != nullptr) {
+            break;
+        }
+        const std::string language = LanguageCode > LANG_JAPANESE ? "_" + std::to_string(LanguageCode) : "";
+        if (dc::data::DataReadReadFile(("gedit/e02/e02" + std::string(kind) + language + ".mes").c_str(), file) && file.size() > 4) {
+            other.SetBuff(reinterpret_cast<short *>(file.data()));
+            mes = other.GetTextLineDataTop(2000);
+        }
+    }
     if (mes == nullptr) {
         std::fprintf(stderr, "fishing: no catch message 2000 to name the %s in\n", FishData().fish[g_keep_id].name.c_str());
         return;
@@ -6288,7 +6467,7 @@ char *FishingSpotScene(int pending, int *program) {
         *program = pending;
         return reinterpret_cast<char *>(g_spot_run.data());
     }
-    if (pending > 0 || g_tank_view || GameMode != ED_MODE_WALK || GamePad.Down(PAD_CROSS) == 0 || EdCheckItem(185) < 0) {
+    if (pending > 0 || g_tank_view || GameMode != ED_MODE_WALK || GamePad.Down(PAD_CROSS) == 0 || EdCheckItem(185) < 0 || (g_tank_hooked && NearShed())) {
         return nullptr;
     }
     const int s = NearPlace();
@@ -6299,7 +6478,7 @@ char *FishingSpotScene(int pending, int *program) {
     g_placed_place = g_near_place;
     g_placed_cell = g_near_cell;
     *program = 1;
-    std::fprintf(stderr, "fishing: fishing at placed spot %d (%s)\n", s, FishData().spots[s].name.c_str());
+    std::fprintf(stderr, "fishing: fishing at placed spot %d (%s), frame %d\n", s, FishData().spots[s].name.c_str(), g_frame);
     return reinterpret_cast<char *>(g_spot_run.data());
 }
 
@@ -6396,9 +6575,49 @@ void FishingHelpMesDrawn(int mes_no) {
     }
 }
 
+namespace {
+constexpr float kLinePiece = 1.6666666f; // the game's own (distp)
+float           g_line_piece = kLinePiece;
+} // namespace
+
+// fishing.cpp, FishLineStep: the length of each of the line's 18 pieces from the rod to the float. (Those from the float
+// to the hook stay the game's: the fish bite at that depth only.)
+float FishingLinePiece() {
+    return g_line_piece;
+}
+
+namespace {
+// A town's own water has no walls under its surface (the canal's fish swam off below the street): its fish keep to the
+// spot's area, and turn back at its edge.
+void KeepShoreFish() {
+    if (EdMoveCharaInfo.fishing == 0 || g_placed < 0 || !g_placed_place.shore || Fish == nullptr) {
+        return;
+    }
+    const auto &a = g_placed_place.fish_area;
+    for (int i = 0; i < FishNum; i++) {
+        float at[4] = {};
+        Fish[i].GetPosition(at);
+        if (Fish[i].fish_kind < 0 || Fish[i].move_mode == FISH_MOVE_ANGLE || (at[0] >= a[0] && at[0] <= a[2] && at[2] >= a[1] && at[2] <= a[3])) {
+            continue;
+        }
+        Fish[i].target_yaw = std::atan2((a[0] + a[2]) * 0.5f - at[0], (a[1] + a[3]) * 0.5f - at[2]);
+        at[0] = std::max(a[0], std::min(at[0], a[2]));
+        at[2] = std::max(a[1], std::min(at[2], a[3]));
+        Fish[i].SetPosition(at);
+    }
+}
+} // namespace
+
 void FishingOverhaulDraw() {
     g_frame++;
+    KeepShoreFish();
     SetUpOnce();
+    // From a high bank (Queens' canal, the yellow lake) the game's line is too short to reach the water: more is let out
+    // while it is cast. (Placed spots are single player only.)
+    const float drop = EdMoveCharaInfo.fishing != 0 && g_placed >= 0 && chara_fishing >= ED_FISHING_CASTING && chara_fishing <= ED_FISHING_BATTLE
+                           ? -g_placed_place.water[0]
+                           : 0.0f;
+    g_line_piece += (std::max(kLinePiece, drop > 20.0f ? (drop + 20.0f) / 18.0f : 0.0f) - g_line_piece) * 0.1f;
     if (EdMoveCharaInfo.fishing == 0 && g_tank_view && GameMode == ED_MODE_WALK) {
         DrawGuide(); // the aquarium page, opened at the tank
         DrawToasts();
@@ -6408,12 +6627,22 @@ void FishingOverhaulDraw() {
     if (EdMoveCharaInfo.fishing == 0) {
         ClearCatchOverlay();
         if (GameMode == ED_MODE_WALK) {
+            static const char *test_at = std::getenv("KZ_FISHING_AT"); // tests: "x y z facing", where he walks first
+            float              at[4] = {};
+            static int         test_wait = 40; // (the town puts him down first)
+            if (test_at != nullptr && Chara != nullptr && --test_wait < 0 && std::sscanf(test_at, "%f %f %f %f", &at[0], &at[1], &at[2], &at[3]) == 4) {
+                Chara->SetPosition(at[0], at[1], at[2]);
+                Chara->SetRotation(0.0f, at[3], 0.0f);
+                test_at = nullptr;
+            }
             g_placed = -1;
             if (g_tank_hooked && NearTank()) {
                 ui::Label(LocalizeText("fishing.tank.hint", "{cross} Look at your fish"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
                     .Draw(480, 392, 0x78);
-            }
-            if (NearPlace() >= 0 && EdCheckItem(185) >= 0) { // a placed spot: fishing starts here
+            } else if (g_tank_hooked && NearShed()) {
+                ui::Label(LocalizeText("fishing.shop.hint", "{cross} Fishing shop"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
+                    .Draw(480, 392, 0x78);
+            } else if (NearPlace() >= 0 && EdCheckItem(185) >= 0) { // a placed spot: fishing starts here
                 ui::Label(LocalizeText("fishing.place.hint", "{cross} Fish here"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
                     .Draw(480, 392, 0x78); // beside the game's own Edit Mode prompt
             }
@@ -6439,7 +6668,9 @@ void FishingOverhaulDraw() {
     }
     g_guide = false;
     if (chara_fishing == ED_FISHING_HOOKED) {
-        g_hook_frames++;
+        if (g_hook_frames++ == 0 && std::getenv("KZ_FISHING_LOG") != nullptr) {
+            std::fprintf(stderr, "fishing: on the hook (frame %d)\n", g_frame); // tests: when to strike
+        }
     } else if (chara_fishing != ED_FISHING_BATTLE) {
         g_hook_frames = 0;
     }

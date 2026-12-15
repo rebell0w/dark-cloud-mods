@@ -209,7 +209,7 @@ By hand:
 - **Fish** are numbered. 0-17 are the game's own (0 Bobo, 1 Gobbler, 2 Nonky, 3 Kaji, 4 Baku Baku, 5 Mardan Garayan,
   6 Gummy, 7 Niler, 9 Umadakara, 10 Tarton, 11 Piccoly, 12 Bon, 13 Hamahama, 14 Negie, 15 Den, 16 Heela, 17 Baron
   Garayan); 18-22 are the mod's first legends (Norune Lord, Mossback, Twilight Nonky, Old Salt, Sand Sovereign);
-  23-46 are the mod's own kinds (five or so for each town's water) and 47-54 its great legends (Old Man Nonky,
+  23-46 are the mod's own kinds (five or so for each town's water), 55-60 the moon's, and 47-54 its great legends (Old Man Nonky,
   Ancient Umadakara, Lunar Garayan, Queen's Leviathan, Pharaoh Garayan, Celestial, Eternal and Abyssal Garayan). A new
   number up to 63 is a new fish; it needs `looks_like`, the game fish whose model it uses. The game's catch message
   names the fish itself, and the game's own record board (and its Mardan Garayan count) only counts the game's own
@@ -228,7 +228,7 @@ By hand:
 - **New spots** are 5 to 15, each with its own `fish` and a `place` by the water in a town. The mod's own spot 5,
   Norune Pond Bank, is `"place": {"town": 0, "angler": [105, 0, 380, 1.571], "fish_area": [155, 320, 275, 440],
   "water": [-13, -45], "radius": 30}`. `town` is 0
-  Norune, 1 Matataki, 2 Queens, 3 Muska Lacka, 4 Yellow Drops; `angler` is where Toan stands and which way he faces (x,
+  Norune, 1 Matataki, 2 Queens, 3 Muska Lacka, 23 Yellow Drops (4 is inside the Moon Factory); `angler` is where Toan stands and which way he faces (x,
   y, z, radians); `fish_area` is where the fish swim (min x, min z, max x, max z); `water` is the water's level near and
   far, below where he stands; within `radius` of his place "Cross Fish here" shows and Cross starts fishing (he needs
   the fishing rod, as at the towns' boards; not with a villager close by). To get the numbers: stand there in the game,
@@ -240,6 +240,10 @@ By hand:
   Norune River and 7 Matataki Stream. `joins` names the pond spots the river's water runs into: in a town where a river
   is dug right next to a pond (the mod lets the Georama do that; the bank opens and the water becomes one), the river
   and those pond spots share all their fish.
+- **Shore spots** (v0.9) have `"place": {"town": 23, "shore": 0, "fish_area": [-1200, -1200, 1200, 1200]}` and no
+  angler, for water that is part of the town itself (a canal, a lake): `shore` is the height of the water and
+  `fish_area` is all of it. Cross fishes from any bank 8 to 60 above it, when he faces open water. The mod's own are 8
+  Queens Canal and 10 Yellow Drops.
 - The guide writes its hints (where, bait, when) from this data, so a new fish documents itself.
 - **Rods** (`"rods": [{"name", "price", "line", "reel", "sensitivity", "control", "magic", "evolves": [{"rod",
   "level", "fish"}]}]`, up to 12): bought on the guide's Tackle page with fishing points (`price` -1: never sold);

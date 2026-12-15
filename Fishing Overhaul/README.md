@@ -35,9 +35,22 @@ Press **Triangle** at a fishing spot. The guide lists every fish: where it lives
 you caught and your biggest. Fish you haven't caught show as ???. Its other pages are your rods, tackle box,
 prizes, aquarium, contests and the villagers' requests.
 
+## Queens, the anglers' town
+
+- Simple tackle (up to 500 points) can be bought anywhere, from the guide. The good rods and tackle, and every boat,
+  are sold only in Queens: talk to **Sam** or **Basker** and pick "Fishing shop...", open the guide at the dock, or
+  (with Georama Plus) build the **Tackle Shed** and press **Cross** by it. Queens can build a Bait Shop too.
+- Fish from the banks of Queens' canal: face the water and press **Cross**.
+- Jake's market wants a fish from every town, the moon included. The Terra Grand Championship is held at the dock.
+
+## Moon fish
+
+Stand by the yellow lake outside the Moon Factory and press **Cross**. Six kinds live only there, and the Lunar and
+Celestial Garayans. The magical ones and the legends bite best under a full moon.
+
 ## The waters change
 
-- 55 fish. Which ones bite depends on the time of day, and with the Weather and Seasons mods on, on the weather
+- 61 fish. The mod's own kinds each belong to one town. Which ones bite depends on the time of day, and with the Weather and Seasons mods on, on the weather
   and the season. Rain brings out more fish.
 - Each fishing spot has a rare legend that takes only one bait, at its own hours. There are eight great legends.
 - Fish in the rivers too: stand on any river bank in a town and press **Cross**. Norune and Matataki have their

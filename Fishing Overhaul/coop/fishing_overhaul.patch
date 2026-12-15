@@ -547,7 +547,7 @@ index fac83b9..c055b86 100644
      if ((pending == 0x85 || pending == 0x86) && g_placed >= 0) {
          if (!FillSpot(g_placed, g_placed_place)) {
              return nullptr;
-@@ -4642,23 +4675,84 @@ bool StandGuideHint() {
+@@ -4642,7 +4675,7 @@
  void FishingHelpMesDrawn(int mes_no) {
      g_help_mes = mes_no;
      g_help_frame = g_frame;
@@ -556,7 +556,9 @@ index fac83b9..c055b86 100644
          ui::Label(LocalizeText("fishing.guide.hint", "{triangle} Fish Guide"), ui::ColorWhite, ui::Alignment::Left, false, 0.95f)
              .Draw(EditSystemMes.text_x, EditSystemMes.text_y + EditSystemMes.char_height * (EditSystemMes.text_rows - 1), 0x80);
      }
+@@ -4681,44 +4714,78 @@
  }
+ } // namespace
  
 -void FishingOverhaulDraw() {
 +// Co-op: each player's guide, fight and catch (ebattle.cpp EdFishingStateRanges: swapped in for their own fishing).
@@ -626,20 +628,47 @@ index fac83b9..c055b86 100644
 +// every copy's game goes alike whatever each one draws. A fishing that starts (INIT) starts afresh, as one not fishing.
 +void FishingOverhaulStep() {
      g_frame++;
+-    KeepShoreFish();
      SetUpOnce();
+-    // From a high bank (Queens' canal, the yellow lake) the game's line is too short to reach the water: more is let out
+-    // while it is cast. (Placed spots are single player only.)
+-    const float drop = EdMoveCharaInfo.fishing != 0 && g_placed >= 0 && chara_fishing >= ED_FISHING_CASTING && chara_fishing <= ED_FISHING_BATTLE
+-                           ? -g_placed_place.water[0]
+-                           : 0.0f;
+-    g_line_piece += (std::max(kLinePiece, drop > 20.0f ? (drop + 20.0f) / 18.0f : 0.0f) - g_line_piece) * 0.1f;
+-    if (EdMoveCharaInfo.fishing == 0 && g_tank_view && GameMode == ED_MODE_WALK) {
+-        DrawGuide(); // the aquarium page, opened at the tank
+-        DrawToasts();
+-        return;
+-    }
+-    g_tank_view = false;
 -    if (EdMoveCharaInfo.fishing == 0) {
 +    if (EdMoveCharaInfo.fishing == 0 || chara_fishing == ED_FISHING_INIT) {
          ClearCatchOverlay();
          if (GameMode == ED_MODE_WALK) {
+-            static const char *test_at = std::getenv("KZ_FISHING_AT"); // tests: "x y z facing", where he walks first
+-            float              at[4] = {};
+-            static int         test_wait = 40; // (the town puts him down first)
+-            if (test_at != nullptr && Chara != nullptr && --test_wait < 0 && std::sscanf(test_at, "%f %f %f %f", &at[0], &at[1], &at[2], &at[3]) == 4) {
+-                Chara->SetPosition(at[0], at[1], at[2]);
+-                Chara->SetRotation(0.0f, at[3], 0.0f);
+-                test_at = nullptr;
+-            }
              g_placed = -1;
--            if (NearPlace() >= 0 && EdCheckItem(185) >= 0) { // a placed spot: fishing starts here
+-            if (g_tank_hooked && NearTank()) {
+-                ui::Label(LocalizeText("fishing.tank.hint", "{cross} Look at your fish"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
+-                    .Draw(480, 392, 0x78);
+-            } else if (g_tank_hooked && NearShed()) {
+-                ui::Label(LocalizeText("fishing.shop.hint", "{cross} Fishing shop"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
+-                    .Draw(480, 392, 0x78);
+-            } else if (NearPlace() >= 0 && EdCheckItem(185) >= 0) { // a placed spot: fishing starts here
 -                ui::Label(LocalizeText("fishing.place.hint", "{cross} Fish here"), ui::ColorWhite, ui::Alignment::Center, true, 0.7f)
 -                    .Draw(480, 392, 0x78); // beside the game's own Edit Mode prompt
 -            }
          }
          g_guide = false;
          g_fighting = false;
-@@ -4674,17 +4762,68 @@ void FishingOverhaulDraw() {
+@@ -4734,18 +4767,69 @@
          g_mode = Mode::kList;
          return;
      }
@@ -652,10 +681,12 @@ index fac83b9..c055b86 100644
      }
 -    g_guide = false;
      if (chara_fishing == ED_FISHING_HOOKED) {
-         g_hook_frames++;
+         if (g_hook_frames++ == 0 && std::getenv("KZ_FISHING_LOG") != nullptr) {
+             std::fprintf(stderr, "fishing: on the hook (frame %d)\n", g_frame); // tests: when to strike
+         }
      } else if (chara_fishing != ED_FISHING_BATTLE) {
          g_hook_frames = 0;
-     }
++    }
 +    g_end_frames = std::max(0, g_end_frames - 1);
 +    g_banner_frames = std::max(0, g_banner_frames - 1);
 +    g_odd_frames = std::max(0, g_odd_frames - 1);
@@ -709,10 +740,9 @@ index fac83b9..c055b86 100644
 +        DrawGuide();
 +        DrawToasts();
 +        return;
-+    }
+     }
      // A finer rod tells a nibble from a bite: wait through the one, strike at the other.
      const float feel = RodNow().sensitivity;
-     if (chara_fishing == ED_FISHING_BITE_CHECK && feel >= 0.45f) {
 @@ -4744,7 +4882,7 @@ void FishingOverhaulDraw() {
                  24, 14, ui::ColorYellow, 0.6f, 0x78);
      }

@@ -38,3 +38,9 @@
 !ps2:dc::game::(anonymous_namespace)::g_dive_text
 # v0.8.1: the hooked fish's model (dungeon fishing, no co-op hooks):
 !ps2:dc::game::(anonymous_namespace)::g_dive_fish
+# v0.9: fishing from a town's own water and the shop are single player only (no placed spots, no shop hook in co-op):
+!ps2:dc::game::(anonymous_namespace)::GroundUnder(*)::polys
+!ps2:dc::game::(anonymous_namespace)::g_line_piece
+!ps2:dc::game::(anonymous_namespace)::g_shop_asked
+!ps2:dc::game::(anonymous_namespace)::g_shop_hooked
+!ps2:*NearShed(*)::test

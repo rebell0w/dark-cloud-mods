@@ -20,24 +20,25 @@
       */
 --- a/port/src/game/fishing.cpp
 +++ b/port/src/game/fishing.cpp
-@@ -32,4 +32,9 @@
+@@ -32,4 +32,10 @@
  
  using namespace dc::render;
 +
++float FishingLinePiece(); // Fishing Overhaul mod, game/fishing_overhaul.cpp: more line let out from a high bank
 +// Fishing Overhaul mod, game/fishing_overhaul.cpp: which fish swim here, by the time, weather and season.
 +int  FishingSpotCount(int spot, int count);
 +int  FishingPickFish(int spot, int slot, int kind);
 +void FishingSetUpFish(CFish *fish, int slot);
  
  std::array<EsaInfo, 13> esa_info = {
-@@ -162,4 +167,6 @@
+@@ -162,4 +168,6 @@
      }
  
 +    FishNum = FishingSpotCount(spot, FishNum); // Fishing Overhaul mod
 +
      int rare_interval = 30;
  
-@@ -299,5 +306,7 @@
+@@ -299,5 +307,7 @@
          }
  
 +        kind = FishingPickFish(spot, i, kind); // Fishing Overhaul mod: the model of the fish picked
@@ -45,6 +46,13 @@
 +        FishingSetUpFish(&Fish[i], i); // Fishing Overhaul mod: its size, points and bait
          loaded = true;
      }
+@@ -858,5 +868,5 @@
+             sceVu0SubVector(diff, previous, current);
+             float length = DistVector(diff);
+-            float stretch = length - distp;
++            float stretch = length - (i <= 18 ? FishingLinePiece() : distp); // Fishing Overhaul mod
+             float scale = vu0::Div(rest * stretch, length);
+             weight = vu0::Div(weight * stretch, length);
 --- a/port/src/game/ebattle.cpp
 +++ b/port/src/game/ebattle.cpp
 @@ -2073,4 +2073,10 @@

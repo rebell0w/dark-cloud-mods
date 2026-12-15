@@ -5,21 +5,23 @@
 +#include "georama_plus.hpp"
  #include "savedata.hpp"
  #include "text/gametext.hpp"
-@@ -76,6 +77,17 @@
+@@ -76,6 +77,18 @@
  // How many of a Georama Plus part (by its name, e.g. "fishdock") stand in town `town`, or 0 without that mod.
  // patches\with\Georama Plus fills it in.
  int FishingGeoramaParts(int town, const char *name) {
 -    (void)town, (void)name;
 -    return 0;
-+    // Georama Plus tools/make_props.py: Matataki's fishing buildings and their plots.
-+    static constexpr std::pair<const char *, int> kPlots[] = {{"fishdock", 24}, {"baitbarrel", 25}, {"wormbed", 26}, {"fishshed", 27},
-+                                                              {"fishpond", 28}, {"rowboat", 30}, {"fishrack", 31}};
-+    if (town != 1 || name == nullptr) {
-+        return 0;
-+    }
-+    for (const auto &[part, plot] : kPlots) {
-+        if (std::strcmp(part, name) == 0) {
-+            return static_cast<int>(std::ranges::count_if(GeoramaPlusExtraPlaced(town), [&](const SV_GRD_PART &p) { return p.part_id == plot; }));
++    // Georama Plus tools/make_props.py: the fishing buildings of Matataki and Queens, and their plots.
++    struct Building {
++        int         town;
++        const char *part;
++        int         plot;
++    };
++    static constexpr Building kPlots[] = {{1, "fishdock", 24}, {1, "baitbarrel", 25}, {1, "wormbed", 26},    {1, "fishshed", 27}, {1, "fishpond", 28},
++                                          {1, "rowboat", 30},  {1, "fishrack", 31},   {2, "baitbarrel", 25}, {2, "fishshed", 26}};
++    for (const Building &b : kPlots) {
++        if (b.town == town && name != nullptr && std::strcmp(b.part, name) == 0) {
++            return static_cast<int>(std::ranges::count_if(GeoramaPlusExtraPlaced(town), [&](const SV_GRD_PART &p) { return p.part_id == b.plot; }));
 +        }
 +    }
 +    return 0;

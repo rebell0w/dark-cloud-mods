@@ -203,11 +203,40 @@
           "skill": 1.0
         }
       ],
-      "spot": -1,
+      "spot": 3,
       "time": {
         "day": 1.0,
         "evening": 1.0,
         "morning": 1.0,
+        "night": 1.0
+      }
+    },
+    {
+      "catches": 5,
+      "goal": "points",
+      "item": 192,
+      "name": "Yellow Lake Derby",
+      "needs": 0,
+      "points": 800,
+      "rivals": [
+        {
+          "name": "Gotch",
+          "skill": 0.5
+        },
+        {
+          "name": "Tomahon",
+          "skill": 0.7
+        },
+        {
+          "name": "Boon",
+          "skill": 0.9
+        }
+      ],
+      "spot": 10,
+      "time": {
+        "day": 0.0,
+        "evening": 1.0,
+        "morning": 0.0,
         "night": 1.0
       }
     }
@@ -1639,6 +1668,151 @@
         60.0
       ]
     },
+    "55": {
+      "bait": {
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.6,
+        "Mellow Banana": 0.6,
+        "Potato Cake": 0.3,
+        "Prickly": 0.3,
+        "Throbbing Cherry": 1.0
+      },
+      "fight": 0.3,
+      "heft": 12.0,
+      "legend": false,
+      "looks_like": 0,
+      "magic": 0.0,
+      "name": "Crescent Bobo",
+      "points": [
+        40,
+        80
+      ],
+      "size": [
+        10.0,
+        20.0
+      ],
+      "tint": [
+        100.0,
+        90.0,
+        20.0
+      ]
+    },
+    "56": {
+      "bait": {
+        "Battan": 0.6,
+        "Gooey Peach": 0.2,
+        "Mimi": 1.0,
+        "Minon": 0.6,
+        "Potato Cake": 0.3,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.2,
+      "heft": 12.0,
+      "legend": false,
+      "looks_like": 6,
+      "magic": 0.0,
+      "name": "Moondust Gummy",
+      "points": [
+        35,
+        75
+      ],
+      "size": [
+        6.0,
+        12.0
+      ],
+      "tint": [
+        90.0,
+        90.0,
+        100.0
+      ]
+    },
+    "57": {
+      "bait": {
+        "Battan": 0.6,
+        "Gooey Peach": 0.2,
+        "Mimi": 1.0,
+        "Minon": 0.6,
+        "Potato Cake": 0.3,
+        "Prickly": 0.5,
+        "Throbbing Cherry": 0.2
+      },
+      "fight": 0.5,
+      "heft": 9.0,
+      "legend": false,
+      "looks_like": 11,
+      "magic": 0.0,
+      "name": "Comet Piccoly",
+      "points": [
+        60,
+        120
+      ],
+      "size": [
+        7.0,
+        14.0
+      ],
+      "tint": [
+        20.0,
+        60.0,
+        130.0
+      ]
+    },
+    "58": {
+      "bait": {
+        "Bomb Nuts": 1.0,
+        "Carrot": 0.3,
+        "Gooey Peach": 0.3,
+        "Poisonous Apple": 0.5
+      },
+      "fight": 0.4,
+      "heft": 16.0,
+      "legend": false,
+      "looks_like": 14,
+      "magic": 0.0,
+      "name": "Crater Negie",
+      "points": [
+        50,
+        100
+      ],
+      "size": [
+        10.0,
+        20.0
+      ],
+      "tint": [
+        50.0,
+        45.0,
+        55.0
+      ]
+    },
+    "59": {
+      "bait": {
+        "Battan": 0.3,
+        "Bomb Nuts": 0.3,
+        "Evy": 0.3,
+        "Minon": 0.3,
+        "Petite Fish": 1.0,
+        "Potato Cake": 0.5
+      },
+      "fight": 0.35,
+      "heft": 12.0,
+      "legend": false,
+      "looks_like": 7,
+      "magic": 0.4,
+      "name": "Eclipse Niler",
+      "points": [
+        90,
+        170
+      ],
+      "size": [
+        7.0,
+        13.0
+      ],
+      "tint": [
+        60.0,
+        0.0,
+        80.0
+      ]
+    },
     "6": {
       "bait": {
         "Battan": 0.5,
@@ -1669,6 +1843,35 @@
         0.0,
         0.0,
         0.0
+      ]
+    },
+    "60": {
+      "bait": {
+        "Bomb Nuts": 0.2,
+        "Gooey Peach": 0.6,
+        "Mellow Banana": 0.6,
+        "Potato Cake": 0.3,
+        "Prickly": 0.3,
+        "Throbbing Cherry": 1.0
+      },
+      "fight": 0.55,
+      "heft": 12.0,
+      "legend": false,
+      "looks_like": 13,
+      "magic": 0.5,
+      "name": "Starlit Hamahama",
+      "points": [
+        120,
+        220
+      ],
+      "size": [
+        12.0,
+        24.0
+      ],
+      "tint": [
+        70.0,
+        90.0,
+        140.0
       ]
     },
     "7": {
@@ -2610,6 +2813,76 @@
       "time": -1,
       "town": -1,
       "villager": -1
+    },
+    {
+      "after": -1,
+      "colour": -1,
+      "fish": 23,
+      "giver": "Jake",
+      "item": 0,
+      "min_cm": 0,
+      "points": 150,
+      "spot": -1,
+      "text": "Our market sells fish from all over! Start with a Pond Perch from Norune.",
+      "time": -1,
+      "town": 2,
+      "villager": 8
+    },
+    {
+      "after": 13,
+      "colour": -1,
+      "fish": 28,
+      "giver": "Jake",
+      "item": 0,
+      "min_cm": 120,
+      "points": 250,
+      "spot": -1,
+      "text": "Next, Matataki. A Rapid Trout, 120cm or more. They go fast!",
+      "time": -1,
+      "town": 2,
+      "villager": 8
+    },
+    {
+      "after": 14,
+      "colour": -1,
+      "fish": 46,
+      "giver": "Jake",
+      "item": 0,
+      "min_cm": 0,
+      "points": 350,
+      "spot": -1,
+      "text": "A Scarab Gobbler from the desert. Nobody here believes they exist.",
+      "time": -1,
+      "town": 2,
+      "villager": 8
+    },
+    {
+      "after": 15,
+      "colour": -1,
+      "fish": 57,
+      "giver": "Jake",
+      "item": 192,
+      "min_cm": 0,
+      "points": 600,
+      "spot": -1,
+      "text": "And now... a fish from the MOON. A Comet Piccoly! Can it be done?",
+      "time": -1,
+      "town": 2,
+      "villager": 8
+    },
+    {
+      "after": 16,
+      "colour": -1,
+      "fish": 60,
+      "giver": "Jake",
+      "item": 107,
+      "min_cm": 0,
+      "points": 1000,
+      "spot": -1,
+      "text": "One stall left to fill: the Starlit Hamahama. Then Queens has them all!",
+      "time": -1,
+      "town": 2,
+      "villager": 8
     }
   ],
   "races": [
@@ -3560,7 +3833,7 @@
       "fish": [
         {
           "boat": 0,
-          "fish": 7,
+          "fish": 55,
           "full_moon": 1.0,
           "season": {
             "autumn": 1.0,
@@ -3585,11 +3858,11 @@
             "snow": 1.0,
             "storm": 1.0
           },
-          "weight": 25.0
+          "weight": 30.0
         },
         {
           "boat": 0,
-          "fish": 33,
+          "fish": 56,
           "full_moon": 1.0,
           "season": {
             "autumn": 1.0,
@@ -3602,10 +3875,10 @@
             1.0
           ],
           "time": {
-            "day": 0.0,
-            "evening": 0.5,
-            "morning": 0.0,
-            "night": 1.5
+            "day": 1.0,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
           },
           "weather": {
             "clear": 1.0,
@@ -3614,11 +3887,11 @@
             "snow": 1.0,
             "storm": 1.0
           },
-          "weight": 20.0
+          "weight": 30.0
         },
         {
           "boat": 0,
-          "fish": 27,
+          "fish": 57,
           "full_moon": 1.0,
           "season": {
             "autumn": 1.0,
@@ -3631,10 +3904,10 @@
             1.0
           ],
           "time": {
-            "day": 0.0,
-            "evening": 0.5,
-            "morning": 0.0,
-            "night": 1.5
+            "day": 1.0,
+            "evening": 1.5,
+            "morning": 1.5,
+            "night": 1.0
           },
           "weather": {
             "clear": 1.0,
@@ -3643,12 +3916,41 @@
             "snow": 1.0,
             "storm": 1.0
           },
-          "weight": 20.0
+          "weight": 18.0
         },
         {
           "boat": 0,
-          "fish": 45,
+          "fish": 58,
           "full_moon": 1.0,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "tide": [
+            1.0,
+            1.0
+          ],
+          "time": {
+            "day": 1.5,
+            "evening": 1.0,
+            "morning": 1.0,
+            "night": 1.0
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 18.0
+        },
+        {
+          "boat": 0,
+          "fish": 59,
+          "full_moon": 2.0,
           "season": {
             "autumn": 1.0,
             "spring": 1.0,
@@ -3676,8 +3978,8 @@
         },
         {
           "boat": 0,
-          "fish": 6,
-          "full_moon": 1.0,
+          "fish": 60,
+          "full_moon": 2.0,
           "season": {
             "autumn": 1.0,
             "spring": 1.0,
@@ -3689,9 +3991,38 @@
             1.0
           ],
           "time": {
-            "day": 1.0,
+            "day": 0.3,
             "evening": 1.0,
-            "morning": 1.0,
+            "morning": 0.5,
+            "night": 1.5
+          },
+          "weather": {
+            "clear": 1.0,
+            "rain": 1.0,
+            "sand": 1.0,
+            "snow": 1.0,
+            "storm": 1.0
+          },
+          "weight": 5.0
+        },
+        {
+          "boat": 0,
+          "fish": 49,
+          "full_moon": 3.0,
+          "season": {
+            "autumn": 1.0,
+            "spring": 1.0,
+            "summer": 1.0,
+            "winter": 1.0
+          },
+          "tide": [
+            1.0,
+            1.0
+          ],
+          "time": {
+            "day": 0.0,
+            "evening": 0.5,
+            "morning": 0.0,
             "night": 1.0
           },
           "weather": {
@@ -3701,7 +4032,7 @@
             "snow": 1.0,
             "storm": 1.0
           },
-          "weight": 20.0
+          "weight": 3.0
         },
         {
           "boat": 0,
@@ -3733,12 +4064,18 @@
           "weight": 1.5
         }
       ],
-      "name": "Moon Channel",
+      "name": "Yellow Drops",
       "place": {
-        "river": true,
-        "town": 4
+        "fish_area": [
+          -1200.0,
+          -1200.0,
+          1200.0,
+          1200.0
+        ],
+        "shore": 0.0,
+        "town": 23
       },
-      "rain_bonus": 1
+      "rain_bonus": 0
     },
     "2": {
       "count": 5,
@@ -4032,35 +4369,6 @@
             "storm": 1.0
           },
           "weight": 15.0
-        },
-        {
-          "boat": 0,
-          "fish": 49,
-          "full_moon": 2.0,
-          "season": {
-            "autumn": 1.0,
-            "spring": 1.0,
-            "summer": 1.0,
-            "winter": 1.0
-          },
-          "tide": [
-            1.0,
-            1.0
-          ],
-          "time": {
-            "day": 0.0,
-            "evening": 0.0,
-            "morning": 0.0,
-            "night": 1.0
-          },
-          "weather": {
-            "clear": 1.0,
-            "rain": 1.0,
-            "sand": 1.0,
-            "snow": 1.0,
-            "storm": 1.0
-          },
-          "weight": 3.0
         }
       ],
       "name": "Matataki",
@@ -4887,35 +5195,6 @@
             "storm": 1.0
           },
           "weight": 3.0
-        },
-        {
-          "boat": 0,
-          "fish": 52,
-          "full_moon": 2.0,
-          "season": {
-            "autumn": 1.0,
-            "spring": 1.0,
-            "summer": 1.0,
-            "winter": 1.0
-          },
-          "tide": [
-            1.0,
-            1.0
-          ],
-          "time": {
-            "day": 0.0,
-            "evening": 0.0,
-            "morning": 0.0,
-            "night": 1.0
-          },
-          "weather": {
-            "clear": 1.0,
-            "rain": 1.0,
-            "sand": 1.0,
-            "snow": 1.0,
-            "storm": 1.0
-          },
-          "weight": 2.0
         }
       ],
       "name": "Muska Lacka",
@@ -5185,7 +5464,7 @@
         },
         {
           "boat": 0,
-          "fish": 28,
+          "fish": 24,
           "full_moon": 1.0,
           "season": {
             "autumn": 1.0,
@@ -5198,9 +5477,9 @@
             1.0
           ],
           "time": {
-            "day": 1.5,
-            "evening": 1.0,
-            "morning": 1.2,
+            "day": 1.0,
+            "evening": 1.5,
+            "morning": 1.0,
             "night": 1.0
           },
           "weather": {
@@ -5231,35 +5510,6 @@
             "evening": 1.0,
             "morning": 1.0,
             "night": 2.0
-          },
-          "weather": {
-            "clear": 1.0,
-            "rain": 1.0,
-            "sand": 1.0,
-            "snow": 1.0,
-            "storm": 1.0
-          },
-          "weight": 15.0
-        },
-        {
-          "boat": 0,
-          "fish": 30,
-          "full_moon": 1.0,
-          "season": {
-            "autumn": 1.0,
-            "spring": 1.0,
-            "summer": 1.0,
-            "winter": 1.0
-          },
-          "tide": [
-            1.0,
-            1.0
-          ],
-          "time": {
-            "day": 1.0,
-            "evening": 1.0,
-            "morning": 1.0,
-            "night": 1.0
           },
           "weather": {
             "clear": 1.0,
@@ -5705,7 +5955,13 @@
       ],
       "name": "Queens Canal",
       "place": {
-        "river": true,
+        "fish_area": [
+          -699.0,
+          -50.0,
+          1401.0,
+          50.0
+        ],
+        "shore": 30.0,
         "town": 2
       },
       "rain_bonus": 1
@@ -5859,12 +6115,8 @@
           "weight": 10.0
         }
       ],
-      "name": "Oasis Spring",
-      "place": {
-        "river": true,
-        "town": 3
-      },
-      "rain_bonus": 1
+      "name": "Sun and Moon Temple",
+      "rain_bonus": 0
     }
   },
   "stages": [
