@@ -122,7 +122,7 @@
      }
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1182 @@
+@@ -0,0 +1,1235 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -174,6 +174,11 @@
 +constexpr float kRise = 0.6f;       // how fast he floats back up to swimming depth from below it
 +constexpr float kBedDepth = 30.0f;  // a dry trench's bed is no deeper than this under its water line
 +constexpr float kStepUp = 6.0f;     // a dry bank rising more than this in a step is a wall to him
++constexpr float kBankStep = 3.0f;   // swimming, a bank's drawn ground more than this over his feet stops him: he jumps out onto it
++constexpr float kGentle = 1.0f;     // the same off the rivers' banks: the town's cliffs are no way up
++constexpr float kGameStep = 4.0f;   // the game's own step up (MoveCheck), onto its own floors
++constexpr float kWade = 5.0f;       // feet no deeper than this, he wades
++constexpr float kBankReach = 2.5f;  // half his body: the bank is felt for this far ahead of him
 +constexpr float kBodyTop = 17.0f;   // his head, over his feet
 +constexpr float kDeckDepth = 40.0f; // a river bed this close under a surface makes it a bridge's deck (a bank's next is the town's underside)
 +constexpr float kDuck = 11.0f;      // his head, ducking under a bridge's beams down in the water or a trench
@@ -353,10 +358,10 @@
 +    return !separated(normal);
 +}
 +
-+/** Shadows, lights and effects are drawn but are nothing to bump into. */
++/** Shadows, lights, mist (kiri) and effects are drawn but are nothing to bump into. */
 +bool SolidName(const char *raw) {
 +    const std::string_view name(raw, strnlen(raw, 32));
-+    for (std::string_view skip : {"kage", "light", "effect", "func_"}) {
++    for (std::string_view skip : {"kage", "light", "effect", "func_", "kiri"}) {
 +        if (name.find(skip) != std::string_view::npos) {
 +            return false;
 +        }
@@ -505,8 +510,9 @@
 +    return samples > 0 && hits * share < samples;
 +}
 +
-+/** Whether the game's collision has a floor under pos (up to a step over his feet). */
-+bool FloorUnder(const CCPoly *polys, int count, const float *pos) {
++/** The game's highest collision floor under (x, z) no higher than top, or -1e9 where there is none. */
++float FloorBelow(const CCPoly *polys, int count, float x, float z, float top) {
++    float best = -1e9f;
 +    for (int i = 0; i < count; i++) {
 +        const CCPoly &p = polys[i];
 +        const float   n = std::sqrt(p.normal[0] * p.normal[0] + p.normal[1] * p.normal[1] + p.normal[2] * p.normal[2]);
@@ -518,19 +524,25 @@
 +        if (std::fabs(d) < 1e-6f) {
 +            continue;
 +        }
-+        const float u = ((b[2] - c[2]) * (pos[0] - c[0]) + (c[0] - b[0]) * (pos[2] - c[2])) / d;
-+        const float v = ((c[2] - a[2]) * (pos[0] - c[0]) + (a[0] - c[0]) * (pos[2] - c[2])) / d;
++        const float u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
++        const float v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
 +        if (u < 0.0f || v < 0.0f || u + v > 1.0f) {
 +            continue;
 +        }
-+        if (u * a[1] + v * b[1] + (1.0f - u - v) * c[1] <= pos[1] + 6.0f) {
-+            return true;
++        const float y = u * a[1] + v * b[1] + (1.0f - u - v) * c[1];
++        if (y <= top && y > best) {
++            best = y;
 +        }
 +    }
-+    return false;
++    return best;
 +}
 +
-+float ModelBelow(float x, float z, float top);
++/** Whether the game's collision has a floor under pos (up to a step over his feet). */
++bool FloorUnder(const CCPoly *polys, int count, const float *pos) {
++    return FloorBelow(polys, count, pos[0], pos[2], pos[1] + 6.0f) > -1e9f;
++}
++
++float ModelBelow(float x, float z, float top, float water = 1e9f);
 +
 +/** Whether a town river channel's bed (drawn under the river sheet's level) lies just to one side of wall p. */
 +bool ChannelBeside(CEditGround *ground, const CCPoly &p, const float *mid, const float *pos) {
@@ -628,10 +640,13 @@
 +    return count;
 +}
 +
-+/** The highest drawn model under (x, z) no higher than top, or -1e9 where there is none. */
-+float ModelBelow(float x, float z, float top) {
++/** The highest drawn model under (x, z) no higher than top, or -1e9 where there is none. A water's own drawn surface at that level is no ground. */
++float ModelBelow(float x, float z, float top, float water) {
 +    float best = -1e9f;
 +    for (const Tri &t : model) {
++        if (t.hi[1] - t.lo[1] < 0.05f && std::fabs(t.hi[1] - water) < 1.5f) {
++            continue;
++        }
 +        if (x < t.lo[0] || x > t.hi[0] || z < t.lo[2] || z > t.hi[2]) {
 +            continue;
 +        }
@@ -672,6 +687,41 @@
 +        }
 +    }
 +    return false;
++}
++
++/**
++ * Whether the ground is over him a step (dx, dz) on from pos: a bank rises there (drawn, or the town's own floor over it)
++ * with nothing at his feet to swim over. Under a bridge the river's bed is still below him. Swimming, he feels it half his
++ * body ahead; jumped up onto the slope he walks on up it.
++ */
++bool IntoBank(const CCPoly *polys, int count, const float *pos, float dx, float dz, const Region &r) {
++    const float length = std::hypot(dx, dz);
++    if (!(length > 1e-4f)) {
++        return false;
++    }
++    const float reach = r.wet && pos[1] < r.level - kWade ? 1.0f + kBankReach / length : 1.0f;
++    const float x = pos[0] + dx * reach, z = pos[2] + dz * reach;
++    const float step = pos[1] + (follow_sheet && pos[1] < follow_level + kRim ? kBankStep : kGentle);
++    const float water = r.wet ? r.level : 1e9f;
++    const float bed = std::max(ModelBelow(x, z, step, water), FloorBelow(polys, count, x, z, pos[1] + kGameStep));
++    if (bed >= r.level - kBedDepth) {
++        return false;
++    }
++    // Matataki's deep pool runs on under its cliff: there, what his body meets.
++    const bool deep = bed >= r.level - kDeckDepth;
++    return ModelBelow(x, z, deep ? pos[1] + kBodyTop : 1e9f, water) > step || (!deep && FloorBelow(polys, count, x, z, 1e9f) > step);
++}
++
++/** The banks are solid: their fences are down and the game gave them no walls of their own. Slows or turns his step there. */
++void HoldAtBank(const CCPoly *polys, int count, const float *pos, float *velocity, const Region &r) {
++    constexpr float kTries[5][2] = {{1.0f, 1.0f}, {0.5f, 0.5f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}}; // slower up it, along it, or not at all
++    for (const auto &t : kTries) {
++        if (!IntoBank(polys, count, pos, t[0] * velocity[0], t[1] * velocity[2], r)) {
++            velocity[0] *= t[0];
++            velocity[2] *= t[1];
++            return;
++        }
++    }
 +}
 +
 +// His own swimming, turned onto his joints over the idle motion (as Dev Tools' fly pose turns them), with his whole
@@ -1068,17 +1118,14 @@
 +    const Region *r = RegionAt(pos[0], pos[2], kEdge, true);
 +    if (r == nullptr) {
 +        // A dry river's trench has no collision floor (the water was to hold him): he stands on its drawn bed, and a
-+        // bank too steep to step up stops him as the water's basin walls would.
++        // bank too steep to step up stops him.
 +        if (const Region *dry = RegionAt(pos[0], pos[2], kEdge)) {
 +            if (!model_ready) {
 +                GatherModel(ground, pos);
 +            }
++            HoldAtBank(polys, count, pos, velocity, *dry);
 +            const float ax = pos[0] + velocity[0], az = pos[2] + velocity[2];
-+            const float rise = ModelBelow(ax, az, pos[1] + kBodyTop); // anything up to his head
-+            const float step = ModelBelow(ax, az, pos[1] + kStepUp);  // ground he could step onto
-+            if (rise > pos[1] + kStepUp && step < pos[1] - kStepUp) {   // a bridge beam over him has his bed under it
-+                velocity[0] = velocity[2] = 0.0f;
-+            }
++            const float step = ModelBelow(ax, az, pos[1] + kStepUp); // ground he could step onto
 +            if (pos[1] < dry->level && step < dry->level - kBedDepth && !FloorUnder(polys, count, pos)) {
 +                const float there[3] = {ax, pos[1], az};
 +                if (!FloorUnder(polys, count, there)) {
@@ -1089,7 +1136,7 @@
 +            if (bed < dry->level - kBedDepth && pos[1] < dry->level) {
 +                bed = pos[1]; // nothing drawn under him down to the town's underside: hold him where he is
 +            }
-+            if (bed >= dry->level - kBedDepth && pos[1] > bed - 1.0f) {
++            if (bed >= dry->level - kBedDepth) {
 +                count = LayFloor(polys, count, capacity, pos, bed, 0);
 +            }
 +        }
@@ -1099,8 +1146,14 @@
 +    here.level = r->level;
 +    here.floor = r->level - kSwimDepth;
 +
++    if (!model_ready) {
++        GatherModel(ground, pos);
++    }
++    here.floor = std::max(here.floor, ModelBelow(pos[0], pos[2], pos[1] + kBankStep, r->level)); // the shallows hold him
++    HoldAtBank(polys, count, pos, velocity, *r);
++
 +    // Below swimming depth (fallen in deep), he floats up first: a floor over his head would be a ceiling.
-+    if (pos[1] > here.floor - 1.0f) {
++    if (pos[1] > here.floor - kBankStep - 0.5f) { // (he steps up onto one this close)
 +        count = LayFloor(polys, count, capacity, pos, here.floor);
 +    }
 +
@@ -1130,7 +1183,7 @@
 +    const bool  under = next[1] < here.level - 0.5f;
 +    const float speed = std::hypot(next[0] - pos[0], next[2] - pos[2]);
 +    swim_quiet = 0;
-+    swimming = under && next[1] <= here.floor + 1.5f; // at swimming depth, not wading in the shallows
++    swimming = under && next[1] <= here.level - kSwimDepth + 1.5f; // at swimming depth, not wading in the shallows
 +    swim_speed = speed;
 +    if (CCharacter *player = EdExchangeInfo.player; swimming && player != nullptr && (player->motion_no == 1 || player->motion_no == 2)) {
 +        player->SetMotion(0, 0); // run, walk: he swims over his idle instead

@@ -409,7 +409,7 @@ diff --git a/port/src/game/modern_water.cpp b/port/src/game/modern_water.cpp
 index 96a4b68..fffc68c 100644
 --- a/port/src/game/modern_water.cpp
 +++ b/port/src/game/modern_water.cpp
-@@ -1119,19 +1119,46 @@ void ModernWaterPose(CFrame *frame) {
+@@ -1175,19 +1175,46 @@ void ModernWaterPose(CFrame *frame) {
      }
      if (posed_body != frame) {
          posed_body = frame;
