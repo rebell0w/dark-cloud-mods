@@ -3410,12 +3410,24 @@ void DrawBox(int kX, int top) {
     const auto          rows = BoxRows();
     constexpr int       kRows = 15, kRowH = 18;
     const int           sel = std::clamp(g_box_sel, 0, std::max(0, static_cast<int>(rows.size()) - 1));
-    const int           scroll = std::max(0, sel - kRows + 3); // (no state kept by the draw: co-op copies compare it)
+    auto                head_of = [&](int r) { return rows[r].gear >= 0 ? d.gear[rows[r].gear].kind : 4; };
+    const int           last = std::min(sel + 1, static_cast<int>(rows.size()) - 1); // the row after it shows too
+    auto                lines = [&](int from) { // drawn from row `from` to `last`, each kind's head one more
+        int n = 0;
+        for (int r = from; r <= last; r++) {
+            n += r == from || head_of(r) != head_of(r - 1) ? 2 : 1;
+        }
+        return n;
+    };
+    int scroll = 0; // (no state kept by the draw: co-op copies compare it)
+    while (lines(scroll) > kRows) {
+        scroll++;
+    }
     static constexpr std::array<const char *, kGearKinds> kHeads = {"Reels", "Lines", "Hooks", "Floats"};
     int y = top, last_head = -2;
     for (int r = scroll; r < static_cast<int>(rows.size()) && y < top + kRows * kRowH; r++) {
         const BoxRow &row = rows[r];
-        const int     head = row.gear >= 0 ? d.gear[row.gear].kind : 4;
+        const int     head = head_of(r);
         if (head != last_head) {
             PutText(head < 4 ? LocalizeText(std::format("fishing.box.{}", kGearKindNames[head]), kHeads[head])
                              : LocalizeText("fishing.box.boats", "Boats (Queens)"),
@@ -5272,9 +5284,9 @@ void TackleGrow() {
 // With a boat, fishing from Queens' pier (spot 3, in the harbour) puts Toan in a rowboat on the sea below it, drawn
 // by FishingWorldDraw: gedit/fishing/fishboat.chr (tools/make_boat.py), the harbour lamp's pack with a boat for a mesh.
 constexpr int   kWorldBlock = 67;       // texture block, free in town (villagers 50-63, Farmyard 64-66, Companions 68-71)
-constexpr float kRowOut = 24.0f;        // how far out from where he stands on the pier
+constexpr float kRowOut = 36.0f;        // how far out from where he stands on the pier (the stern clear of its edge)
 constexpr float kRowReach = 160.0f;     // how far he may row from where the boat set out
-constexpr float kBoatFloor = -0.7f;     // the boards he stands on, from the water (make_boat.py FLOOR_Y)
+constexpr float kBoatFloor = 0.8f;      // the boards he stands on, from the water (make_boat.py FLOOR_Y)
 
 struct WorldModel {
     CDataAlloc2<1> buffer{-1};
@@ -5283,6 +5295,8 @@ struct WorldModel {
 };
 WorldModel g_boat;
 float      g_pier[4] = {}; // where he set out from (x, z) and the way out (sin, cos of his facing then)
+float      g_pier_floor = 0.0f; // and the pier's height there
+float      g_boat_at[4] = {};   // where the boat is (FishingBoatHold keeps him there)
 int        g_world_map = -1; // the map the models were loaded for
 
 bool LoadWorldModel(WorldModel &m, const char *path, int block = kWorldBlock) {
@@ -5304,6 +5318,10 @@ bool LoadWorldModel(WorldModel &m, const char *path, int block = kWorldBlock) {
     return true;
 }
 
+float BoatBob() {
+    return 0.15f * std::sin(static_cast<float>(g_frame) * 0.05f);
+}
+
 // Each frame he stands ready to fish (FishingGuideStand): the first one, into the boat; it stays where he is after.
 void RowLine(const float *from, const float *to);
 
@@ -5316,7 +5334,9 @@ void BoardBoat() {
     Chara->GetPosition(at);
     Chara->GetRotation(rot);
     g_pier[0] = at[0], g_pier[1] = at[2], g_pier[2] = std::sin(rot[1]), g_pier[3] = std::cos(rot[1]);
+    g_pier_floor = at[1];
     const float to[4] = {at[0] + std::sin(rot[1]) * kRowOut, FishingGetWaterLevel() + kBoatFloor, at[2] + std::cos(rot[1]) * kRowOut, 1.0f};
+    std::copy(to, to + 4, g_boat_at);
     Chara->SetPosition(const_cast<float *>(to));
     RowLine(at, to); // the line from the rod where he is now
     if (std::getenv("KZ_FISHING_LOG") != nullptr) {
@@ -5365,6 +5385,7 @@ void RowBoat() {
     }
     Chara->SetRotation(rot[0], rot[1], rot[2]);
     Chara->SetPosition(to);
+    std::copy(to, to + 4, g_boat_at);
     RowLine(at, to);
     if (g_frame % 40 == 0 && pull != 0.0f) {
         SndSePlay(SE_WATER_SPLASH, -1, 0); // the oars
@@ -5493,7 +5514,8 @@ void DrawAquarium() {
 }
 } // namespace
 
-// editloop.cpp, the town's 3D pass with the characters: the boat he fishes from, the fish in the aquarium.
+// editloop.cpp, the town's 3D pass with the characters: the boat he fishes from (its model ends at the water line, as
+// the sea is drawn already), the fish in the aquarium.
 void FishingWorldDraw() {
     if (MapNo != g_world_map) {
         g_world_map = MapNo;
@@ -5512,12 +5534,43 @@ void FishingWorldDraw() {
         float at[4] = {}, rot[4] = {};
         Chara->GetPosition(at);
         Chara->GetRotation(rot);
-        const float bob = 0.15f * std::sin(static_cast<float>(g_frame) * 0.05f);
+        const float bob = BoatBob();
         const float water = g_in_boat ? FishingGetWaterLevel() : at[1] - kBoatFloor; // (the test: at his feet)
         g_boat.chara.SetPosition(at[0], water + bob, at[2]);
         g_boat.chara.SetRotation(0.0f, rot[1], 0.0f);
         TexManager.ReloadTexture(Vif1Packet, kWorldBlock);
         g_boat.chara.Draw();
+    }
+}
+
+// ebattle.cpp, EdMoveChara: in the boat the left stick rows (RowBoat), it does not walk him.
+bool FishingInBoat() {
+    return g_in_boat && EdMoveCharaInfo.fishing != 0;
+}
+
+// ebattle.cpp, EdMoveChara, each frame once the town has moved him: the town knows no boat, only the sea bed under it, so
+// its fall is undone and he stands on the boards, riding the swell with them. The camera follows `next` and leads by
+// `move`, so the town's push (the edge of the fishing box) goes too: it left him out of the picture with his catch.
+void FishingBoatHold(CMainChara *chara, float *next, float *move) {
+    if (!FishingInBoat()) {
+        return;
+    }
+    next[0] = g_boat_at[0], next[1] = FishingGetWaterLevel() + kBoatFloor + BoatBob(), next[2] = g_boat_at[2];
+    std::fill_n(move, 3, 0.0f);
+    chara->SetPosition(next);
+    chara->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
+    chara->move_info.landed = 1;
+}
+
+// editloop3.cpp, EXIT_FISHING (the screen is black): back on the pier he set out from, not left out at sea.
+void FishingLeaveBoat() {
+    if (!g_in_boat) {
+        return;
+    }
+    g_in_boat = false;
+    if (Chara != nullptr) {
+        Chara->SetPosition(g_pier[0], g_pier_floor, g_pier[1]);
+        Chara->SetRotation(0.0f, std::atan2(g_pier[2], g_pier[3]), 0.0f);
     }
 }
 

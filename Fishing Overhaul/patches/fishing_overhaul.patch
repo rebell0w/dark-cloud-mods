@@ -55,7 +55,19 @@
              weight = vu0::Div(weight * stretch, length);
 --- a/port/src/game/ebattle.cpp
 +++ b/port/src/game/ebattle.cpp
-@@ -2073,4 +2073,10 @@
+@@ -1412,3 +1412,4 @@
+-    if (key_lock != 0 || chara_fishing > ED_FISHING_STAND) {
++    bool FishingInBoat(); // Fishing Overhaul mod, game/fishing_overhaul.cpp: the stick rows the boat instead
++    if (key_lock != 0 || chara_fishing > ED_FISHING_STAND || FishingInBoat()) {
+         lx = ly = 0.0f;
+     }
+@@ -1593,2 +1594,5 @@
+     chara->SetVelocity(fall);
+ 
++    void FishingBoatHold(CMainChara *chara, float *next, float *move); // Fishing Overhaul mod: he stands on the boat's boards
++    FishingBoatHold(chara, next, move);
++
+@@ -2073,4 +2077,10 @@
      }
  
 +    // Fishing Overhaul mod, game/fishing_overhaul.cpp
@@ -141,6 +153,21 @@
 +
                              SndBgmFadeIn(60, bgm_vol, 0);
                              chara->SetMotion(0, 0);
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -8018,4 +8018,6 @@
+  */
++void FishingLeaveBoat(); // Fishing Overhaul mod, game/fishing_overhaul.cpp
++
+ namespace {
+ 
+ /** Homogeneous origin used to resolve the fishing rod's world position. */
+@@ -8065,4 +8067,5 @@
+ int _EXIT_FISHING(RS_STACKDATA *stack, int argument_count) {
+     FishingExit();
++    FishingLeaveBoat(); // Fishing Overhaul mod: out of the boat, back on the pier
+     return 1;
+ }
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
 @@ -1569,6 +1569,12 @@
