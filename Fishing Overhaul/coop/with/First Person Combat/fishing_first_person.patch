@@ -1,0 +1,46 @@
+--- a/port/src/coop/coop_eventslots.cpp
++++ b/port/src/coop/coop_eventslots.cpp
+@@ -54,6 +54,7 @@
+ #include "coop/coop_core.hpp"
+ #include "coop/coop_fishbody.hpp" // Fishing Overhaul mod: HoldsFishingModel
+ #include "coop/coop_combat.hpp"   // Fishing Overhaul mod: CoopFloorFishingStep
++#include "coop/coop_first_person.hpp" // First Person Combat: fpCombat
+ #include "coop/coop_interact.hpp"
+ #include "coop/coop_opener.hpp"
+ #include "coop/coop_pause.hpp"
+@@ -73,6 +74,7 @@
+ using namespace coop;
+ 
+ namespace dc::game {
++extern coop::FirstPerson fpCombat; // movechara.cpp (First Person Combat)
+ extern CRunScript EdEventScript; // editloop3.cpp
+ extern int        EdInteriorFlag;
+ extern s32        mode; // the game's mode (2: the town, its rooms)
+@@ -2271,7 +2273,7 @@
+         if (!resident) {
+             coop::BodyScope body(k);
+ 
+-            first_person = coop::PartnerFirstPerson();
++            first_person = coop::PartnerFirstPerson() || coop::CurCombat().aiming; // (First Person Combat: its aim is not PartnerFirstPerson)
+         }
+         const bool stands = BtEventMode == 0 && !first_person && !coop::PlayerDown(player) && !coop::PlayerPresenting(coop::PlayerFromWire(player)) &&
+                             (CoopPlainPlay() || (!resident && (CoopEyePlay() || coop::PartnerPlaysThrough(gameTask))));
+@@ -2291,12 +2293,18 @@
+         g_event_player = player;
+         FishSwap(k, false);
+         g_floor_fish[k] = DungeonFishingTogether(k, g_floor_fish[k], stands);
++        if (g_floor_fish[k] && resident) { // First Person Combat ends as they fish (its heading would turn them off the water)
++            fpCombat = {};
++        }
+         const float yaw = DungeonFishingYaw();
+         FishSwap(k, false);
+         g_event_player = event_player;
+         std::swap(GamePad, pad);
+         actor.reset();
+         if (g_floor_fish[k] && !resident) {
++            coop::BodyScope body(k);
++
++            coop::CurCombat().fp = {};
+             coop::g_bodies[k].heading[0] = sinf(yaw);
+             coop::g_bodies[k].heading[2] = cosf(yaw);
+         }

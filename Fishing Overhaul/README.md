@@ -73,6 +73,13 @@ Celestial Garayans. The magical ones and the legends bite best under a full moon
 - Fishing contests at each town, at their own hours, against villager rivals.
 - Villagers ask for fish. Talk to them in town and they bring up their request.
 
+## Co-op
+
+In the modded co-op build every player fishes on their own: the ponds, rivers, canals and lakes, their own boat
+at Queens, the Fishing Shop and the aquarium, and water in the dungeons. A dungeon floor doesn't stop while you
+fish in co-op: the others play on, monsters too, and a hit makes you drop your line. If the others leave, you
+fish on alone and the floor holds still, as in single player.
+
 ## For mod makers
 
 The **Fishing Editor** (Creation Kit, Fishing...) edits fish, spots, odds, fights, rods, lures and prizes

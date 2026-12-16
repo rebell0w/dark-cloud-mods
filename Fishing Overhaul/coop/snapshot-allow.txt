@@ -6,11 +6,8 @@
 !ps2:dc::game::(anonymous_namespace)::g_pond_built
 !ps2:dc::game::(anonymous_namespace)::g_pond_collision
 !ps2:dc::game::(anonymous_namespace)::g_ground_triangles
-!ps2:dc::game::(anonymous_namespace)::g_joined_fish
-# Placed and river spots (off in a co-op game):
+# Placed and river spots: the last one looked at, and the script as read from disk:
 !ps2:dc::game::(anonymous_namespace)::g_near_place
-!ps2:dc::game::(anonymous_namespace)::g_placed_place
-!ps2:dc::game::(anonymous_namespace)::g_spot_run
 !ps2:dc::game::(anonymous_namespace)::g_spot_script
 # Text on screen and the race shown in the guide (run alike from the same rolls on every copy):
 !ps2:dc::game::(anonymous_namespace)::g_catch_text
@@ -30,16 +27,18 @@
 # v0.8: the boat's model, loaded as it is first drawn (only what is drawn; where he stands is g_in_boat, per player):
 !ps2:dc::game::(anonymous_namespace)::g_boat
 !ps2:dc::game::(anonymous_namespace)::g_world_map
-!ps2:*FishingWorldDraw(*)::boat_test
+!ps2:*DrawBoat(*)::boat_test
 !ps2:*DrawAquarium(*)::tank_test
 !ps2:*DrawAquarium(*)::samples
 !ps2:dc::game::(anonymous_namespace)::g_tank_fish
-# v0.8: dungeon fishing has no co-op hooks; its message text (a std::string) never changes there:
+# Dungeon fishing: each player's last message (strings; only shown):
 !ps2:dc::game::(anonymous_namespace)::g_dive_text
-# v0.8.1: the hooked fish's model (dungeon fishing, no co-op hooks):
+# And the hooked fish's model, each player's (only drawn):
 !ps2:dc::game::(anonymous_namespace)::g_dive_fish
-# v0.9: fishing from a town's own water and the shop are single player only (no placed spots, no shop hook in co-op):
+# v0.9: fishing from a town's own water (a search's own buffer), and the shop:
 !ps2:dc::game::(anonymous_namespace)::GroundUnder(*)::polys
-!ps2:dc::game::(anonymous_namespace)::g_shop_asked
-!ps2:dc::game::(anonymous_namespace)::g_shop_hooked
 !ps2:*NearShed(*)::test
+# Dungeon fishing: test switches and a log's own:
+!ps2:*DungeonCanFish(*)::dive_test
+!ps2:*DungeonFishingStep(*)::autopilot
+!ps2:*DungeonWaterAt(*)::logged
