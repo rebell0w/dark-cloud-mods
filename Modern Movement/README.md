@@ -1,6 +1,6 @@
 # Modern Movement
 
-Move round the towns the way a newer game lets you: jump, walk wherever there is really room, swim in the ponds and rivers and climb the windmill ladder. Invisible walls only stay where there is something you can see, and at the town's outer edges.
+Move round the towns and their houses the way a newer game lets you: jump, stand on anything you can see and reach, swim in the ponds and rivers and climb the windmill ladder. Walls only stay where there is something you can see, and you stop where the drawn ground ends.
 
 **[Download](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Modern-Movement.zip)**
 
@@ -8,7 +8,7 @@ Move round the towns the way a newer game lets you: jump, walk wherever there is
 
 <img src="../_media/modern-movement/jump.webp" width="600">
 
-Press **Circle** (right mouse button on keyboard and mouse) to jump, in any town. Space is still Cross, for talking and doors.
+Press **Circle** (right mouse button on keyboard and mouse) to jump, in any town or house. Space is still Cross, for talking and doors.
 
 ## Walk where there is room
 
@@ -17,6 +17,12 @@ Press **Circle** (right mouse button on keyboard and mouse) to jump, in any town
 Buildings and bridges only block you where they really have something. Walk under the Mayor's stairs in Norune and through other open gaps; posts, beams, fences and walls you can see still stop you.
 
 Barrels, crates, rocks, posts and other small things are solid as they look: you walk round them, and you can jump up onto the low ones and stand on top. Roofs are solid too, chimneys and ridges and all: land on a house and you stand on it instead of falling inside.
+
+## Go where you can see
+
+If it is drawn and you can reach it, you can stand on it, in every town and outdoor area: the hills round Norune, the dunes past Muska Lacka, the quays and ships of Queens. Indoors, jump up onto beds, tables and shelves; you stay inside the room.
+
+Drop into a gap with no way out and a few jumps at its sides put you back where you fell from. Leaves and water surfaces do not hold you.
 
 ## No fence round the Mayor's mound
 
@@ -41,7 +47,7 @@ The ladder up Norune's windmill towers can be climbed the way Brownboo Village's
 
 ## Good to know
 
-- Towns only. The town's outer edges keep their invisible walls, and fishing keeps the old walls.
+- Towns and houses, not dungeons. Fishing keeps the old walls.
 - Code mod: it needs a rebuild (**Build & Play** in the Mod Manager).
 
 [Back to all mods](../README.md)

@@ -1,0 +1,133 @@
+diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -141,6 +141,9 @@
+ // Modern Movement, modded co-op 0.3.1.20: the walkers walk as Toan does: the town's walls (ebattle.cpp), its ladders (modern_ladder.cpp)
+ int   ModernTownPolys(CEditGround *ground, CCPoly *polys, const float *pos);
+ bool  ModernBodyFits(const float *feet);
++int   ModernRoomPolys(CMapParts *parts, int parts_count, CCPoly *polys, const float *pos);
++bool  ModernOverNothing(CEditGround *ground, const float *pos, const float *next, int leaping, const CCPoly *polys, int poly_count);
++void  ModernKeepSafe(int slot, CEditGround *ground, const float *velocity, float *next, float *fall_y, bool landed, bool leaping, const CCPoly *polys, int poly_count);
+ int   ModernLadderPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos);
+ void  ModernLadderWalker(int slot);
+ int   ModernLadderWalkerStep(CEditGround *ground, CCharacter *body, bool *landed, const float *pos, const float *velocity, float ly, bool let_go,
+@@ -3382,6 +3385,12 @@
+     if (ModernWaterAt(EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround, probe[0], probe[2])) {
+         return false; // Modern Movement: no floor under a pond or a river, but its water to step into
+     }
++    // Modern Movement: what is drawn there holds him as well as a floor does, and a jump may cross a gap
++    const float there[3] = {probe[0], pos[1], probe[2]};
++    if (!ModernOverNothing(EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround, pos, there,
++                           player == 1 ? -1 : int(CurTown().jumped), polys, count)) {
++        return false;
++    }
+     const long long tick = NetplayLinkTick();
+ 
+     if (said[player] != tick - 1) {
+@@ -4578,12 +4587,13 @@
+     CCPoly       *polys;
+     int           count;
+ 
++    static std::vector<CCPoly> walker_polys(kWalkerPolys + 4096 + 64);
++    polys = walker_polys.data();
+     if (outdoors) {
+-        static std::vector<CCPoly> walker_polys(kWalkerPolys + 4096 + 64);
+-        polys = walker_polys.data();
+         count = ModernTownPolys(ground, polys, CurTown().pos);
+-    } else {
+-        count = GatherTownPolys(CurTown().pos, &polys);
++    } else { // a room's furniture too; its parts as GatherTownPolys has them
++        CMapParts *parts = g_indoor.on ? g_indoor.parts : EdMoveCharaInfo.parts;
++        count = ModernRoomPolys(parts, parts == nullptr ? 0 : g_indoor.on ? g_indoor.parts_count : EdMoveCharaInfo.parts_count, polys, CurTown().pos);
+     }
+     sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
+     MoveCheckInfo info;
+@@ -4599,7 +4609,12 @@
+     MoveCheck(CurTown().pos, CurTown().velocity, moved, &info, polys, count, 0);
+     // Modern Movement: its whole body fits where it goes (under a stair it stops where the stair comes down to its head), as Toan's
+     // (ebattle.cpp EdMoveChara): blocked, it slides along one axis, or stays; a ceiling stops it rising.
+-    if (outdoors && !ModernBodyFits(moved) && ModernBodyFits(CurTown().pos)) {
++    // Nor does it step where nothing is under it: the edge of the world, or of the room.
++    auto over_nothing = [&] {
++        return ModernOverNothing(outdoors ? ground : nullptr, CurTown().pos, moved, int(CurTown().jumped), polys, count);
++    };
++    const bool fitted = ModernBodyFits(CurTown().pos);
++    if ((!ModernBodyFits(moved) && fitted) || over_nothing()) {
+         const float dx = moved[0] - CurTown().pos[0], dz = moved[2] - CurTown().pos[2];
+         const float tries[3][2] = {{dx, 0.0f}, {0.0f, dz}, {0.0f, 0.0f}};
+ 
+@@ -4607,15 +4622,20 @@
+             sceVu0FVECTOR step = {t[0], CurTown().velocity[1], t[1], 0.0f};
+ 
+             MoveCheck(CurTown().pos, step, moved, &info, polys, count, 0);
+-            if (ModernBodyFits(moved)) {
++            if ((ModernBodyFits(moved) || !fitted) && !over_nothing()) {
+                 break;
+             }
+         }
+-        if (!ModernBodyFits(moved)) {
++        if (over_nothing()) {
++            moved[0] = CurTown().pos[0];
++            moved[2] = CurTown().pos[2];
++        }
++        if (!ModernBodyFits(moved) && fitted) {
+             moved[1] = std::min(moved[1], CurTown().pos[1]);
+             CurTown().velocity[1] = std::min(CurTown().velocity[1], 0.0f);
+         }
+     }
++    ModernKeepSafe(coop::CurSlot(), outdoors ? ground : nullptr, CurTown().velocity, moved, &CurTown().velocity[1], info.landed != 0, CurTown().jumped, polys, count);
+     CurTown().ladder_motion = -1;
+     if (outdoors) {
+         ModernWaterStep(CurTown().pos, moved, &CurTown().velocity[1]); // Modern Movement: the water
+@@ -11027,17 +11047,17 @@
+     }
+     TalkSpotForTest(player); // coop-foldhooks (every walker's)
+     PlayerAtForTest(player); // coop-foldhooks (every walker's)
+-    // Modern Movement: Circle jumps outdoors, as Toan's does (ebattle.cpp, kJumpSpeed): a fresh press, standing, out of any hold or look.
++    // Modern Movement: Circle jumps, as Toan's does (ebattle.cpp, kJumpSpeed): a fresh press, standing, out of any hold or look.
+     // From the agreed pad, so every copy jumps it alike.
+     {
+         const bool circle = (pad.buttons & kInputCircle) != 0;
+ 
+         CurTown().let_go = circle && !CurTown().jump_held && !held; // (a ladder's let go: TownBodyMove)
+-        if (circle && !CurTown().jump_held && !held && !indoors && CurTown().view == 0 && CurTown().airborne == 0 && CurTown().has_ground &&
++        if (circle && !CurTown().jump_held && !held && CurTown().view == 0 && CurTown().airborne == 0 && CurTown().has_ground &&
+             CurTown().ladder_motion < 0) {
+             // (Modern Movement water, modded co-op 0.3.1.15: out of the water as Toan's jump comes out, its own swimmer's state)
+             ModernWaterWalker(coop::CurSlot(), CurTown().body);
+-            CurTown().velocity[1] = 1.6f + ModernWaterJump(CurTown().pos);
++            CurTown().velocity[1] = 1.6f + (indoors ? 0.0f : ModernWaterJump(CurTown().pos)); // indoors too: onto the furniture
+             ModernWaterWalker(-1, nullptr);
+             CurTown().jumped = true;
+             WalkerVoice(CurTown().loaded, SE_CHARA_SHOUT, CurTown().pos); // modded co-op 0.3.1.20: its shout, as Toan's jump has his
+diff --git a/port/src/game/ebattle.cpp b/port/src/game/ebattle.cpp
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -2415,6 +2415,27 @@
+     return BodyFits(feet);
+ }
+ 
++// Their rooms' furniture as Toan's (RoomPickUpPoly); polys holds what his room_polys does.
++int ModernRoomPolys(CMapParts *parts, int parts_count, CCPoly *polys, const float *pos) {
++    CBoxVu0 box;
++    for (int k = 0; k < 3; k++) {
++        box.min[k] = pos[k] - (k == 1 ? 1000.0f : 20.0f);
++        box.max[k] = pos[k] + (k == 1 ? 1000.0f : 20.0f);
++    }
++    return RoomPickUpPoly(parts, parts_count, polys, pos, box);
++}
++
++// The edge of the world (with no ground: of the room) as Toan's (OverNothing). leaping -1: Toan himself.
++bool ModernOverNothing(CEditGround *ground, const float *pos, const float *next, int leaping, const CCPoly *polys, int poly_count) {
++    return OverNothing(ground, pos, next, leaping < 0 ? jumped : leaping != 0, polys, poly_count);
++}
++
++// Out of a hole, as Toan (KeepSafe): each walker's own.
++void ModernKeepSafe(int slot, CEditGround *ground, const float *velocity, float *next, float *fall_y, bool landed, bool leaping, const CCPoly *polys, int poly_count) {
++    static SafeSpot walkers[8];
++    KeepSafe(walkers[slot & 7], ground, velocity, next, fall_y, landed, leaping, polys, poly_count);
++}
++
+ float EdAirGround(float y) {
+     return jumped ? std::min(y, jump_ground) : y;
+ }

@@ -56,3 +56,12 @@
 !ps2:dc::game::(anonymous_namespace)::climbers*
 # Modern Movement 0.5.9: the splash's own random numbers (each PC's own, so a splash never rolls the game's rand()):
 !ps2:dc::game::(anonymous_namespace)::splash_seed
+# Modern Movement 0.7.0: scratch lists, filled again each step (what is drawn near, the edge of the world, the rooms):
+!ps2:dc::game::(anonymous_namespace)::GroundUnder(*)::under
+!ps2:dc::game::(anonymous_namespace)::GroundUnder(*)::floor
+!ps2:dc::game::(anonymous_namespace)::TownPickUpPoly(*)::fence
+!ps2:dc::game::(anonymous_namespace)::RoomPickUpPoly(*)::fence
+!ps2:dc::game::(anonymous_namespace)::RoomPickUpPoly(*)::tops
+!ps2:dc::game::(anonymous_namespace)::RoomPickUpPoly(*)::room
+!ps2:dc::game::(anonymous_namespace)::room_floor
+!ps2:dc::game::EdMoveChara()::room_polys
