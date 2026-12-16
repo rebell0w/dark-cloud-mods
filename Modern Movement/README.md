@@ -34,7 +34,7 @@ Walk or jump off the mound's edge, or step from the gate deck onto its grass. At
 
 <img src="../_media/modern-movement/swim.webp" width="600">
 
-Ponds and rivers have no invisible fence: Norune's pond and river, Matataki's waterfall pool and rivers, and Georama river and lake pieces. Walk or jump in, swim with your head out at half speed, and jump back out onto the bank or the fishing walkway.
+Ponds and rivers have no invisible fence: Norune's pond and river, Matataki's waterfall pool and rivers, Georama river and lake pieces, Queens' canal and the sea at its docks. Walk or jump in, swim with your head out at half speed, and jump back out onto the bank or the fishing walkway.
 
 - Going in splashes, swimming leaves ripples, coming out drips.
 - Toan treads water when still and swims a breaststroke when moving.

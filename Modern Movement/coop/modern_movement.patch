@@ -2099,7 +2099,7 @@ new file mode 100644
 index 0000000..96a4b68
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1333 @@
+@@ -0,0 +1,1364 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -2128,6 +2128,7 @@ index 0000000..96a4b68
 +#include "effectgroup.hpp"
 +#include "effectmacro.hpp"
 +#include "frame.hpp"
++#include "mainselect.hpp"
 +#include "mapparts.hpp"
 +#include "rect.hpp"
 +#include "snd.hpp"
@@ -2165,12 +2166,27 @@ index 0000000..96a4b68
 +    float lo[2], hi[2]; // xz
 +    float level;        // the water's surface (where it would be, in a dry river)
 +    bool  wet;          // a river the story has not filled yet is a dry trench: no fence, but nothing to swim in
++    float rim = kRim;   // a fence's foot may stand this high over the water
++    float leap = 0.6f;  // extra jump speed out of it, enough to climb its bank from swimming depth
 +};
++
++// Queens' canal and its docks' sea: the town's one sheet, with no river piece to say where it is, under a high quay.
++struct TownWater {
++    int    map;
++    Region at;
++};
++constexpr TownWater kTownWaters[] = {
++    {2, {{-699.0f, -50.0f}, {1262.0f, 50.0f}, 31.0f, true, 48.0f, 1.7f}},
++    {19, {{-1600.0f, -1100.0f}, {-985.0f, 825.0f}, 0.0f, true, 24.0f, 1.1f}},
++    {19, {{-1600.0f, 825.0f}, {-1362.0f, 1300.0f}, 0.0f, true, 24.0f, 1.1f}},
++};
++bool town_water = false; // the map has one of those
 +
 +struct Here {
 +    bool  valid = false;
 +    float level = 0.0f;
 +    float floor = 0.0f;
++    float leap = 0.0f;
 +};
 +
 +struct Tri {
@@ -2278,6 +2294,13 @@ index 0000000..96a4b68
 +                    regions.push_back({{x0, z0}, {x0 + unit, z0 + unit}, sheet_level, sheet_wet});
 +                }
 +            }
++        }
++    }
++    town_water = false;
++    for (const TownWater &water : kTownWaters) {
++        if (water.map == MapNo) {
++            town_water = true;
++            regions.push_back(water.at);
 +        }
 +    }
 +    std::erase_if(regions, [&](const Region &r) { return !Inside(r, x, z, 60.0f); });
@@ -3098,6 +3121,7 @@ index 0000000..96a4b68
 +    if (const Region *in = RegionAt(pos[0], pos[2], kEdge)) {
 +        down_in = pos[1] < in->level - 1.0f;
 +        soaked = down_in && in->wet;
++        down_in = down_in || (town_water && pos[1] < in->level + in->rim - 10.0f); // the camera: leaping out, its walls are still round him
 +    }
 +    if (regions.empty() && !follow_sheet) { // a town river sheet: its channels' fences anywhere (ChannelBeside)
 +        return count;
@@ -3116,7 +3140,7 @@ index 0000000..96a4b68
 +        const float   n = std::sqrt(p.normal[0] * p.normal[0] + p.normal[1] * p.normal[1] + p.normal[2] * p.normal[2]);
 +        const float   up = n > 0.0f ? p.normal[1] / n : 0.0f;
 +        const Region *r = RegionAt(mid[0], mid[2], 6.0f);
-+        if (r != nullptr && std::fabs(up) < 0.5f && lo[1] < r->level + kRim && hi[1] > r->level + kRim &&
++        if (r != nullptr && std::fabs(up) < 0.5f && lo[1] < r->level + r->rim && hi[1] > r->level + kRim &&
 +            Invisible(ground, p, lo[1] + 3.0f, lo[1] + 25.0f, 1.0f, 1.0f, 5, pos) && !DeckBeside(p, lo, hi, r->level)) {
 +            continue; // an invisible fence on the bank
 +        }
@@ -3174,12 +3198,19 @@ index 0000000..96a4b68
 +    here.valid = true;
 +    here.level = r->level;
 +    here.floor = r->level - kSwimDepth;
++    here.leap = r->leap;
 +
 +    if (!model_ready) {
 +        GatherModel(ground, pos);
 +    }
 +    here.floor = std::max(here.floor, ModelBelow(pos[0], pos[2], pos[1] + kBankStep, r->level)); // the shallows hold him
 +    HoldAtBank(polys, count, pos, velocity, *r);
++    if (town_water) { // the sea runs on past what can be swum in: no further
++        const float ahead[3] = {pos[0] + velocity[0], pos[1], pos[2] + velocity[2]};
++        if (RegionAt(ahead[0], ahead[2], 0.0f) == nullptr && !FloorUnder(polys, count, ahead) && ModelBelow(ahead[0], ahead[2], pos[1] + kStepUp) < r->level - kBedDepth) {
++            velocity[0] = velocity[2] = 0.0f;
++        }
++    }
 +
 +    // Below swimming depth (fallen in deep), he floats up first: a floor over his head would be a ceiling.
 +    if (pos[1] > here.floor - kBankStep - 0.5f) { // (he steps up onto one this close)
@@ -3254,7 +3285,7 @@ index 0000000..96a4b68
 +
 +/** Extra jump speed out of the water, enough to climb a bank from swimming depth. */
 +float ModernWaterJump(const float *pos) {
-+    return here.valid && pos[1] < here.level - 3.0f ? 0.6f : 0.0f;
++    return here.valid && pos[1] < here.level - 3.0f ? here.leap : 0.0f;
 +}
 +
 +/**
