@@ -121,11 +121,10 @@ std::vector<std::array<float, 3>> SmoothNormals(const std::vector<gfx::Vertex3D>
     return smooth;
 }
 
-Piece Cut(std::size_t strip, const ClothKind &kind, const std::vector<gfx::Vertex3D> &corners) {
+Piece Cut(std::size_t strip, const ClothKind &kind, std::span<const gfx::Vertex3D> corners, std::span<const std::array<float, 3>> normals) {
     Piece piece;
     piece.strip = strip;
     piece.amplitude = kind.amplitude;
-    const auto normals = SmoothNormals(corners);
     for (std::size_t t = 0; t + 2 < corners.size(); t += 3) {
         const uint32_t base = static_cast<uint32_t>(piece.rest.size());
         for (int i = 0; i <= kCuts; i++) {
@@ -171,7 +170,11 @@ float Bulge(const float p[3], float w, float time, float amplitude) {
     const float wave = 0.6f * std::sin(1.9f * time - 0.21f * (0.6f * p[0] + 0.8f * p[2]) - 2.2f * w) +
                        0.3f * std::sin(3.1f * time + 0.33f * (0.7f * p[2] - 0.4f * p[0]) - 3.0f * w + 0.8f) +
                        0.1f * std::sin(5.3f * time + 0.5f * (p[0] + p[2]) + 1.9f);
-    return amplitude * std::pow(w, 1.4f) * (0.35f * gust + wave * (0.4f + 0.6f * gust));
+    const float reach = amplitude * std::pow(w, 1.4f);
+    const float d = reach * (0.35f * gust + wave * (0.4f + 0.6f * gust));
+    // Outward only: every cloth here lies on the wood behind it, so it lifts off and settles back, never through it.
+    const float soft = 0.3f * reach;
+    return 0.5f * (d + std::sqrt(d * d + soft * soft));
 }
 
 void Bend(const Piece &piece, float time, std::vector<gfx::Vertex3D> &out) {
@@ -221,6 +224,13 @@ void ClothSwayCapture(Draw3DVisual &visual) {
     }
     Cloth cloth;
     cloth.vertices = visual.vertices.data();
+    struct Taken {
+        std::size_t      strip;
+        const ClothKind *kind;
+        std::size_t      first, count; // in corners
+    };
+    std::vector<Taken>         taken;
+    std::vector<gfx::Vertex3D> corners;
     for (std::size_t s = 0; s < visual.strips.size(); s++) {
         const Draw3DStrip &strip = visual.strips[s];
         if (strip.texture < 0) {
@@ -232,7 +242,7 @@ void ClothSwayCapture(Draw3DVisual &visual) {
             if (name != kind.texture) {
                 continue;
             }
-            std::vector<gfx::Vertex3D> corners;
+            const std::size_t first = corners.size();
             const std::size_t end = std::min<std::size_t>(strip.first_index + strip.index_count, visual.indices.size());
             for (std::size_t k = strip.first_index; k + 2 < end; k += 3) {
                 uint32_t *tri = &visual.indices[k];
@@ -248,14 +258,19 @@ void ClothSwayCapture(Draw3DVisual &visual) {
                 }
                 tri[1] = tri[2] = tri[0]; // an empty triangle: the strip keeps its length
             }
-            if (!corners.empty()) {
-                cloth.pieces.push_back(Cut(s, kind, corners));
+            if (corners.size() > first) {
+                taken.push_back({s, &kind, first, corners.size() - first});
                 if (Logging()) {
                     std::fprintf(stderr, "cloth: %.*s strip %zu: %zu triangles waving\n", static_cast<int>(name.size()), name.data(), s,
-                                 corners.size() / 3);
+                                 (corners.size() - first) / 3);
                 }
             }
         }
+    }
+    // Normals over all the strips together: a cloth split over two strips would tear open along their seam.
+    const auto normals = SmoothNormals(corners);
+    for (const Taken &t : taken) {
+        cloth.pieces.push_back(Cut(t.strip, *t.kind, std::span(corners).subspan(t.first, t.count), std::span(normals).subspan(t.first, t.count)));
     }
     if (!cloth.pieces.empty()) {
         g_cloths[&visual] = std::move(cloth);
