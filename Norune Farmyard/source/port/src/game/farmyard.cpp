@@ -58,7 +58,7 @@ constexpr float kHopHeight = 3.0f;  // above the straight line between the two
 constexpr float kScare = 13.0f;     // Toan this close sends a bird running
 constexpr float kMargin = 4.0f;     // birds keep this far inside the fence
 constexpr float kWalkSpeed = 0.055f;
-constexpr float kRunSpeed = 0.26f;
+constexpr float kRunSpeed = 0.2f;
 
 enum State { kStand, kPecking, kScratching, kGoing, kFleeing, kToPost, kHopUp, kPerched, kCrowing, kHopDown };
 
@@ -74,8 +74,8 @@ struct Kind {
 constexpr std::array<Kind, 4> kKinds = {{
     {"gedit/e01/chara/c04rst.chr", 64, 0.8f, 0.0833f, 0.2530f, true},
     {"gedit/e01/chara/c04hen.chr", 65, 0.7f, 0.0750f, 0.2232f, false},
-    {"gedit/e01/chara/c04hnw.chr", 66, 0.7f, 0.0750f, 0.2232f, false},
-    {"gedit/e01/chara/c04hen.chr", 65, 0.66f, 0.0750f, 0.2232f, false}, // two brown hens share a block (one texture)
+    {"gedit/e01/chara/c04hen.chr", 65, 0.66f, 0.0750f, 0.2232f, false}, // two brown hens share a block: drawn one after
+    {"gedit/e01/chara/c04hnw.chr", 66, 0.7f, 0.0750f, 0.2232f, false},  // the other, or the second took the white's colours
 }};
 
 struct Bird {
@@ -92,14 +92,15 @@ struct Bird {
 
 std::array<Bird, kKinds.size()> s_birds;
 
-// Holds heap memory (heights), so co-op keeps it out of the shared state: each copy reads it itself (TownStep).
+// Holds heap memory (outline, blocks, heights), so co-op keeps it out of the shared state: each copy reads it itself (TownStep).
 struct Pen {
     bool               ok = false;
     bool               tried = false; // read (or failed) since the last town load
     float              x0 = 0, z0 = 0, x1 = 0, z1 = 0;
     float              perch[3]{};
     float              ramp_foot[3]{};
-    std::array<float, 4> coop{}, trough{};
+    std::vector<std::array<float, 2>> outline; // the fence posts (x, z) in order round the pen
+    std::vector<std::array<float, 3>> blocks;  // what stands in it: x, z, radius
     float              gx = 0, gz = 0, gstep = 1;
     int                gnx = 0, gnz = 0;
     std::vector<float> heights;
@@ -129,17 +130,24 @@ bool LoadPen() {
         const auto pen = doc.at("pen").get<std::vector<float>>();
         const auto perch = doc.at("perch").get<std::vector<float>>();
         const auto foot = doc.at("ramp_foot").get<std::vector<float>>();
-        const auto coop = doc.at("coop_box").get<std::vector<float>>();
-        const auto trough = doc.at("trough_box").get<std::vector<float>>();
+        const auto outline = doc.at("outline").get<std::vector<float>>();
+        const auto blocks = doc.at("blocks").get<std::vector<float>>();
         const auto ground = doc.at("ground").get<std::vector<float>>();
         s_pen.x0 = pen.at(0), s_pen.z0 = pen.at(1), s_pen.x1 = pen.at(2), s_pen.z1 = pen.at(3);
         for (int i = 0; i < 3; i++) {
             s_pen.perch[i] = perch.at(i);
             s_pen.ramp_foot[i] = foot.at(i);
         }
-        for (int i = 0; i < 4; i++) {
-            s_pen.coop[i] = coop.at(i);
-            s_pen.trough[i] = trough.at(i);
+        s_pen.outline.clear();
+        for (std::size_t i = 0; i + 1 < outline.size(); i += 2) {
+            s_pen.outline.push_back({outline[i], outline[i + 1]});
+        }
+        s_pen.blocks.clear();
+        for (std::size_t i = 0; i + 2 < blocks.size(); i += 3) {
+            s_pen.blocks.push_back({blocks[i], blocks[i + 1], blocks[i + 2]});
+        }
+        if (s_pen.outline.size() < 3) {
+            throw std::runtime_error("outline");
         }
         s_pen.gx = ground.at(0), s_pen.gz = ground.at(1), s_pen.gstep = ground.at(2);
         s_pen.gnx = static_cast<int>(ground.at(3)), s_pen.gnz = static_cast<int>(ground.at(4));
@@ -165,13 +173,24 @@ float GroundY(float x, float z) {
     return (h(i, k) * (1 - u) + h(i + 1, k) * u) * (1 - v) + (h(i, k + 1) * (1 - u) + h(i + 1, k + 1) * u) * v;
 }
 
-bool InBox(const std::array<float, 4> &box, float x, float z, float pad) {
-    return x > box[0] - pad && x < box[2] + pad && z > box[1] - pad && z < box[3] + pad;
-}
-
+// Inside the fence by kMargin, and clear of everything that stands in the pen.
 bool Open(float x, float z) {
-    return x > s_pen.x0 + kMargin && x < s_pen.x1 - kMargin && z > s_pen.z0 + kMargin && z < s_pen.z1 - kMargin &&
-           !InBox(s_pen.coop, x, z, 1.5f) && !InBox(s_pen.trough, x, z, 1.5f);
+    bool        inside = false;
+    const auto &posts = s_pen.outline;
+    for (std::size_t i = 0, j = posts.size() - 1; i < posts.size(); j = i++) {
+        const auto [ax, az] = posts[j];
+        const auto [bx, bz] = posts[i];
+        if ((az > z) != (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) {
+            inside = !inside;
+        }
+        const float dx = bx - ax, dz = bz - az;
+        const float t = std::clamp(((x - ax) * dx + (z - az) * dz) / std::max(dx * dx + dz * dz, 1e-6f), 0.0f, 1.0f);
+        if (std::hypot(ax + dx * t - x, az + dz * t - z) < kMargin) {
+            return false;
+        }
+    }
+    return inside && std::none_of(s_pen.blocks.begin(), s_pen.blocks.end(),
+                                  [=](const auto &b) { return std::hypot(x - b[0], z - b[1]) < b[2] + 1.0f; });
 }
 
 // A straight walk from (ax, az) to (bx, bz) stays on open ground (birds have no collision).
@@ -233,16 +252,24 @@ void Play(Bird &b, int motion, float speed) {
     b.chara.motion_speed = speed;
 }
 
-// Walks or runs toward the goal over the pen's ground, its feet keeping pace; true once there.
+// The turn `from` brought toward `to` the short way round, by `most` at once.
+float Toward(float from, float to, float most) {
+    return from + std::clamp(std::remainder(to - from, 6.2831853f), -most, most);
+}
+
+// Walks or runs toward the goal over the pen's ground, its feet keeping pace, stepping round first when it lies
+// behind; true once there.
 bool Go(Bird &b, const Kind &kind, float speed, bool run) {
     const float dx = b.goal[0] - b.chara.pos[0], dz = b.goal[2] - b.chara.pos[2];
     const float distance = std::hypot(dx, dz);
     if (distance <= speed) {
         return true;
     }
-    const float x = b.chara.pos[0] + dx / distance * speed, z = b.chara.pos[2] + dz / distance * speed;
-    Place(b, x, GroundY(x, z), z, std::atan2(dx, dz));
-    Play(b, run ? kRun : kWalk, std::clamp(speed / ((run ? kind.run_reach : kind.walk_reach) * kind.scale), 0.1f, 2.4f));
+    const float way = std::atan2(dx, dz), yaw = Toward(b.yaw, way, run ? 0.24f : 0.07f);
+    const float pace = speed * std::max(0.0f, std::cos(way - yaw));
+    const float x = b.chara.pos[0] + dx / distance * pace, z = b.chara.pos[2] + dz / distance * pace;
+    Place(b, x, GroundY(x, z), z, yaw);
+    Play(b, run ? kRun : kWalk, std::clamp(std::max(pace, speed * 0.6f) / ((run ? kind.run_reach : kind.walk_reach) * kind.scale), 0.1f, 2.4f));
     return false;
 }
 
@@ -378,7 +405,6 @@ void Think(Bird &b, const Kind &kind) {
         if (!morning) {
             b.from[0] = b.chara.pos[0], b.from[1] = b.chara.pos[1], b.from[2] = b.chara.pos[2];
             PostFoot(b.goal);
-            b.yaw = std::atan2(b.goal[0] - b.from[0], b.goal[2] - b.from[2]);
             b.state = kHopDown;
             b.timer = 0;
             break;
@@ -409,6 +435,7 @@ void Think(Bird &b, const Kind &kind) {
         break;
     case kHopDown:
         Play(b, kRun, 1.2f);
+        b.yaw = Toward(b.yaw, std::atan2(b.goal[0] - b.from[0], b.goal[2] - b.from[2]), 0.1f); // round as he comes down
         Hop(b, b.goal, ++b.timer);
         if (b.timer >= kHopFrames) {
             Settle(b);

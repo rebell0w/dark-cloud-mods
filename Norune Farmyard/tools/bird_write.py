@@ -58,6 +58,9 @@ def main():
         return np.linalg.norm(P - (a + t[:, None] * ab), axis=1)
 
     D = np.stack([p.shape.d(P) for p in parts], 1)
+    wing = np.abs(P[:, 0]) > bird_shapes.APART - 0.1
+    assert wing.any() and not np.ptp(wing[TRI].astype(int), axis=1).any(), 'the wings grew together with the body'
+    P[wing, 0] -= np.sign(P[wing, 0]) * bird_shapes.APART  # home to the shoulders
     best = D.min(1, keepdims=True)
     near = np.exp(-(D - best) / 0.05) * (D < best + 0.2)
     claim = np.zeros((len(P), len(names)))

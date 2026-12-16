@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.dirname(HERE)
-DATA = os.path.join(os.path.dirname(os.path.dirname(MOD)), 'Chronicle', 'port', 'run', 'data')
+DATA = os.environ.get('DC_DATA') or os.path.join(os.path.dirname(os.path.dirname(MOD)), 'Chronicle', 'port', 'run', 'data')
 COT_TOOLS = os.path.join(os.path.dirname(MOD), 'Companions of Terra', 'tools')
 BLENDER = r'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
 CHARA = 'gedit/e01/chara'

@@ -251,7 +251,7 @@ class Poser:
         k = self.k
         feet, head_dz, sway = self.gait(u, k['run_a'], RUN_DUTY, k['lift'] * 1.4, k['bob'] * 0.3)
         R = self.body(pitch=18, roll=2 * sway)
-        flap = math.sin(2 * math.pi * u * 3)
+        flap = math.sin(2 * math.pi * u)  # one beat a loop: the loop is only about 12 frames long, more would strobe
         bounce = -0.08 * math.cos(4 * math.pi * u) + 0.12
         return self.finish(R, np.array([0, bounce, 0]), feet, (self.head_rest(0.35 + head_dz, -0.3), -10, 0, 0),
                            wings=(30 + 48 * flap, 72, 25 + 15 * flap), tail=(-6, 0))

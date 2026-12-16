@@ -1,6 +1,7 @@
 """A chicken sculpted from scratch on its frame (bird_rig.py), as the Companions' pets are (pet_shapes.py: smooth
-shapes melted together, meshed by surface nets, each point painted): a red rooster with a tall comb and arched
-sickle tail, and a hen (brown, or white with the 'white' variant).
+shapes melted together, meshed by surface nets, each point painted): a red rooster with a pointed comb and arched
+sickle tail, and a hen (brown, or white with the 'white' variant). The cape, saddle, wings and tail are made of single
+feathers laid over the body; the paint is soft strokes along them in the muted colours of the game's own cat.
 
 usage: python bird_shapes.py <frame.json> <out.npz> [variant]
 out.npz: points (game space, posed as the frame), triangles, colour (sRGB 0..1 a point).
@@ -15,7 +16,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'Companions of Terra', 'tools'))
 from pet_shapes import (Ball, Cone, Egg, Frame, Part, Squash, field, onto_surface, smooth, ss,  # noqa: E402
-                        surface_nets, tag_distances, unit)
+                        surface_nets, tag_distances, unit, vnoise)
 
 X = np.array([1.0, 0, 0])
 
@@ -36,6 +37,29 @@ def yaw(deg):
 def blade(a, b, ra, rb, thin=0.3, normal=X):
     """A feather or comb: a round cone pressed flat across `normal`."""
     return Squash(Cone(a, b, ra, rb), (np.asarray(a, float) + b) / 2, normal, thin)
+
+
+def feather(add, a, b, wide, tag, bones, normal, thin=0.34, k=0.05, root=0.75, tip=0.16):
+    """One feather from a to its tip b (tip: how broad it ends), lying flat across `normal`: fullest a third of the way down."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    mid = a + (b - a) * 0.4
+    for q in (Part(blade(a, mid, wide * root, wide, thin, normal), tag, bones, k), Part(blade(mid, b, wide, wide * tip, thin, normal), tag, bones, k)):
+        q.feather = (a, b, wide)
+        add(q)
+
+
+def cape(fr, add, rows, centre, bones):
+    """The neck's long feathers, falling round it over the shoulders: rows of (count, from height, from radius, to
+    height, to radius x, to radius z, width, turn)."""
+    K, H = fr.J('kao'), fr.J('kuti')
+    for count, y0, r0, y1, rx, rz, wide, turn in rows:
+        at = K + (H - K) * (y0 - K[1]) / (H[1] - K[1])
+        for i in range(count):
+            a = 2 * math.pi * (i + turn) / count
+            out = np.array([math.sin(a), 0, math.cos(a)])
+            front = 0.5 + 0.5 * math.cos(a)
+            tip = np.array([rx * out[0], y1 - 0.12 * front + 0.07 * math.sin(i * 2.3), centre + rz * out[2]])
+            feather(add, np.array([at[0], y0, at[2]]) + out * r0, tip, wide, 'hackle', bones, out + [0, 0.55, 0])
 
 
 def feet(fr, add, s, length, spur, thick=1.0):
@@ -70,15 +94,27 @@ def legs(fr, add, thigh_c, thigh_r, drum_r, shank_r, toe_len, spur, thick=1.0):
         feet(fr, add, s, toe_len, spur, thick)
 
 
-def wings(fr, add, c, r, prim_c, prim_r):
+# The wings are sculpted this far out from the body, so each is a closed shape of its own; bird_write.py brings them home
+# (as one skin with the body, an opening wing pulled the flank out like a tent).
+APART = 2.0
+
+
+def wings(fr, add, c, r, long_feathers, coverts_):
+    """The folded wing: its shoulder, a row of broad coverts and the long flight feathers under them, each a step
+    lower than the last (from, to, width on the left side; the right mirrors)."""
+    c = np.array(c) + [APART, 0, 0]
+    long_feathers, coverts_ = ([(np.array(a) + [APART, 0, 0], np.array(b) + [APART, 0, 0], w) for a, b, w in row] for row in (long_feathers, coverts_))
     for s in (1, -1):
         side = 'hidari' if s > 0 else 'migi'
-        bones = ['arm_' + side, 'farm_' + side, 'te_' + side]
-        add(Part(Egg(np.array(c) * [s, 1, 1], r, pitch(-6) @ yaw(4 * s)), 'wing', bones, 0.12))
-        add(Part(Egg(np.array(prim_c) * [s, 1, 1], prim_r, pitch(-10) @ yaw(6 * s)), 'primary', ['farm_' + side, 'te_' + side], 0.08))
+        out = np.array([s, 0.12, 0])
+        add(Part(Egg(np.array(c) * [s, 1, 1], r, pitch(-6) @ yaw(4 * s)), 'wing', ['arm_' + side, 'farm_' + side, 'te_' + side], 0.12))
+        for a, b, w in long_feathers:
+            feather(add, np.array(a) * [s, 1, 1], np.array(b) * [s, 1, 1], w, 'primary', ['farm_' + side, 'te_' + side], out, 0.36, 0.04, tip=0.34)
+        for a, b, w in coverts_:
+            feather(add, np.array(a) * [s, 1, 1], np.array(b) * [s, 1, 1], w, 'wing', ['arm_' + side, 'farm_' + side], out, 0.4, 0.05, tip=0.75)
 
 
-def head(fr, add, hc, hr, beak, eye, eye_r, lobe, wattle, comb, comb_base, face, round_comb=False):
+def head(fr, add, hc, hr, beak, eye, eye_r, lobe, wattle, comb, comb_base, face):
     """Head (on kuti) with beak, eyes, red face, ear lobes, wattles and a single comb."""
     add(Part(Egg(hc, hr), 'head', ['kuti'], 0.15))
     for s in (1, -1):
@@ -92,13 +128,8 @@ def head(fr, add, hc, hr, beak, eye, eye_r, lobe, wattle, comb, comb_base, face,
     base_a, base_b, base_r = comb_base
     add(Part(blade(base_a, base_b, base_r, base_r * 0.8, 0.42), 'comb', ['kuti'], 0.05))
     for (z, y, r) in comb:
-        foot = np.array([0, base_a[1] - 0.02, z])
-        if round_comb:  # a fat rounded lobe on a short stalk, pressed flat: a storybook comb
-            top = np.array([0, y - r * 0.9, z + 0.03])
-            add(Part(blade(foot, top, 0.2, r * 0.8, 0.5), 'comb', ['kuti'], 0.06))
-            add(Part(Squash(Egg(top, (r, r * 1.05, r)), top, X, 0.48), 'comb', ['kuti'], 0.06))
-        else:
-            add(Part(blade(foot, np.array([0, y, z + 0.02]), 0.16, r, 0.45), 'comb', ['kuti'], 0.05))
+        lean = (z - (base_a[2] + base_b[2]) / 2) * 0.35     # its points spread like a hand's fingers
+        add(Part(blade(np.array([0, base_a[1], z - lean]), np.array([0, y, z + lean * 0.6]), r, r * 0.42, 0.5), 'comb', ['kuti'], 0.07))
 
 
 def chain(fr, names):
@@ -144,21 +175,34 @@ def rooster(fr, variant=''):
     add(Part(Egg((0, 3.08, -0.15), (1.14, 1.06, 1.45)), 'breast', ['kosibone', 'sebone1'], 0.42))
     add(Part(Egg((0, 3.78, -0.45), (1.04, 0.74, 1.5), pitch(-8)), 'back', ['kosibone', 'sebone1'], 0.4))
     add(Part(Egg((0, 4.02, -1.2), (0.8, 0.54, 0.84), pitch(28)), 'saddle', ['kosibone', 'o1'], 0.34))
-    legs(fr, add, (0.52, 2.42, 0.12), (0.64, 0.98, 0.78), (0.46, 0.3), (0.27, 0.21), 1.0, spur=True, thick=1.35)
-    wings(fr, add, (0.98, 3.62, -0.3), (0.26, 0.8, 1.48), (0.8, 3.3, -1.36), (0.16, 0.36, 0.8))
+    legs(fr, add, (0.52, 2.42, 0.12), (0.64, 0.98, 0.78), (0.44, 0.25), (0.205, 0.16), 1.0, spur=True, thick=1.12)
+    wings(fr, add, (0.96, 3.62, -0.1), (0.25, 0.72, 1.2),
+          [((1.06, 3.62, -0.5), (0.66, 3.6, -2.2), 0.2), ((1.1, 3.4, -0.45), (0.74, 3.34, -2.12), 0.21), ((1.1, 3.16, -0.4), (0.8, 3.08, -1.95), 0.21),
+           ((1.06, 2.95, -0.3), (0.84, 2.84, -1.65), 0.19)],
+          [((1.1, 3.95, 0.2), (1.1, 3.78, -1.05), 0.24), ((1.16, 3.64, 0.25), (1.2, 3.48, -1.0), 0.26), ((1.15, 3.3, 0.2), (1.2, 3.12, -0.9), 0.25)])
     K, H = fr.J('kao'), fr.J('kuti')
     add(Part(Cone(K, H + [0, -0.35, -0.05], 0.7, 0.46), 'hackle', ['kao', 'kuti'], 0.3))
-    add(Part(Egg((0, 4.25, 1.1), (1.05, 0.92, 0.92), pitch(-25)), 'hackle', ['kao', 'sebone2'], 0.36))
+    add(Part(Egg((0, 4.22, 1.08), (0.98, 0.86, 0.86), pitch(-25)), 'hackle', ['kao', 'sebone2'], 0.36))
+    cape(fr, add, [(15, 4.55, 0.62, 3.42, 1.24, 1.16, 0.2, 0.5), (13, 4.85, 0.5, 3.86, 1.12, 1.06, 0.19, 0.0), (11, 5.2, 0.4, 4.4, 0.88, 0.86, 0.16, 0.5)],
+         0.82, ['kao', 'sebone2'])
+    for s in (1, -1):       # the saddle's, hanging over the wings' ends
+        for i in range(6):
+            z = -0.62 - 0.2 * i
+            feather(add, (0.42 * s, 4.28 - 0.03 * i, z), ((1.02 - 0.05 * i) * s, 3.32 + 0.05 * i + 0.06 * math.sin(i * 2.1), z - 0.62), 0.17, 'saddle',
+                    ['kosibone', 'o1'], (0.8 * s, 0.6, 0))
     head(fr, add, hc=(0, 5.68, 1.86), hr=(0.52, 0.56, 0.66),
          beak=((np.array([0, 5.7, 2.38]), np.array([0, 5.45, 2.98]), 0.21, 0.045),
                (np.array([0, 5.52, 2.36]), np.array([0, 5.42, 2.74]), 0.13, 0.04)),
-         eye=(0.39, 5.78, 2.08), eye_r=0.17, lobe=((0.48, 5.4, 1.72), (0.08, 0.2, 0.15)),
-         wattle=((0.14, 4.95, 2.24), (0.16, 0.44, 0.25)),
-         comb=((2.36, 6.55, 0.24), (2.1, 6.86, 0.3), (1.8, 6.98, 0.32), (1.5, 6.86, 0.3), (1.24, 6.55, 0.25)),
-         comb_base=(np.array([0, 6.12, 2.42]), np.array([0, 6.12, 1.2]), 0.26),
-         face=((0.27, 5.66, 2.08), (0.27, 0.3, 0.32)), round_comb=True)
-    sickles(fr, add, [(1.06, 0.0, 0.05, 0.46), (0.98, 0.28, -0.06, 0.44), (0.86, 0.62, 0.13, 0.42), (0.8, 0.8, -0.13, 0.42),
-                      (0.66, 1.12, 0.0, 0.44)], 0.2)
+         eye=(0.4, 5.78, 2.06), eye_r=0.155, lobe=((0.47, 5.42, 1.74), (0.08, 0.17, 0.13)),
+         wattle=((0.12, 5.08, 2.24), (0.12, 0.32, 0.18)),
+         comb=((2.36, 6.42, 0.19), (2.12, 6.66, 0.21), (1.85, 6.77, 0.22), (1.57, 6.68, 0.21), (1.31, 6.42, 0.19)),
+         comb_base=(np.array([0, 6.12, 2.42]), np.array([0, 6.1, 1.3]), 0.23),
+         face=((0.27, 5.66, 2.08), (0.26, 0.28, 0.31)))
+    sickles(fr, add, [(1.08, 0.0, 0.1, 0.27), (1.02, 0.3, -0.16, 0.27), (0.9, 0.62, 0.3, 0.27), (0.86, 0.95, -0.3, 0.27), (0.74, 1.15, 0.16, 0.28),
+                      (0.7, 1.5, -0.2, 0.28), (0.56, 1.5, 0.34, 0.27), (0.54, 1.75, -0.34, 0.27)], 0.24)
+    for s in (1, -1):       # the tail's short coverts, black and green over its root
+        for i in range(3):
+            feather(add, (0.2 * s, 4.35 - 0.16 * i, -1.45), ((0.5 + 0.1 * i) * s, 4.7 - 0.55 * i, -2.45 + 0.1 * i), 0.2, 'tail', ['kosibone', 'o1'], (0.9 * s, 0.4, 0))
     return parts
 
 
@@ -169,142 +213,138 @@ def hen(fr, variant=''):
     add(Part(Egg((0, 2.58, -0.22), (1.06, 0.92, 1.3)), 'breast', ['kosibone', 'sebone1'], 0.38))
     add(Part(Egg((0, 3.18, -0.5), (0.96, 0.7, 1.3), pitch(-4)), 'back', ['kosibone', 'sebone1'], 0.38))
     add(Part(Egg((0, 3.35, -1.12), (0.74, 0.56, 0.68), pitch(32)), 'back', ['kosibone', 'o1'], 0.32))
-    legs(fr, add, (0.48, 2.12, 0.1), (0.56, 0.78, 0.64), (0.38, 0.25), (0.22, 0.17), 0.85, spur=False, thick=1.25)
-    wings(fr, add, (0.9, 3.02, -0.3), (0.21, 0.64, 1.28), (0.7, 2.8, -1.2), (0.12, 0.27, 0.64))
+    legs(fr, add, (0.48, 2.12, 0.1), (0.56, 0.78, 0.64), (0.36, 0.2), (0.165, 0.13), 0.85, spur=False, thick=1.02)
+    wings(fr, add, (0.88, 3.0, -0.12), (0.2, 0.58, 1.04),
+          [((0.96, 3.0, -0.45), (0.62, 3.0, -1.72), 0.17), ((0.99, 2.82, -0.4), (0.7, 2.76, -1.64), 0.18), ((0.98, 2.62, -0.35), (0.76, 2.53, -1.45), 0.18)],
+          [((0.98, 3.28, 0.15), (0.98, 3.14, -0.88), 0.2), ((1.04, 3.0, 0.2), (1.07, 2.86, -0.84), 0.22), ((1.02, 2.72, 0.15), (1.06, 2.56, -0.74), 0.2)])
     K, H = fr.J('kao'), fr.J('kuti')
     add(Part(Cone(K, H + [0, -0.3, -0.05], 0.55, 0.34), 'hackle', ['kao', 'kuti'], 0.25))
-    add(Part(Egg((0, 3.62, 0.98), (0.84, 0.7, 0.72), pitch(-25)), 'hackle', ['kao', 'sebone2'], 0.32))
+    add(Part(Egg((0, 3.6, 0.97), (0.8, 0.66, 0.68), pitch(-25)), 'hackle', ['kao', 'sebone2'], 0.32))
+    cape(fr, add, [(13, 3.84, 0.47, 2.98, 1.02, 0.98, 0.16, 0.5), (11, 4.1, 0.38, 3.4, 0.86, 0.84, 0.15, 0.0)], 0.7, ['kao', 'sebone2'])
     head(fr, add, hc=(0, 4.7, 1.62), hr=(0.44, 0.47, 0.56),
          beak=((np.array([0, 4.7, 2.0]), np.array([0, 4.56, 2.42]), 0.14, 0.03),
                (np.array([0, 4.57, 1.98]), np.array([0, 4.52, 2.25]), 0.09, 0.025)),
-         eye=(0.33, 4.8, 1.82), eye_r=0.145, lobe=((0.4, 4.52, 1.5), (0.05, 0.11, 0.09)),
+         eye=(0.34, 4.8, 1.8), eye_r=0.13, lobe=((0.4, 4.52, 1.5), (0.05, 0.11, 0.09)),
          wattle=((0.09, 4.27, 1.9), (0.075, 0.17, 0.11)),
-         comb=((1.98, 5.26, 0.13), (1.75, 5.36, 0.15), (1.52, 5.26, 0.13)),
+         comb=((2.02, 5.24, 0.1), (1.84, 5.34, 0.11), (1.65, 5.35, 0.11), (1.48, 5.24, 0.1)),
          comb_base=(np.array([0, 5.08, 2.06]), np.array([0, 5.08, 1.42]), 0.15),
-         face=((0.23, 4.7, 1.8), (0.21, 0.24, 0.26)), round_comb=True)
+         face=((0.23, 4.7, 1.8), (0.21, 0.24, 0.26)))
     # a short tail fan, up and back from the rump
-    sickles(fr, add, [(1.0, 0.0, 0.0, 0.46), (0.94, 0.15, 0.22, 0.42), (0.94, 0.15, -0.22, 0.42)], 0.26)
+    sickles(fr, add, [(1.04, 0.0, 0.0, 0.3), (1.0, 0.22, 0.2, 0.29), (1.0, 0.22, -0.2, 0.29), (0.9, 0.5, 0.36, 0.28), (0.9, 0.5, -0.36, 0.28)], 0.28)
     return parts
 
 
 # ---- paint ----------------------------------------------------------------------------------------------------
-# Painted the way the game paints its creatures (dun/monstor textures, Xiao): broad flat colours with a soft airbrushed
-# light from above, a few big feathers drawn as long strokes with a pale sheen down the middle, dark painted lines
-# where bare skin meets feathers, and big storybook eyes. No fine noise: it reads as grain, not as painting.
+# Painted as the game's own cat is: muted colours, light from above and soft tapered strokes lying the way the plumage
+# does, darker and cooler between them, paler and warmer on them; each feather dark at its root with a pale edge to its tip.
 PALETTES = {
     ('rooster', ''): {
-        'breast': (0.1, 0.1, 0.13), 'back': (0.66, 0.15, 0.07), 'saddle': (0.98, 0.6, 0.16), 'hackle': (1.0, 0.66, 0.18),
-        'wing': (0.6, 0.15, 0.07), 'primary': (0.14, 0.2, 0.16), 'thigh': (0.1, 0.1, 0.13), 'tail': (0.06, 0.13, 0.12),
-        'head': (0.96, 0.4, 0.12), 'face': (0.9, 0.14, 0.1), 'comb': (0.93, 0.12, 0.1), 'lobe': (0.9, 0.14, 0.1),
-        'beak': (0.98, 0.8, 0.3), 'leg': (0.98, 0.78, 0.24), 'claw': (0.86, 0.74, 0.5), 'eye': (0.98, 0.66, 0.12)},
+        'breast': (0.115, 0.125, 0.115), 'back': (0.40, 0.135, 0.07), 'saddle': (0.66, 0.40, 0.14), 'hackle': (0.68, 0.43, 0.16),
+        'wing': (0.40, 0.125, 0.07), 'primary': (0.36, 0.24, 0.13), 'thigh': (0.12, 0.125, 0.115), 'tail': (0.07, 0.17, 0.145),
+        'head': (0.62, 0.32, 0.11), 'face': (0.60, 0.13, 0.085), 'comb': (0.63, 0.105, 0.075), 'lobe': (0.68, 0.56, 0.44),
+        'beak': (0.72, 0.56, 0.28), 'leg': (0.70, 0.53, 0.22), 'claw': (0.50, 0.41, 0.27), 'eye': (0.86, 0.62, 0.15)},
     ('hen', ''): {
-        'breast': (0.66, 0.37, 0.16), 'back': (0.58, 0.3, 0.12), 'saddle': (0.7, 0.42, 0.18), 'hackle': (0.86, 0.58, 0.24),
-        'wing': (0.55, 0.29, 0.12), 'primary': (0.3, 0.17, 0.08), 'thigh': (0.62, 0.35, 0.15), 'tail': (0.2, 0.12, 0.07),
-        'head': (0.76, 0.48, 0.2), 'face': (0.9, 0.2, 0.13), 'comb': (0.93, 0.14, 0.1), 'lobe': (0.9, 0.2, 0.13),
-        'beak': (0.96, 0.8, 0.36), 'leg': (0.97, 0.8, 0.3), 'claw': (0.86, 0.74, 0.5), 'eye': (0.98, 0.66, 0.12)},
+        'breast': (0.55, 0.33, 0.16), 'back': (0.43, 0.235, 0.11), 'saddle': (0.50, 0.29, 0.13), 'hackle': (0.62, 0.40, 0.17),
+        'wing': (0.42, 0.23, 0.11), 'primary': (0.29, 0.17, 0.09), 'thigh': (0.50, 0.30, 0.145), 'tail': (0.20, 0.125, 0.08),
+        'head': (0.56, 0.34, 0.15), 'face': (0.60, 0.17, 0.11), 'comb': (0.63, 0.12, 0.085), 'lobe': (0.62, 0.22, 0.15),
+        'beak': (0.70, 0.57, 0.32), 'leg': (0.70, 0.56, 0.27), 'claw': (0.50, 0.42, 0.29), 'eye': (0.86, 0.62, 0.15)},
     ('hen', 'white'): {
-        'breast': (0.97, 0.95, 0.9), 'back': (0.97, 0.96, 0.91), 'saddle': (0.97, 0.96, 0.91), 'hackle': (0.99, 0.96, 0.86),
-        'wing': (0.95, 0.94, 0.89), 'primary': (0.88, 0.88, 0.85), 'thigh': (0.95, 0.94, 0.89), 'tail': (0.9, 0.9, 0.87),
-        'head': (0.98, 0.96, 0.9), 'face': (0.9, 0.2, 0.13), 'comb': (0.93, 0.14, 0.1), 'lobe': (0.95, 0.93, 0.86),
-        'beak': (0.97, 0.84, 0.42), 'leg': (0.97, 0.84, 0.38), 'claw': (0.86, 0.76, 0.52), 'eye': (0.98, 0.66, 0.12)},
+        'breast': (0.74, 0.69, 0.585), 'back': (0.72, 0.67, 0.565), 'saddle': (0.72, 0.67, 0.565), 'hackle': (0.77, 0.715, 0.59),
+        'wing': (0.69, 0.645, 0.55), 'primary': (0.60, 0.555, 0.475), 'thigh': (0.69, 0.645, 0.55), 'tail': (0.60, 0.555, 0.475),
+        'head': (0.77, 0.72, 0.60), 'face': (0.62, 0.19, 0.13), 'comb': (0.63, 0.12, 0.085), 'lobe': (0.70, 0.63, 0.52),
+        'beak': (0.72, 0.60, 0.36), 'leg': (0.72, 0.58, 0.30), 'claw': (0.50, 0.43, 0.31), 'eye': (0.86, 0.62, 0.15)},
 }
 FEATHERED = ('breast', 'back', 'saddle', 'hackle', 'wing', 'primary', 'thigh', 'tail', 'head')
 BARE = ('face', 'comb', 'lobe', 'beak', 'leg', 'claw', 'eye')
-# Where the big painted feathers are, and how wide each one is (world units across its flow).
-STROKES = {'tail': 0.34, 'primary': 0.3}
 
 
 def flow(fr, P, tag):
-    """The way feathers lie at each point (down the neck, back along the body, down the thighs, along the tail)."""
-    out = np.tile([0.0, 0.2, -1.0], (len(P), 1))
+    """The way the plumage lies at each point (down the neck, back along the body, down the thighs, along the tail)."""
+    out = np.tile([0.0, -0.25, -1.0], (len(P), 1))
     out[np.isin(tag, ('hackle', 'head'))] = [0.0, -1.0, -0.45]
+    out[tag == 'breast'] = [0.0, -0.75, -0.65]
     out[tag == 'thigh'] = [0.0, -1.0, -0.2]
     out[tag == 'saddle'] = [0.0, -0.8, -0.6]
-    t = tag == 'tail'
-    if t.any():
-        out[t] = fr.J('o5') - fr.J('o1')
+    out[tag == 'tail'] = fr.J('o5') - fr.J('o1')
     return out / np.linalg.norm(out, axis=1, keepdims=True)
 
 
-def across(P, F, width):
-    """Position across the flow in feathers (a slow wave keeps the strokes from ruling straight lines), and along it."""
+def brush(P, F, fine, long):
+    """Painted strokes 1/fine wide and 1/long long along the flow: -1 between them .. 1 on them."""
     up = np.where(np.abs(F[:, 1:2]) > 0.8, [[1.0, 0, 0]], [[0, 1.0, 0]])
     B = np.cross(F, up)
     B /= np.linalg.norm(B, axis=1, keepdims=True)
-    along = (P * F).sum(1)
-    return (P * B).sum(1) / width + 0.18 * np.sin(along * 2.3), along
+    C = np.cross(F, B)
+    Q = np.stack([(P * F).sum(1) * long, (P * B).sum(1) * fine, (P * C).sum(1) * fine], 1)
+    Q[:, 1] += 0.5 * np.sin(Q[:, 0] * 1.7)      # the hand's sway
+    n = 0.7 * vnoise(Q) + 0.3 * vnoise(Q * [1.4, 2.1, 2.1] + 11.0)
+    return np.clip((n - 0.5) * 3.2, -1, 1)
 
 
-def strokes(P, F, width):
-    """Long painted feathers: -1 at a feather's edge (a darker line), +1 down its middle (the sheen)."""
-    u, _ = across(P, F, width)
-    f = np.abs(u - np.floor(u) - 0.5) * 2  # 0 in the middle, 1 at the edges
-    return np.exp(-(f / 0.35) ** 2) - ss(0.72, 1.0, f)
+def on_feather(P, tag, parts_):
+    """For points on a single feather: how far along it (0 root .. 1 tip), how far off its shaft (0 .. 1 at the edge)
+    and which way it lies; -1 along where there is none."""
+    along, off, way = np.full(len(P), -1.0), np.zeros(len(P)), np.zeros_like(P)
+    best = np.full(len(P), 0.05)
+    for p in parts_:
+        if not hasattr(p, 'feather'):
+            continue
+        m = (tag == p.tag) & np.all((P > p.shape.lo - 0.05) & (P < p.shape.hi + 0.05), 1)
+        if not m.any():
+            continue
+        a, b, wide = p.feather
+        d = p.shape.d(P[m])
+        near = d < best[m]
+        idx = np.nonzero(m)[0][near]
+        ab = b - a
+        t = np.clip((P[idx] - a) @ ab / (ab @ ab), 0, 1)
+        q = P[idx] - a - t[:, None] * ab
+        q -= (q @ unit(p.shape.n))[:, None] * unit(p.shape.n)
+        along[idx], off[idx], way[idx] = t, np.clip(np.linalg.norm(q, axis=1) / wide, 0, 1), unit(ab)
+        best[idx] = d[near]
+    return along, off, way
 
 
-def coverts(P, F, width, length):
-    """The wing's big rounded coverts in staggered rows: 1 in a feather, falling to 0 along its rounded tip edge."""
-    u, along = across(P, F, width)
-    row = np.floor(along / length)
-    u = u + 0.5 * (row % 2)
-    fu = np.abs(u - np.floor(u) - 0.5) * 2
-    fa = along / length - row  # 0 at the row's root, 1 at its tip
-    edge = fa + 0.35 * fu ** 2  # the tip edge curves back toward the root at the sides: a scallop
-    return 1 - ss(0.82, 0.97, edge), ss(0.2, 0.9, fa)
-
-
-def painted(fr, P, N, tag, rgb, variant):
+def painted(fr, P, N, tag, rgb, variant, parts_):
     F = flow(fr, P, tag)
-    feathered = np.isin(tag, FEATHERED)
     up = N[:, 1] if N is not None else np.zeros(len(P))
-    # the painted light: brighter on top, darker underneath and in toward the body (airbrushed, not the game's lamps)
-    light = 0.8 + 0.28 * ss(-0.7, 0.9, up)
-    out = rgb * light[:, None]
-    for t, width in STROKES.items():
-        m = tag == t
-        if m.any():
-            k = strokes(P[m], F[m], width)
-            out[m] *= (1 + 0.16 * np.clip(k, 0, 1) - 0.22 * np.clip(-k, 0, 1))[:, None]
-    m = np.isin(tag, ('hackle', 'saddle'))  # the cape: faint wide streaks, no more
-    if m.any():
-        k = strokes(P[m], F[m], 0.42)
-        out[m] *= (1 + 0.07 * np.clip(k, 0, 1) - 0.1 * np.clip(-k, 0, 1))[:, None]
-    m = tag == 'wing'
-    if m.any():
-        inside, toward_tip = coverts(P[m], F[m], 0.62, 0.72)
-        out[m] *= (0.84 + 0.16 * inside + 0.08 * toward_tip * inside)[:, None]
-    # soft broad scallops on the body's feathers, barely there
-    m = np.isin(tag, ('breast', 'back', 'thigh', 'head'))
-    if m.any():
-        inside, _ = coverts(P[m], F[m], 0.5, 0.5)
-        out[m] *= (0.93 + 0.07 * inside)[:, None]
+    along, off, way = on_feather(P, tag, parts_)
+    single = along >= 0
+    F[single] = way[single]
+    feathered = np.isin(tag, FEATHERED)
+    pale = variant == 'white'
+    # the painted light: brighter on top, darker and cooler underneath (the game's lamps add theirs)
+    low = ss(0.5, -0.9, up)[:, None]
+    out = rgb * (1.02 - low * (np.array([0.30, 0.28, 0.24]) if pale else np.array([0.38, 0.36, 0.30])))
+    # strokes: broad soft ones, finer ones over them
+    k = np.where(feathered, 0.62 * brush(P, F, 6.0, 1.1) + 0.38 * brush(P + 5.0, F, 13.0, 2.2), 0.0)
+    amp = 0.55 if pale else 1.0
+    lit, dim = np.clip(k, 0, 1)[:, None] * amp, np.clip(-k, 0, 1)[:, None] * amp
+    out = out * (1 + lit * [0.34, 0.31, 0.24]) * (1 - dim * [0.34, 0.37, 0.36])
+    # one feather at a time: dark where it comes from under the last row, a pale worn edge toward the tip, a fine shaft
+    t, u = along[single][:, None], off[single][:, None]
+    root = ss(0.55, 0.0, t)
+    edge = ss(0.55, 0.95, u) * ss(0.35, 0.8, t)
+    shaft = np.exp(-(u / 0.16) ** 2) * ss(0.1, 0.5, t)
+    out[single] *= (1 - root * (0.22 if pale else 0.38)) * (1 + edge * (0.10 if pale else 0.26)) * (1 - shaft * (0.10 if pale else 0.22))
     if fr.species == 'rooster':
-        # a blue-green sheen airbrushed over the black where the light falls, the tail's stroke middles bright teal
-        dark = np.isin(tag, ('breast', 'thigh', 'tail', 'primary'))
-        out[dark] += (0.16 * ss(0.0, 1.0, up[dark]))[:, None] * np.array([0.15, 0.55, 0.6])
-        m = tag == 'tail'
-        if m.any():
-            k = np.clip(strokes(P[m], F[m], STROKES['tail']), 0, 1)
-            out[m] += (0.22 * k)[:, None] * np.array([0.15, 0.6, 0.55])
-        # the gold cape: deep orange high on the neck, paling to gold where it falls over the body
-        m = np.isin(tag, ('hackle', 'saddle'))
-        if m.any():
-            k = ss(5.3, 3.9, P[m, 1])[:, None] * (tag[m] == 'hackle')[:, None] + 0.6 * (tag[m] == 'saddle')[:, None]
-            out[m] = out[m] * (1 - 0.4 * k) + np.array([1.0, 0.84, 0.42]) * 0.4 * k
-    elif variant != 'white':
-        m = tag == 'hackle'  # a brown hen's neck: a dark streak down each feather's middle
-        if m.any():
-            k = np.clip(strokes(P[m], F[m], 0.3), 0, 1)
-            out[m] *= (1 - 0.3 * k)[:, None]
-    # bare skin: soft painted shine on the comb and beak, scutes on the legs as a few soft bands
-    comb = np.isin(tag, ('comb', 'face'))
-    out[comb] *= (0.9 + 0.2 * ss(0.2, 1.0, up[comb]))[:, None]
+        dark = np.isin(tag, ('breast', 'thigh', 'tail'))      # bottle green where the light falls on the black
+        out[dark] += (ss(0.1, 1.0, up[dark]) * (0.5 + 0.5 * np.clip(k[dark], 0, 1)))[:, None] * np.array([0.015, 0.085, 0.07])
+        m = tag == 'hackle'      # the cape: russet under the head, straw at its ends
+        h = ss(5.2, 3.7, P[m, 1])[:, None]
+        out[m] *= (1 - h) * np.array([0.98, 0.78, 0.66]) + h * np.array([1.06, 1.08, 1.04])
+    # bare skin: a soft mottled shine on the comb and face, scales on the legs, a horny ridge on the beak
+    skin = np.isin(tag, ('comb', 'face', 'lobe'))
+    if skin.any():
+        q = vnoise(P[skin] * 9.0) - 0.5
+        out[skin] *= (0.92 + 0.22 * ss(0.0, 1.0, up[skin]) + 0.26 * q)[:, None]
     leg = tag == 'leg'
-    out[leg] *= (0.9 + 0.1 * np.abs(np.sin(P[leg, 1] * 11.0)))[:, None]
+    scale = np.abs(np.sin(P[leg, 1] * 13.0 + 0.8 * np.abs(P[leg, 0] * 9 % 2 - 1)))
+    out[leg] *= (0.74 + 0.30 * ss(0.0, 0.55, scale) + 0.16 * (vnoise(P[leg] * 6) - 0.5))[:, None]
     beak = tag == 'beak'
     if beak.any():
-        t = (P[beak, 2] - P[beak, 2].min()) / max(np.ptp(P[beak, 2]), 1e-6)
-        out[beak] *= (0.85 + 0.2 * t)[:, None]
+        q = (P[beak, 2] - P[beak, 2].min()) / max(np.ptp(P[beak, 2]), 1e-6)
+        out[beak] *= (0.78 + 0.30 * q)[:, None]
     return out
 
 
@@ -358,17 +398,8 @@ def paint(fr, P, parts_, variant='', N=None):
     base = np.array([pal[t] for t in tags])
     out = (W @ base) / W.sum(1, keepdims=True)
     tag = np.array(tags)[D.argmin(1)]
-    if 'hackle' in tags:  # the cape's feathers lie over the shoulders: its colour runs down into the body's in strokes
-        dh = D[:, tags.index('hackle')]
-        reach = np.isin(tag, ('breast', 'back', 'wing')) & (dh < 0.4)
-        # its edge is a fringe of pointed feather tips lying over the body
-        F = flow(fr, P[reach], np.full(reach.sum(), 'hackle'))
-        u, _ = across(P[reach], F, 0.3)
-        fu = np.abs(u - np.floor(u) - 0.5) * 2  # 0 down a tip's middle, 1 between two tips
-        w = 1 - ss(0.0, 0.05, dh[reach] - 0.32 * (1 - fu ** 1.4))
-        out[reach] += (np.array(pal['hackle']) - out[reach]) * np.clip(w, 0, 1)[:, None]
     fr.eyes = [(p.shape.c, p.shape.r) for p in parts_ if p.tag == 'eye']
-    out = painted(fr, P, N, tag, out, variant)
+    out = painted(fr, P, N, tag, out, variant, parts_)
     out = outlines(tags, D, out)
     out = eye_paint(fr, P, out)
     return np.clip(out, 0, 1)

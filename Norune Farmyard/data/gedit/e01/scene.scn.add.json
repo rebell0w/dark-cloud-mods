@@ -3,9 +3,33 @@
  "objects": [
   {
    "scene": 3437888,
-   "copy": "nuki__A7F",
+   "copy": "obj4__S",
    "name": "farm_pen",
    "mesh": "farm_pen",
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "scene": 3437888,
+   "copy": "nuki__A7F",
+   "name": "farm_yard__A7F",
+   "mesh": "farm_yard__A7F",
    "matrix": [
     1,
     0,
