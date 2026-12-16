@@ -53,8 +53,8 @@
 +constexpr float kBodyReach = 8.0f;     // MoveCheck looks at most a step plus its width (5) around the feet
 +constexpr float kWallGap = 2.0f;       // model this close to a collision wall makes the wall real
 +constexpr float kTallWall = 10.0f;     // a model wall at least this tall blocks; steps and sills don't
-+constexpr int   kTownPolys = 1200;     // the retail buffer held 400
-+constexpr int   kTownPartPolys = 800;  // leaves room for event points, fishing and villagers
++constexpr int   kTownPolys = 2000;     // the retail buffer held 400
++constexpr int   kTownPartPolys = 1600; // leaves room for event points, fishing and villagers
 +constexpr float kTownSized = 1000.0f;  // wider than any building: Norune's surroundings span 2400
 +constexpr float kRockWall = 40.0f;     // the wall at the foot of a rock slope the collision has a hole under
 +constexpr float kBodyRadius = 2.5f;    // Toan's body, for "does he fit there"

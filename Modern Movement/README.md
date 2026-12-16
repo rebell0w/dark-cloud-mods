@@ -16,7 +16,7 @@ Press **Circle** (right mouse button on keyboard and mouse) to jump, in any town
 
 Buildings and bridges only block you where they really have something. Walk under the Mayor's stairs in Norune and through other open gaps; posts, beams, fences and walls you can see still stop you.
 
-Barrels, crates, rocks, posts and other small things are solid as they look: you walk round them, and you can jump up onto the low ones and stand on top.
+Barrels, crates, rocks, posts and other small things are solid as they look: you walk round them, and you can jump up onto the low ones and stand on top. Roofs are solid too, chimneys and ridges and all: land on a house and you stand on it instead of falling inside.
 
 ## No fence round the Mayor's mound
 

@@ -19,7 +19,7 @@ index d99e6c4..ba79519 100644
  #include <vector>
  
  #include "camera.hpp"
-@@ -1807,6 +1810,181 @@ int DropFootWalls(CEditGround *ground, CCPoly *polys, int first, int count, cons
+@@ -1807,6 +1810,205 @@ int DropFootWalls(CEditGround *ground, CCPoly *polys, int first, int count, cons
      return kept;
  }
  
@@ -30,6 +30,7 @@ index d99e6c4..ba79519 100644
 + */
 +constexpr float kPropWide = 100.0f;
 +constexpr float kPropReach = 15.0f;
++constexpr float kBuildingWide = 400.0f;  // buildings are up to 300 wide; small maps' ground (the Treant forest) from 450
 +
 +struct PropPieces {
 +    std::size_t                        vertices = 0, indices = 0;  // the visual they were found for
@@ -142,7 +143,24 @@ index d99e6c4..ba79519 100644
 +    }
 +}
 +
-+/** Adds the small pieces' triangles near the player to polys[0, count) as they are, walls and tops. Returns the new count. */
++/**
++ * Adds to out the building's drawn faces near the player that he could stand on: the game gave most roofs no floor, so he
++ * fell into the house. What rises beside him is left to UseModelWalls.
++ */
++void GatherRoofs(CFrame *frame, const CBoxVu0 &box, const float *pos, std::vector<SolidTri> &out) {
++    const std::size_t first = out.size();
++    GatherSolid(frame, box, out);
++    out.erase(std::remove_if(out.begin() + first, out.end(), [&](const SolidTri &t) {
++        const float ax = t.v[1][0] - t.v[0][0], ay = t.v[1][1] - t.v[0][1], az = t.v[1][2] - t.v[0][2];
++        const float bx = t.v[2][0] - t.v[0][0], by = t.v[2][1] - t.v[0][1], bz = t.v[2][2] - t.v[0][2];
++        const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
++        // A steep gable that starts at or under his feet holds him too (BodyFits already keeps him out of it from the side).
++        const float flat = t.lo[1] <= pos[1] + 4.0f ? 0.1f : 0.5f;
++        return std::fabs(ny) <= flat * std::sqrt(nx * nx + ny * ny + nz * nz);
++    }), out.end());
++}
++
++/** Adds the small pieces' triangles near the player to polys[0, count) as they are, walls and tops, and the roofs. Returns the new count. */
 +int AddProps(CEditGround *ground, CCPoly *polys, int count, const float *pos) {
 +    static std::vector<SolidTri> props;
 +    props.clear();
@@ -160,17 +178,23 @@ index d99e6c4..ba79519 100644
 +            part.frame[0]->SetPosition(part.pos);
 +            part.frame[0]->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
 +            GatherProps(part.frame[0], box, props);
++            GatherRoofs(part.frame[0], box, pos, props);
 +        }
 +    }
 +    for (CMapParts &fixed : ground->fixed_parts) {
 +        if (fixed.handle < 0) {
 +            continue;
 +        }
++        const float width = std::max(fixed.bound.max[0] - fixed.bound.min[0], fixed.bound.max[2] - fixed.bound.min[2]);
++        const bool  roofs = width < kBuildingWide && fixed.CheckBox2(&box);
 +        for (CFrame *frame : fixed.frame) {  // a fixed part's frames are separate pieces of the town, not LODs
 +            if (frame != nullptr) {
 +                frame->SetPosition(fixed.pos);
 +                frame->SetRotation(fixed.rotation.x, fixed.rotation.y, fixed.rotation.z);
 +                GatherProps(frame, box, props);
++                if (roofs) {
++                    GatherRoofs(frame, box, pos, props);
++                }
 +            }
 +        }
 +    }
@@ -201,7 +225,7 @@ index d99e6c4..ba79519 100644
  /**
   * CEditGround::PickUpPoly at the player, except that buildings and bridges (Georama parts and the
   * town's fixed buildings, such as the Mayor's house in Norune) use UseModelWalls.
-@@ -1872,6 +2050,7 @@ int TownPickUpPoly(CEditGround *ground, CCPoly *polys, const float *pos) {
+@@ -1872,6 +2074,7 @@ int TownPickUpPoly(CEditGround *ground, CCPoly *polys, const float *pos) {
              }
          }
      }
