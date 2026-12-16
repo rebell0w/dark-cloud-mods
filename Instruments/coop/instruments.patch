@@ -135,6 +135,32 @@ index 5b6c5e6..bb8c045 100644
  
      CurWheel().held = pad.buttons;
  
+diff --git a/port/src/coop/netplay.cpp b/port/src/coop/netplay.cpp
+index 5ef5c28..6dc6789 100644
+--- a/port/src/coop/netplay.cpp
++++ b/port/src/coop/netplay.cpp
+@@ -3998,6 +3998,10 @@ void NetplayTakeAnswerPress(coop::MaybePlayer player, std::uint16_t buttons) {
+     StripAnswerTaken();
+ }
+ 
++namespace dc::game {
++bool InstrumentHeld(); // Instruments mod (game/instrument.cpp): Toan's instrument is out
++}
++
+ bool NetplayPlayerPad(coop::MaybePlayer player, InputPadState &out) {
+     if (!g_link.up || player.none()) {
+         return false;
+@@ -4006,6 +4010,10 @@ bool NetplayPlayerPad(coop::MaybePlayer player, InputPadState &out) {
+     if (!NetplayMutated("answer_press_reaches_game")) {
+         out.buttons &= (std::uint16_t) ~g_answer_taken[player.get().slot()]; // coop-hookpads
+     }
++    if (player == coop::kHost && dc::game::InstrumentHeld()) { // Instruments mod: the pad plays the instrument: at rest for all else
++        out.buttons = 0;
++        out.left_x = out.left_y = out.right_x = out.right_y = 0x80;
++    }
+     return true;
+ }
+ 
 diff --git a/port/src/coop/netplay_cmd.hpp b/port/src/coop/netplay_cmd.hpp
 index 592fb1d..69e2966 100644
 --- a/port/src/coop/netplay_cmd.hpp
@@ -209,7 +235,7 @@ index 7b99339..b1ce892 100644
              status->extended_id = 0;
              std::copy(std::begin(kAligned), std::end(kAligned), status->actuator);
          }
-+        if (port == 0) {
++        if (port == 0 && g_fed == nullptr) { // (a player's own pad fed through here, PadUpdateFrom, is not the game's: no second read)
 +            InstrumentPad(status); // Instruments mod: Toan's pad (every copy agreed on it) plays his instrument while it is out
 +        }
          return 0;
@@ -219,7 +245,7 @@ index 7b99339..b1ce892 100644
          status->right_x = 128;
      }
  
-+    if (port == 0) {
++    if (port == 0 && g_fed == nullptr) {
 +        InstrumentPad(status); // Instruments mod: the pad plays the instrument while it is out
 +    }
 +
@@ -257,7 +283,7 @@ index f4ef0ff..3424138 100644
      if (state->look_at != 0) {
          if (state->look_target != nullptr) {
 diff --git a/port/src/game/instrument.cpp b/port/src/game/instrument.cpp
-index 89be15a..e281715 100644
+index 89be15a..2d4536b 100644
 --- a/port/src/game/instrument.cpp
 +++ b/port/src/game/instrument.cpp
 @@ -35,6 +35,8 @@
@@ -269,7 +295,82 @@ index 89be15a..e281715 100644
  
  namespace dc::game {
  
-@@ -599,6 +601,9 @@ bool Repeat(bool held, int &frames) {
+@@ -88,11 +90,30 @@ struct Instrument {
+     std::string holds;   // what Toan holds (look.json family)
+ };
+ 
+-struct State {
++// Co-op: what decides what the game does (whether Toan's instrument is out, the tune and songs so far, the meter), alike on
++// every copy: compared, and carried to a friend who joins. S, the rest, is each PC's own (coop/snapshot-allow.txt).
++struct Shared {
+     bool out = false;
++    int  frames = 0;
++    int  pad_prev = 0;
++    bool was_in_town = true;
++    int  visit = 0;
++    int  heard[8] = {}; // scale notes played lately (0-6), for the songs
++    int  heard_count = 0;
++    int  heard_frame = 0;
++    float harmony = 0;
++    int  busk_notes = 0;
++    int  busk_total = 0;
++    std::array<std::uint64_t, kSongs.size()> sung{};
++} C;
++
++struct State {
++    bool &out = C.out;
++    bool  shown = false; // this copy's Toan holds it (a joiner takes `out` over from the host)
++    int   player = 0;    // who this copy played last frame (NetplayLocalPlayer)
+     bool may_play = false;
+     bool pad_used = false; // the hints show the pad's buttons, else the keyboard's
+-    int  frames = 0;
++    int  &frames = C.frames;
+ 
+     const audio::Bank                 *bank_seen = nullptr;
+     std::shared_ptr<const audio::Bank> bank; // held while bound to the port
+@@ -112,7 +133,7 @@ struct State {
+     std::array<int, kNoteKeys> pad_note{};
+     std::array<int, kNoteKeys> key_note{};
+     std::array<bool, kWheel>   key_chord{};
+-    int                        pad_prev = 0;
++    int                        &pad_prev = C.pad_prev;
+     bool                       stick_armed = true;
+     bool                       stick_chord = false; // the left stick holds the chord (not a number key)
+     bool                       touching = false;
+@@ -130,17 +151,16 @@ struct State {
+     int                        slot = 0;   // the sound slot of the music he plays along with
+ 
+     bool                         town = false, dungeon = false;
+-    std::vector<int>             heard;         // scale notes played lately (0-6), for the songs
+-    int                          heard_frame = 0;
+-    float                        harmony = 0;   // 0 .. 1: how well in time with the music he has been playing
++    int                          &heard_frame = C.heard_frame;
++    float                        &harmony = C.harmony;   // 0 .. 1: how well in time with the music he has been playing
+     int                          beat_flash = 0; // frames the meter glows after a note on the beat
+-    std::array<std::uint64_t, kSongs.size()> sung{}; // the floor each song was last sung on (FloorKey)
+-    int                          visit = 0;      // dungeon trips: a floor sung on stays sung until the next trip
+-    bool                         was_in_town = true;
++    std::array<std::uint64_t, kSongs.size()> &sung = C.sung; // the floor each song was last sung on (FloorKey)
++    int                          &visit = C.visit;      // dungeon trips: a floor sung on stays sung until the next trip
++    bool                         &was_in_town = C.was_in_town;
+     float                        duck = 1.0f;    // the music's loudness under his playing: fades out and back in
+     int                          ducked_port = -1;
+-    int                          busk_notes = 0; // good notes towards the next tip
+-    int                          busk_total = 0; // Gilda tipped since the last dungeon trip
++    int                          &busk_notes = C.busk_notes; // good notes towards the next tip
++    int                          &busk_total = C.busk_total; // Gilda tipped since the last dungeon trip
+     std::vector<std::pair<int, int>> flourish;   // {frame, note}: on when positive, off when negative
+ } S;
+ 
+@@ -374,6 +394,7 @@ void UseCurrent() {
+ 
+ // Shows the current instrument in Toan's hands, or none while put away.
+ void ShowHeld() {
++    S.shown = S.out;
+     InstrumentLookSet(S.out && !S.instruments.empty() ? S.instruments[S.current].holds.c_str() : nullptr);
+ }
+ 
+@@ -599,6 +620,9 @@ bool Repeat(bool held, int &frames) {
  }
  
  void Keyboard() {
@@ -279,7 +380,17 @@ index 89be15a..e281715 100644
      if (Pressed("P", S.toggle_key)) {
          if (S.out) {
              PutAway();
-@@ -760,16 +765,44 @@ void Flourish(std::initializer_list<int> degrees) {
+@@ -684,6 +708,9 @@ void Draw() {
+         }
+         return;
+     }
++    if (NetplayLocalPlayer() > 1) { // co-op: player 1 plays it: the wheel and the hints are on that screen alone
++        return;
++    }
+     // The chord wheel, bottom right: the slot the stick (or number key) holds is lit.
+     constexpr int   kCx = 560, kCy = 362, kRadius = 50;
+     ui::TrackerWindow::DrawDark(kCx - 74, kCy - 74, 148, 44 + (148 - 44) * 16 / 22, 0x70);
+@@ -760,16 +787,44 @@ void Flourish(std::initializer_list<int> degrees) {
  
  // How a note or strum sits with the music's beat: on a beat or half beat it fills the harmony, off it drains a little.
  // In a town, playing well in time draws tips from whoever is listening.
@@ -326,7 +437,76 @@ index 89be15a..e281715 100644
                                              0xFFFF - static_cast<int>(status.money)});
              if (tip > 0) {
                  status.money = static_cast<u16>(status.money + tip);
-@@ -993,6 +1026,9 @@ void InstrumentFrame(bool town, bool dungeon) {
+@@ -848,21 +903,22 @@ void Sing(int index) {
+ void Heard(int note) {
+     Timed();
+     if (S.frames - S.heard_frame > 150) {
+-        S.heard.clear(); // a pause of over two seconds starts a new tune
++        C.heard_count = 0; // a pause of over two seconds starts a new tune
+     }
+     S.heard_frame = S.frames;
+-    S.heard.push_back(note % 7);
+-    if (S.heard.size() > 8) {
+-        S.heard.erase(S.heard.begin());
++    if (C.heard_count == static_cast<int>(std::size(C.heard))) {
++        std::copy(std::begin(C.heard) + 1, std::end(C.heard), std::begin(C.heard));
++        C.heard_count--;
+     }
++    C.heard[C.heard_count++] = note % 7;
+     for (int i = 0; i < static_cast<int>(kSongs.size()); i++) {
+         const Song &song = kSongs[i];
+-        if (!Known(song) || S.heard.size() < song.notes.size()) {
++        if (!Known(song) || C.heard_count < static_cast<int>(song.notes.size())) {
+             continue;
+         }
+-        if (std::equal(song.notes.begin(), song.notes.end(), S.heard.end() - song.notes.size(),
++        if (std::equal(song.notes.begin(), song.notes.end(), C.heard + C.heard_count - song.notes.size(),
+                        [](int want, int got) { return want % 7 == got; })) {
+-            S.heard.clear();
++            C.heard_count = 0;
+             Sing(i);
+             return;
+         }
+@@ -874,8 +930,8 @@ int Matched(const Song &song) {
+     if (S.frames - S.heard_frame > 150) {
+         return 0;
+     }
+-    for (int k = std::min<int>(S.heard.size(), song.notes.size() - 1); k > 0; k--) {
+-        if (std::equal(song.notes.begin(), song.notes.begin() + k, S.heard.end() - k,
++    for (int k = std::min<int>(C.heard_count, song.notes.size() - 1); k > 0; k--) {
++        if (std::equal(song.notes.begin(), song.notes.begin() + k, C.heard + C.heard_count - k,
+                        [](int want, int got) { return want % 7 == got; })) {
+             return k;
+         }
+@@ -918,7 +974,7 @@ void StepSongs() {
+ // The songbook, left: the songs he knows, their notes as the keys (or numbers, on the pad) that play them, lit as
+ // they are played; above, the harmony meter.
+ void DrawSongbook() {
+-    if (!S.out) {
++    if (!S.out || NetplayLocalPlayer() > 1) {
+         return;
+     }
+     constexpr int kX = 8, kY = 150, kW = 210;
+@@ -983,6 +1039,18 @@ void InstrumentFrame(bool town, bool dungeon) {
+     if (S.out && !may_play) {
+         PutAway(); // an event, a menu or a new place took over
+     }
++    if (S.out && S.player > 1 && NetplayLocalPlayer() == 0) { // co-op: player 1 is gone, and this copy's own player is not playing
++        PutAway();
++    }
++    S.player = NetplayLocalPlayer();
++    if (S.shown != S.out) { // co-op: the state taken over from another copy had it out (or put away) and this one's had not
++        Mute();
++        S.pad_note.fill(-1);
++        if (S.out) {
++            UseCurrent();
++        }
++        ShowHeld();
++    }
+     Keyboard();
+     if (g_midi_played.exchange(false) && S.out) {
+         InstrumentLookPlayed();
+@@ -993,6 +1061,9 @@ void InstrumentFrame(bool town, bool dungeon) {
          midi.swap(g_midi_notes);
      }
      for (const int note : midi) { // a key's note in the scale, any octave, is heard as that note of the scale
@@ -336,7 +516,7 @@ index 89be15a..e281715 100644
          const auto at = std::ranges::find(Scale(), ((note - S.tonic) % 12 + 12) % 12);
          if (S.out && at != Scale().end()) {
              Heard(static_cast<int>(at - Scale().begin()));
-@@ -1013,6 +1049,10 @@ void InstrumentFrame(bool town, bool dungeon) {
+@@ -1013,6 +1084,10 @@ void InstrumentFrame(bool town, bool dungeon) {
      DrawSongbook();
  }
  
@@ -347,7 +527,7 @@ index 89be15a..e281715 100644
  void InstrumentPad(PAD_STATUS *status) {
      const int buttons = status->button;
      const int pressed = buttons & ~S.pad_prev;
-@@ -1061,7 +1101,7 @@ void InstrumentPad(PAD_STATUS *status) {
+@@ -1061,7 +1136,7 @@ void InstrumentPad(PAD_STATUS *status) {
              S.stick_armed = true;
          }
          float tx = 0, ty = 0;
