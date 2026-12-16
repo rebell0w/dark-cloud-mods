@@ -1,6 +1,7 @@
-# Georama Plus in co-op: out of the state the players' games compare. Its extra parts' progress and placements (g_towns)
-# travel as the carried part "georama plus" (georama_plus_parts.cpp); the rest holds heap memory, is only for drawing or is
-# a log switch. Building with the mod's mouse, undo and zoom is off in co-op (georama_plus.patch is left out), so S stays unused.
+# Georama Plus in co-op: out of the state the players' games compare. Where its extra parts stand is in the save data's own
+# town lists, which co-op compares and syncs; g_towns holds the data's part definitions (heap memory) and counts made from
+# those lists anew on every read. The rest holds heap memory, is only for drawing or is a log switch. Building with the mod's
+# mouse, undo and zoom is off in co-op (georama_plus.patch is left out), so S stays unused.
 !ps2:dc::game::(anonymous_namespace)::g_towns
 !ps2:dc::game::(anonymous_namespace)::S
 !ps2:*GeoramaPlusPartArchive(*)::records

@@ -41,9 +41,9 @@ They stand solid like the game's parts, and each has its own picture and descrip
 - A town still holds at most 128 placed objects.
 - In Norune, road on the two plots under the Mayor's gate steps runs up to the bottom step instead of
   stopping short of it.
-- Co-op (the modded co-op build): everyone sees the host's new parts where the host placed them (Matataki's
-  fishing buildings too). Place and move them in single player; in co-op they can't be placed, picked up or
-  put away, and the mouse building, undo, zoom and grid are off (co-op's own Georama runs as it is).
+- Co-op (the modded co-op build): every player can place, move, turn and put away the new parts (Matataki's
+  fishing buildings too), and everyone sees them at once. The mouse building, undo, zoom and grid are off in
+  co-op (co-op's own Georama runs as it is).
 
 Needs a rebuild: press **Build & Play** in the Mod Manager after turning it on.
 

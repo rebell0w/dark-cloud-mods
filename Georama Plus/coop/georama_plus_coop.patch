@@ -1,29 +1,143 @@
+--- a/port/include/game/georama_plus.hpp
++++ b/port/include/game/georama_plus.hpp
+@@ -1,7 +1,7 @@
+ #pragma once
+ 
+ #include <filesystem>
+-#include <span>
++#include <vector>
+ 
+ namespace dc::game {
+ 
+@@ -16,6 +16,7 @@
+ struct EDIT_PARTS_ATRA;
+ struct SV_EDIT_PARTS_INFO;
+ struct SV_GRD_PART;
++class CSaveData;
+ 
+ /** Plots retail saves and scripts know. */
+ inline constexpr int kGeoramaRetailPlots = 24;
+@@ -32,10 +33,11 @@
+ /** The player's progress on a mod plot (24-39), kept beside the save. */
+ SV_EDIT_PARTS_INFO *GeoramaPlusExtraInfo(int georama, int plot);
+ 
+-/** Placements of mod plots on the town map, kept beside the save (the save's own list stays retail). */
+-void                         GeoramaPlusExtraPlacedClear(int georama);
+-void                         GeoramaPlusExtraPlacedAdd(int georama, const SV_GRD_PART &record);
+-std::span<const SV_GRD_PART> GeoramaPlusExtraPlaced(int georama);
++/** Co-op: the placements of mod plots in the town's own list of placed parts (the save data's, as the sync takes it). */
++std::vector<SV_GRD_PART> GeoramaPlusExtraPlaced(int georama);
++
++/** Co-op: takes them out of a save that goes to disk (they go beside it, in georama_plus.json). */
++void GeoramaPlusExtraStrip(CSaveData &save);
+ 
+ /**
+  * The part record of a prop: gedit/eNN/<name>.pts in the data, for a part the town's scene.scn doesn't have (null
+--- a/port/src/coop/coop_georama_own.cpp
++++ b/port/src/coop/coop_georama_own.cpp
+@@ -405,7 +405,10 @@
+ int PlacedParts() {
+     int placed = 0;
+ 
+-    for (int i = 0; i < EditPartsInfo.parts_max && i < 24; i++) {
++    for (int i = 0; i < kGeoramaPlots; i++) { // (Georama Plus: its plots, 24 on, are past the catalogue's count)
++        if (i >= EditPartsInfo.parts_max && i < kGeoramaRetailPlots) {
++            continue;
++        }
+         if (EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i)) {
+             placed += info->placed;
+         }
+@@ -571,7 +574,7 @@
+ COOP_LOCAL(g_reserved_count, "a step's: none again by its end");
+ 
+ void Reserve(int part) {
+-    EDITPARTS_INFO *info = part >= 0 && part < 24 ? EditPartsInfo.GetPartsInfo(part) : nullptr;
++    EDITPARTS_INFO *info = part >= 0 && part < kGeoramaPlots ? EditPartsInfo.GetPartsInfo(part) : nullptr;
+ 
+     if (g_reserved_count >= coop::kMaxPlayers || info == nullptr || Mutated("georama_no_reserve")) {
+         return;
+@@ -2409,7 +2412,7 @@
+     p1_ticks = GeoramaStepPlayer() != kOwnPlayer ? p1_ticks : TownBuilds() ? p1_ticks + 1 : 0; // (once a tick: in player 2's)
+ 
+     if (GeoramaStepPlayer() == kOwnPlayer && !p1_done && p1_ticks == 30 && TestEnvInt("DC_COOP_TEST_P1_PLACE", 0) != 0 && coop::TownPartnerShown(nullptr, nullptr)) {
+-        for (int i = 0; i < EditPartsInfo.parts_max && i < 24; i++) {
++        for (int i = TestEnvInt("DC_COOP_TEST_PLOT", 0); i < kGeoramaPlots; i++) { // (Georama Plus mod: 24 up its own)
+             EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
+ 
+             if (info != nullptr && info->header != nullptr && info->width > 0) {
+@@ -2500,7 +2503,7 @@
+     static const int test_place = TestEnvInt("DC_COOP_P2GEORAMA_TEST_PLACE", 0);
+ 
+     if ((g_own.ticks == 60 || (test_place == 2 && g_own.ticks == 400)) && g_own.menu == 0 && test_place != 0) {
+-        for (int i = 0; i < EditPartsInfo.parts_max && i < 24; i++) {
++        for (int i = TestEnvInt("DC_COOP_TEST_PLOT", 0); i < kGeoramaPlots; i++) { // (Georama Plus mod: 24 up its own)
+             EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
+ 
+             if (info != nullptr && info->header != nullptr && info->width > 0) {
+--- a/port/src/coop/coop_worlds.cpp
++++ b/port/src/coop/coop_worlds.cpp
+@@ -5090,7 +5090,7 @@
+     int placed = -1;
+ 
+     *plot = -1;
+-    for (int i = first; i < 24 && *plot < 0; i++) {
++    for (int i = first; i < kGeoramaPlots && *plot < 0; i++) {
+         EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
+ 
+         if (info != nullptr && info->header != nullptr && info->width > 0 && pEditGround->plot_parts[i].handle >= 0 &&
+@@ -5141,7 +5141,7 @@
+     for (int i = 0; i < n; i++) {
+         CVector3_f_ at{};
+ 
+-        got += PlaceFirstBuilding(&plot, &at) >= 0;
++        got += PlaceFirstBuilding(&plot, &at, TestEnvInt("DC_COOP_TEST_PLOT", 0)) >= 0; // (Georama Plus mod: 24 up its own)
+     }
+     EditPartsObjectOnOff();
+     pEditGround->MakePartsBox();
+@@ -5190,7 +5190,7 @@
+         list += part;
+     }
+     list += "; counted";
+-    for (int i = 0; i < 24; i++) {
++    for (int i = 0; i < kGeoramaPlots; i++) {
+         if (const SV_EDIT_PARTS_INFO *info = SaveData->GetEditPartsInfo(town, i); info != nullptr && info->placed != 0) {
+             std::snprintf(part, sizeof part, " %d:%d", i, (int) info->placed);
+             list += part;
 --- a/port/src/game/editground.cpp
 +++ b/port/src/game/editground.cpp
-@@ -373,6 +373,11 @@
+@@ -1735,8 +1735,6 @@
  
-     CMapParts *target = &parts[parts_id];
+     int saved = 0;
  
-+    // Georama Plus in co-op: its parts stand as the host placed them; none is picked up or put away.
-+    if (target->parts_no >= kGeoramaRetailPlots) {
-+        return -1;
-+    }
-+
-     if (CheckDelete(area, target, x, y, z) != 0) {
-         return -1;
+-    GeoramaPlusExtraPlacedClear(town);
+-
+     for (CMapParts &object : parts) {
+         int parts_id = object.handle;
+ 
+@@ -1757,12 +1755,6 @@
+ 
+         object.GetPosition(position);
+ 
+-        // Georama Plus: parts past retail's are saved beside the save.
+-        if (parts_id >= kGeoramaRetailPlots) {
+-            GeoramaPlusExtraPlacedAdd(town, {static_cast<s16>(parts_id), static_cast<s16>(object.rot_y), position[0], position[1], position[2]});
+-            continue;
+-        }
+-
+         SV_GRD_PART &record = records[saved++];
+         record.part_id = parts_id;
+         record.rot_y = object.rot_y;
+@@ -1803,10 +1795,6 @@
+         records[i].pos_z = saved[i].pos_z;
      }
---- a/port/src/game/editloop.cpp
-+++ b/port/src/game/editloop.cpp
-@@ -5565,7 +5565,8 @@
-             sound_id = 333;
-         }
  
--        int plot = pEditGround->SetMapParts(NowSelectParts, parts_pos[0], parts_pos[1], parts_pos[2], NowSelectAngle);
-+        // Georama Plus in co-op: its own parts (24-39) are not placed; the host's layout stands as it is.
-+        int plot = NowSelectParts >= kGeoramaRetailPlots ? -1 : pEditGround->SetMapParts(NowSelectParts, parts_pos[0], parts_pos[1], parts_pos[2], NowSelectAngle);
- 
-         if (plot >= 0) {
-             pEditGround->SetBuildEffect(plot);
+-    for (const SV_GRD_PART &extra : GeoramaPlusExtraPlaced(town)) {
+-        records[count++] = extra;
+-    }
+-
+     header->count = count;
+     records[count].part_id = -1;
+     records[count].rot_y = -1;
 --- a/port/src/game/georama_plus.cpp
 +++ b/port/src/game/georama_plus.cpp
 @@ -110,7 +110,7 @@
@@ -37,16 +151,51 @@
          S.mouse = true;
 --- a/port/src/game/georama_plus_parts.cpp
 +++ b/port/src/game/georama_plus_parts.cpp
-@@ -42,6 +42,7 @@
- #include "platform/paths.hpp"
- #include "platform/vfs.hpp"
- #include "savedata.hpp"
-+#include "coop/coop_state.hpp" // co-op: the carried part
+@@ -15,6 +15,9 @@
+ //   the town's scene.scn doesn't have.
+ // - The player's progress on them and where they stand: georama_plus.json beside each save slot, written and read
+ //   with the quests' file (quest/host.cpp), so the save keeps only retail plots and still loads without the mod.
++// - Co-op: while playing, where they stand is in the town's own list in the save data (part_id 24-39 beside retail's), so
++//   co-op's sync takes them between players like the game's parts. Only the files differ: memorycardaccess.cpp's BuildImage
++//   takes them out of the save's image (GeoramaPlusExtraStrip), and a load puts georama_plus.json's back.
  
- namespace dc::game {
+ #include "georama_plus.hpp"
  
-@@ -281,17 +282,11 @@
-     return &g_towns[georama].info[plot - kGeoramaRetailPlots];
+@@ -26,6 +29,7 @@
+ #include <format>
+ #include <map>
+ #include <fstream>
++#include <iterator>
+ #include <memory>
+ #include <print>
+ #include <string>
+@@ -52,13 +56,13 @@
+ constexpr const char *kSaveFile = "georama_plus.json";
+ constexpr int         kSaveSchema = 1;
+ constexpr int         kTowns = 6;
++constexpr int         kMostPlaced = 128; // parts a town's ground holds (CEditGround::parts)
+ 
+ struct Town {
+     bool                                                read = false; // its georama_plus.json was looked for
+     std::array<EDIT_PARTS_ATRA, kGeoramaExtraPlots>     atra{};
+     std::array<SV_EDIT_PARTS_INFO, kGeoramaExtraPlots>  info{};
+     std::array<std::string, kGeoramaExtraPlots>         image; // menu picture (a PNG in the data), or none
+-    std::vector<SV_GRD_PART>                            placed;
+ };
+ 
+ std::array<Town, kTowns> g_towns;
+@@ -278,33 +282,54 @@
+         return nullptr;
+     }
+ 
+-    return &g_towns[georama].info[plot - kGeoramaRetailPlots];
++    // Co-op: nothing here is each copy's own: the stock is the data's, how many stand is the town's list's.
++    SV_EDIT_PARTS_INFO &info = g_towns[georama].info[plot - kGeoramaRetailPlots];
++    const auto          placed = GeoramaPlusExtraPlaced(georama);
++    info = FreshInfo();
++    info.stock = static_cast<s16>(TownData(georama).atra[plot - kGeoramaRetailPlots].max);
++    info.placed = static_cast<s16>(std::ranges::count(placed, plot, &SV_GRD_PART::part_id));
++    return &info;
  }
  
 -void GeoramaPlusExtraPlacedClear(int georama) {
@@ -54,46 +203,112 @@
 -        g_towns[georama].placed.clear();
 -    }
 -}
-+// Co-op: the placements are the host's, read-only (no part of the mod's is placed or taken up there), so the town's save
-+// (CEditGround::Save) leaves them as they are instead of making them again from the ground.
-+void GeoramaPlusExtraPlacedClear(int /*georama*/) {}
++std::vector<SV_GRD_PART> GeoramaPlusExtraPlaced(int georama) {
++    std::vector<SV_GRD_PART> extra;
  
 -void GeoramaPlusExtraPlacedAdd(int georama, const SV_GRD_PART &record) {
 -    if (ValidTown(georama)) {
 -        g_towns[georama].placed.push_back(record);
--    }
--}
-+void GeoramaPlusExtraPlacedAdd(int /*georama*/, const SV_GRD_PART & /*record*/) {}
++    if (ValidTown(georama) && SaveData != nullptr) {
++        int                count = 0;
++        const SV_GRD_PART *parts = SaveData->GetParts(georama, &count);
++        std::copy_if(parts, parts + count, std::back_inserter(extra), [](const SV_GRD_PART &part) { return part.part_id >= kGeoramaRetailPlots; });
+     }
++
++    return extra;
+ }
  
- std::span<const SV_GRD_PART> GeoramaPlusExtraPlaced(int georama) {
-     if (!ValidTown(georama)) {
-@@ -418,6 +413,29 @@
+-std::span<const SV_GRD_PART> GeoramaPlusExtraPlaced(int georama) {
+-    if (!ValidTown(georama)) {
+-        return {};
+-    }
++// The extra parts out of a save's own lists (each packed, ended by its first empty place).
++void GeoramaPlusExtraStrip(CSaveData &save) {
++    for (int georama = 0; georama < kTowns; georama++) {
++        SV_GEORAMA_DATA &town = *save.GetGrdData(georama);
++        int              kept = 0;
+ 
+-    return g_towns[georama].placed;
++        for (SV_GRD_PART &part : town.placed_parts) {
++            if (part.part_id < 0) {
++                break;
++            }
++            if (part.part_id < kGeoramaRetailPlots) {
++                town.placed_parts[kept++] = part;
++            }
++        }
++        for (; kept < static_cast<int>(std::size(town.placed_parts)) && town.placed_parts[kept].part_id >= 0; kept++) {
++            town.placed_parts[kept] = {-1, -1, 0.0f, 0.0f, 0.0f};
++        }
++    }
+ }
+ 
+ void GeoramaPlusNewGame() {
+     for (Town &town : g_towns) {
+         town.info.fill(FreshInfo());
+-        town.placed.clear();
++    }
++
++    if (SaveData != nullptr) {
++        GeoramaPlusExtraStrip(*SaveData);
      }
  }
  
-+// Co-op: georama_plus.json's content as a carried part, so a joining copy, a resync and a catch-up take the host's extra parts
-+// (their progress and where they stand) and the alike start's digest compares them.
-+std::string CarriedText() { return ToJson().dump(); }
-+
-+std::uint32_t CarriedHash() {
-+    std::uint32_t hash = 2166136261u;
-+    for (const unsigned char c : CarriedText()) {
-+        hash = (hash ^ c) * 16777619u;
-+    }
-+    return hash;
-+}
-+
-+void CarriedTake(std::vector<unsigned char> &out) {
-+    const std::string text = CarriedText();
-+    out.assign(text.begin(), text.end());
-+}
-+
-+void CarriedPut(const unsigned char *data, std::size_t size) {
-+    FromJson(Json::parse(data, data + size, nullptr, false), "co-op (the host's Georama Plus parts)");
-+}
-+
-+COOP_STATE("georama plus", .order = 57, .carried_hash = CarriedHash, .carried_take = CarriedTake, .carried_put = CarriedPut);
-+
- } // namespace
+@@ -315,11 +340,10 @@
+     Json towns = Json::array();
  
- void GeoramaPlusSaveFile(const std::filesystem::path &save_directory) {
+     for (int georama = 0; georama < kTowns; georama++) {
+-        const Town &town = g_towns[georama];
+-        Json        parts = Json::object();
++        Json parts = Json::object();
+ 
+         for (int i = 0; i < kGeoramaExtraPlots; i++) {
+-            const SV_EDIT_PARTS_INFO &info = town.info[i];
++            const SV_EDIT_PARTS_INFO &info = *GeoramaPlusExtraInfo(georama, i + kGeoramaRetailPlots);
+             const SV_EDIT_PARTS_INFO  fresh = FreshInfo();
+ 
+             if (std::memcmp(&info, &fresh, sizeof(info)) == 0) {
+@@ -343,7 +367,7 @@
+ 
+         Json placed = Json::array();
+ 
+-        for (const SV_GRD_PART &record : town.placed) {
++        for (const SV_GRD_PART &record : GeoramaPlusExtraPlaced(georama)) {
+             placed.push_back({record.part_id, record.rot_y, record.pos_x, record.pos_y, record.pos_z});
+         }
+ 
+@@ -411,8 +435,14 @@
+                     continue;
+                 }
+ 
+-                town.placed.push_back({static_cast<s16>(plot), static_cast<s16>(record[1].get<int>()), record[2].get<float>(),
+-                                       record[3].get<float>(), record[4].get<float>()});
++                int          count = 0;
++                SV_GRD_PART *list = SaveData != nullptr ? SaveData->GetParts(georama, &count) : nullptr;
++
++                if (list != nullptr && count < kMostPlaced) {
++                    list[count] = {static_cast<s16>(plot), static_cast<s16>(record[1].get<int>()), record[2].get<float>(), record[3].get<float>(),
++                                   record[4].get<float>()};
++                    list[count + 1].part_id = -1;
++                }
+             }
+         }
+     }
+--- a/port/src/game/memorycardaccess.cpp
++++ b/port/src/game/memorycardaccess.cpp
+@@ -28,6 +28,7 @@
+ #include "coop/coop_party.hpp"     // coop-party
+ #include "coop/coop_fullmenu.hpp"  // coop-apartsync
+ #include "savedata.hpp"
++#include "georama_plus.hpp"
+ 
+ namespace dc::game {
+ 
+@@ -99,6 +100,7 @@
+     auto *save = reinterpret_cast<CSaveData *>(image);
+     std::memcpy(save, SaveData, sizeof(CSaveData));
+     ExtraDungeonsPrepareImage(save); // More Dungeons
++    GeoramaPlusExtraStrip(*save); // Georama Plus: its parts stay beside the save (georama_plus.json)
+     CoopDebugLoanScrub(save); // Jep (co-op), coop-debugunlock: debug mode's lent members never in the save
+     GameOptionsClear(*save);
+     save->ConvertConfig(&sys_config);
