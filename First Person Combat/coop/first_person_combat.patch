@@ -183,7 +183,7 @@ index e329917..42e2d6a 100644
 -        if (CurCombat().aiming && !Mutated("aim")) {
 +        if (CurCombat().aiming && first_person) { // First Person Combat: the right stick looks, as in EyeCamera; the left one walks (Walk)
 +            CurCombat().aim_yaw -= 0.02f * Stick(pad.right_x);
-+            CurCombat().aim_pitch = std::clamp(CurCombat().aim_pitch + 0.02f * Stick(pad.right_y), -0.65f, 1.0f);
++            CurCombat().aim_pitch = std::clamp(CurCombat().aim_pitch - 0.02f * Stick(pad.right_y), -0.65f, 1.0f);
 +        } else if (CurCombat().aiming && !Mutated("aim")) {
              CurCombat().aim_yaw += 0.02f * Stick(pad.left_x);
              CurCombat().aim_pitch = std::clamp(CurCombat().aim_pitch - 0.02f * Stick(pad.left_y), -0.65f, 1.0f);
@@ -324,7 +324,7 @@ index 06c38df..33c63c4 100644
 -    float stick_y = walking ? 0.0f : -GamePad.GetLYf();
 +    // First Person Combat: the right stick looks; the left one walks (DunMoveChara's eye camera task).
 +    float stick_x = GamePad.GetRXf();
-+    float stick_y = -GamePad.GetRYf();
++    float stick_y = !NetplayLinkUp() && ConfigGet().first_person_invert_y ? -GamePad.GetRYf() : GamePad.GetRYf(); // (linked: FirstPersonAimPad)
  
      if (stick_x > 0.0f) {
          float rate = 0.02f;
@@ -521,3 +521,44 @@ index 6b4c529..82880e8 100644
  }
  
  } // namespace dc::test
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -723,6 +723,8 @@
+                                       "\"Invert Stick X\"\nFlips the camera's\nleft and right."),
+     OnOffRow<&Config::stick_invert_y>("input.stick_invert_y", "Invert Stick Y",
+                                       "\"Invert Stick Y\"\nFlips the camera's\nup and down."),
++    OnOffRow<&Config::first_person_invert_y>("input.first_person_invert_y", "Invert First Person",
++                                             "\"Invert First Person\"\nStick up looks down in\nfirst person combat."),
+     SettingRow("input.gyro", "Gyro", "\"Gyro\"\nWhen tilting the pad\nturns the camera.", GyroCount, GyroChoice, SetGyro,
+                nullptr, "Off|Always|First Person|While Held"),
+     SettingRow("input.gyro_sensitivity", "Gyro Sensitivity", "\"Gyro Sensitivity\"\nHow fast tilting\nturns the camera.",
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -337,6 +337,9 @@
+     }
+     if (name == "input.stick_invert_y") {
+         return ReadBool(value, config.stick_invert_y);
++    }
++    if (name == "input.first_person_invert_y") {
++        return ReadBool(value, config.first_person_invert_y);
+     }
+     if (name == "input.gyro_invert_x") {
+         return ReadBool(value, config.gyro_invert_x);
+@@ -781,6 +784,7 @@
+     root["input"]["stick_sensitivity"] = Shortest(config.stick_sensitivity);
+     root["input"]["stick_invert_x"] = config.stick_invert_x;
+     root["input"]["stick_invert_y"] = config.stick_invert_y;
++    root["input"]["first_person_invert_y"] = config.first_person_invert_y;
+     root["input"]["gyro"] = std::string(kGyroNames[static_cast<std::size_t>(config.gyro)]);
+     root["input"]["gyro_sensitivity"] = Shortest(config.gyro_sensitivity);
+     root["input"]["gyro_invert_x"] = config.gyro_invert_x;
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -50,6 +50,7 @@
+     bool element_quick_select = true; // coop-dpadwheel (Jep 11-17): on by default, D-pad Up the element ring
+     bool chara_quick_select = true;   // coop-dpadwheel: D-pad Down opens the character ring (Select still does)
+     bool swap_keeps_lock_on = false;
++    bool first_person_invert_y = false; /**< input.first_person_invert_y: stick up looks down in First Person Combat. */
+     // game.coop: on a dungeon floor, the second controller walks a second party member (port/src/coop);
+     // coop: georama: in a town's build mode the two take turns with the editor (coop/coop_georama.hpp).
+     bool              coop = false;

@@ -11,6 +11,7 @@ Fight dungeon battles through your own eyes. R2 puts the camera at your characte
 Press **R2** on a dungeon floor to go to first person, and **R2** again to go back to the normal camera, facing where you looked.
 
 - Left stick or **WASD** walks and strafes, right stick or mouse looks.
+- Stick up looks up. Prefer it flipped? Turn on **Invert First Person** in Options > Controls (for first-person combat and the aiming view).
 - Menus, chests and messages keep first person; events, death and leaving the floor go back to the normal camera.
 
 ## Fight in first person

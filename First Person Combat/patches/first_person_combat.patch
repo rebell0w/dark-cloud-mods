@@ -56,7 +56,7 @@
 +        viewAngleV__2 += 0.3f * (std::clamp(pitch, -1.0f, 0.65f) - viewAngleV__2);
 +    } else {
 +        viewAngleH__2 = std::remainder(viewAngleH__2 - 0.045f * GamePad.GetRXf(), TWO_PI);
-+        viewAngleV__2 = std::clamp(viewAngleV__2 - 0.035f * GamePad.GetRYf(), -1.0f, 0.65f);
++        viewAngleV__2 = std::clamp(viewAngleV__2 + (ConfigGet().first_person_invert_y ? -0.035f : 0.035f) * GamePad.GetRYf(), -1.0f, 0.65f);
 +        viewAngleH__2 = MouseLookEyeAngleH(viewAngleH__2);
 +        viewAngleV__2 = MouseLookEyeAngleV(viewAngleV__2);
 +        // Locked on, the game already faces the target itself.
@@ -177,7 +177,7 @@
 -    float stick_y = walking ? 0.0f : -GamePad.GetLYf();
 +    // Combat first person: the right stick looks; the left one walks (DunMoveChara's eye camera task).
 +    float stick_x = GamePad.GetRXf();
-+    float stick_y = -GamePad.GetRYf();
++    float stick_y = ConfigGet().first_person_invert_y ? -GamePad.GetRYf() : GamePad.GetRYf();
  
      if (stick_x > 0.0f) {
 --- a/port/src/input/first_person_walk.cpp
@@ -231,3 +231,44 @@
 +    EXPECT_FLOAT_EQ(velocity[2], 0.0f);
  }
  
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -723,6 +723,8 @@
+                                       "\"Invert Stick X\"\nFlips the camera's\nleft and right."),
+     OnOffRow<&Config::stick_invert_y>("input.stick_invert_y", "Invert Stick Y",
+                                       "\"Invert Stick Y\"\nFlips the camera's\nup and down."),
++    OnOffRow<&Config::first_person_invert_y>("input.first_person_invert_y", "Invert First Person",
++                                             "\"Invert First Person\"\nStick up looks down in\nfirst person combat."),
+     SettingRow("input.gyro", "Gyro", "\"Gyro\"\nWhen tilting the pad\nturns the camera.", GyroCount, GyroChoice, SetGyro,
+                nullptr, "Off|Always|First Person|While Held"),
+     SettingRow("input.gyro_sensitivity", "Gyro Sensitivity", "\"Gyro Sensitivity\"\nHow fast tilting\nturns the camera.",
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -337,6 +337,9 @@
+     }
+     if (name == "input.stick_invert_y") {
+         return ReadBool(value, config.stick_invert_y);
++    }
++    if (name == "input.first_person_invert_y") {
++        return ReadBool(value, config.first_person_invert_y);
+     }
+     if (name == "input.gyro_invert_x") {
+         return ReadBool(value, config.gyro_invert_x);
+@@ -781,6 +784,7 @@
+     root["input"]["stick_sensitivity"] = Shortest(config.stick_sensitivity);
+     root["input"]["stick_invert_x"] = config.stick_invert_x;
+     root["input"]["stick_invert_y"] = config.stick_invert_y;
++    root["input"]["first_person_invert_y"] = config.first_person_invert_y;
+     root["input"]["gyro"] = std::string(kGyroNames[static_cast<std::size_t>(config.gyro)]);
+     root["input"]["gyro_sensitivity"] = Shortest(config.gyro_sensitivity);
+     root["input"]["gyro_invert_x"] = config.gyro_invert_x;
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -48,6 +48,7 @@
+     bool qte_always_win = false;
+     bool element_quick_select = false;
+     bool swap_keeps_lock_on = false;
++    bool first_person_invert_y = false; /**< input.first_person_invert_y: stick up looks down in First Person Combat. */
+     bool autosave = true;
+     bool text_wipe = false; /**< Enables the developer text comparison and tuning tool. */
+ #if defined(__SWITCH__)

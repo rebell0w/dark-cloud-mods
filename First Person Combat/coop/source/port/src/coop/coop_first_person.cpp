@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <vector>
 
 #include "btactstatus.hpp"
 #include "camerafollow.hpp"
@@ -27,6 +28,7 @@
 #include "main.hpp"
 #include "mathconst.h"
 #include "monstorunit.hpp"
+#include "platform/config.hpp"
 #include "userstatus.hpp"
 
 namespace dc::game {
@@ -51,6 +53,30 @@ View g_first_view;
 COOP_LOCAL(g_first_view, "this copy's own player's look (its screen; the step reads the steer row made from it)");
 float g_first_aim_mouse[2] = {};
 COOP_LOCAL(g_first_aim_mouse, "the mouse's turn not yet sent as the right stick (this copy's own pad)");
+
+// Options' Invert First Person: this copy's own player's taste, so it turns the pad before it is sent and never the step.
+float PitchSign() {
+    return dc::platform::ConfigGet().first_person_invert_y ? -1.0f : 1.0f;
+}
+
+// The head's place, worked out on copies of its frames: GetWorldPosition on the real ones would leave their world matrices current on
+// this copy alone, and the next step takes its hit points from those (the copies parted in the middle of a fight).
+void HeadPosition(const CFrame *head, float *out) {
+    std::vector<CFrame> chain;
+
+    for (const CFrame *frame = head; frame != nullptr; frame = frame->parent) {
+        chain.push_back(*frame);
+    }
+    for (std::size_t i = 0; i < chain.size(); i++) {
+        chain[i].parent = i + 1 < chain.size() ? &chain[i + 1] : nullptr;
+        chain[i].child = nullptr;
+        chain[i].world_valid = false;
+    }
+
+    sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f};
+
+    chain[0].GetWorldPosition(out, origin);
+}
 
 // This copy's own player is a body (players 2-6 linked), not the game's player.
 bool OwnIsBody() {
@@ -176,7 +202,7 @@ void FirstPersonViewTick() {
 
             NetplayCameraMouse(port, 1.0f, yaw, tilt);
             view.yaw -= 0.045f * (live ? Stick(pad.right_x) : port == 0 ? GamePad.GetRXf() : 0.0f) + yaw;
-            view.pitch -= 0.035f * (live ? Stick(pad.right_y) : port == 0 ? GamePad.GetRYf() : 0.0f);
+            view.pitch += 0.035f * PitchSign() * (live ? Stick(pad.right_y) : port == 0 ? GamePad.GetRYf() : 0.0f); // up looks up
             view.pitch = std::clamp(view.pitch + 0.04f * tilt, -1.0f, 0.65f);
             view.yaw = dc::input::MouseLookEyeAngleH(view.yaw); // (none while linked)
             view.pitch = dc::input::MouseLookEyeAngleV(view.pitch);
@@ -219,10 +245,9 @@ bool FirstPersonEye(float *eye, float *ref) {
     float ahead = kFpAhead;
 
     if (CFrame *head = frame->SearchFrame((char *) "jnt12_1")) {
-        sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f};
         sceVu0FVECTOR head_at;
 
-        head->GetWorldPosition(head_at, origin);
+        HeadPosition(head, head_at);
         ahead = std::clamp(kFpAhead + (head_at[0] - at[0]) * side[0] + (head_at[2] - at[2]) * side[1], kFpAhead, 2.0f * kFpAhead);
     }
 
@@ -247,9 +272,12 @@ void FirstPersonAimPad(InputPadState &pad, int port) {
         g_first_aim_mouse[0] = g_first_aim_mouse[1] = 0.0f;
         return;
     }
+    if (PitchSign() < 0.0f) {
+        pad.right_y = (std::uint8_t) std::min(256 - pad.right_y, 255);
+    }
     NetplayCameraMouse(port, 1.0f, yaw, tilt);
     g_first_aim_mouse[0] += yaw;
-    g_first_aim_mouse[1] -= 0.04f * tilt; // (tilt: -pitch / 0.04; the aiming view's stick tilts the other way)
+    g_first_aim_mouse[1] += 0.04f * tilt; // (tilt: -pitch / 0.04)
 
     // The aiming view turns 0.02 a tick at full stick: what does not fit goes out on the next ticks.
     std::uint8_t *axes[2] = {&pad.right_x, &pad.right_y};
