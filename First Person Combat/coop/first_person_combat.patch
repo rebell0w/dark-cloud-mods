@@ -1,0 +1,523 @@
+diff --git a/port/src/coop/coop_camera.cpp b/port/src/coop/coop_camera.cpp
+index c7a9657..f463884 100644
+--- a/port/src/coop/coop_camera.cpp
++++ b/port/src/coop/coop_camera.cpp
+@@ -2,6 +2,7 @@
+ #include "coop/game_ns.hpp"
+ #include "coop/coop_opener.hpp" // coop-opt7
+ #include "coop/coop.hpp"
++#include "coop/coop_first_person.hpp" // First Person Combat
+ #include "coop/coop_perf.hpp"
+ #include "coop/coop_writeguard.hpp"
+ #include "coop/netplay.hpp"
+@@ -2521,6 +2522,9 @@ float SteerOwnAngle(int port) {
+     // port 1 is player 2's camera)
+     BodyScope own(port != 0 && OwnSlot() > 0 && !CoopMutate("steer_partner_slot") ? OwnSlot() : PlayerSlot(2));
+     if (mode == GAME_MODE_DUNGEON && NowCamera__3 != nullptr) {
++        if (FirstPersonViewOn()) { // First Person Combat: the look this copy's screen shows its player
++            return FirstPersonCameraAngle(NowCamera__3->GetAngleH());
++        }
+         // coop-p2rot90 (Jep's playtest 4 #12: "P2's camera is moving around visually, but that doesn't change P2's control orientation"):
+         // the yaw of the camera this copy's screen shows its player, by the draw's own rule (OwnBodyCameraShown, in the view's slot), never
+         // by the lane the pad goes in. A copy of players 2-6 recording apart (its pad in its own lane, its body the game's player there,
+@@ -2576,6 +2580,9 @@ float CameraMouseAdd(float stick, float mouse) {
+ }
+ 
+ float CameraRX(int port, float game) {
++    if (FirstPersonTakesLook(port)) { // First Person Combat: the stick and the mouse turn the look (FirstPersonViewTick)
++        return 0.0f;
++    }
+     InputPadState pad;
+     float         mx = 0.0f, my = 0.0f;
+     const float   rx = NetplayCameraPad(port, pad) ? (NetplayCameraMouse(port, 0.04f, mx, my, true, false), CameraMouseAdd(Stick(pad.right_x), mx)) : game;
+@@ -2585,6 +2592,9 @@ float CameraRX(int port, float game) {
+ }
+ 
+ float CameraRY(int port, float game) {
++    if (FirstPersonTakesLook(port)) {
++        return 0.0f;
++    }
+     InputPadState pad;
+ 
+     float mx = 0.0f, my = 0.0f;
+@@ -2830,7 +2840,7 @@ void StepPartnerCamera(bool playing) {
+         const InputPadState &pad = own || NetplayJoinerPad(coop::BodyPlayerNo(), linked) ? linked : NetplayCouchPad(coop::BodyPlayerNo()); // (coop-onepath S3: the camera's body's lane)
+         float                mx = 0.0f, my = 0.0f;
+ 
+-        if (own) {
++        if (own && !FirstPersonTakesLook(1)) { // (First Person Combat: its look takes the mouse)
+             NetplayCameraMouse(1, 0.04f, mx, my); // coop-mousecam: her own camera, her copy's mouse
+         }
+         float                rx = CameraMouseAdd(Stick(pad.right_x), mx);
+@@ -5177,7 +5187,11 @@ static void CoopViewChoose() {
+     // Any copy whose own player opens, any player, linked or apart. DC_COOP_MUTATE=chestcam_linked_only (twin): as before.
+     const bool engine = PresentEngineCamera() != nullptr && !CoopMutate("chestcam_linked_only");
+ 
+-    g_view_active = IndependentCameras() || scene || arrival || gap != nullptr || kept_body || engine;
++    sceVu0FVECTOR first_eye; // First Person Combat: this copy's own player's look, drawn from its eye with its body in view
++    sceVu0FVECTOR first_ref;
++    const bool    first = FirstPersonEye(first_eye, first_ref);
++
++    g_view_active = first || IndependentCameras() || scene || arrival || gap != nullptr || kept_body || engine;
+     g_view_swapped = false;
+     // coop-splitscreen (the developer's playtest 2 crash, player 1's chest in the cave apart): whose frame the floor is drawn round is decided
+     // each frame too: this copy's own player's, unless this copy is player 2's with her body loaded (her view round her). Before,
+@@ -5268,6 +5282,27 @@ static void CoopViewChoose() {
+         return;
+     }
+ 
++    const auto first_view = [&]() {
++        if (g_view_eye == nullptr) {
++            g_view_eye = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);
++        }
++        CopyCamera(g_view_eye, &MainCamera__4);
++        g_view_eye->follow_on = 0;
++        g_view_eye->roll = 0.0f;
++        sceVu0CopyVector(g_view_eye->pos, first_eye);
++        sceVu0CopyVector(g_view_eye->next_pos, first_eye);
++        sceVu0CopyVector(g_view_eye->ref, first_ref);
++        sceVu0CopyVector(g_view_eye->next_ref, first_ref);
++        NowCamera__3 = g_view_eye;
++        g_view_swapped = true;
++        CamTestView(NowCamera__3, g_view_shown);
++    };
++
++    if (first && !OwnBodyCameraShown() && NowCamera__3 == &MainCamera__4) { // (the game's player's; a body's below)
++        first_view();
++        return;
++    }
++
+     if (!OwnBodyCameraShown()) { // coop-p2rot90: the one rule the steer row reads too (SteerOwnAngle)
+         CamTestView(NowCamera__3, g_view_shown);
+         return;
+@@ -5328,6 +5363,11 @@ static void CoopViewChoose() {
+         return;
+     }
+ 
++    if (first && (NowCamera__3 == &MainCamera__4 || atla || his)) {
++        first_view();
++        return;
++    }
++
+     if (NowCamera__3 == &MainCamera__4 || atla || his) {
+         NowCamera__3 = CurCamera().camera;
+         g_view_swapped = true;
+@@ -5591,7 +5631,7 @@ void CoopViewBegin() {
+     }
+     sceVu0CopyVector(g_view_drawn_ref, NowCamera__3->ref); // coop-menutpose: what this draw looked at (CoopViewDrawnRef)
+     // coop-p2rot90: the drawn look, for the steer check (a play view: its own camera, the game's or the body's)
+-    SteerViewDrawn(NowCamera__3->ref[0] - NowCamera__3->pos[0], NowCamera__3->ref[2] - NowCamera__3->pos[2], !g_view_swapped || NowCamera__3 == CurCamera().camera);
++    SteerViewDrawn(NowCamera__3->ref[0] - NowCamera__3->pos[0], NowCamera__3->ref[2] - NowCamera__3->pos[2], !g_view_swapped || NowCamera__3 == CurCamera().camera || NowCamera__3 == g_view_eye);
+     g_view_chosen = (g_view_active ? 1 : 0) + (g_view_swapped ? 2 : 0) + (NowCamera__3 == CurCamera().camera ? 4 : 0);
+     CameraSwitchCut(NowCamera__3); // coop-camflash: a tick drawn from another camera is a cut
+     FloorSceneCut(NowCamera__3); // coop-closetcam
+diff --git a/port/src/coop/coop_combat.cpp b/port/src/coop/coop_combat.cpp
+index e329917..42e2d6a 100644
+--- a/port/src/coop/coop_combat.cpp
++++ b/port/src/coop/coop_combat.cpp
+@@ -1616,6 +1616,10 @@ void CheckFloor() {
+     CurCombat().aiming = false;
+     CurCombat().panel = false;
+ 
++    for (Combat &combat : g_combats) { // First Person Combat: every body's ends with the floor, as the game's player's
++        combat.fp = {};
++    }
++
+     for (Throw &thrown : CurCombat().throws) {
+         thrown.life = 0;
+     }
+@@ -3265,6 +3269,7 @@ void PartnerFalls(const char *why) {
+     CurBody().attacking = false;
+     CurCombat().charging = false;
+     CurCombat().aiming = false;
++    CurCombat().fp = {}; // First Person Combat
+     CurCombat().panel = false;
+     CurCombat().hurt = 0;
+     if (!Mutated("down_lock")) { // coop-downmenu: her lock goes as she falls (StepHerLock keeps it gone while she lies there)
+@@ -3733,6 +3738,9 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
+         CurCombat().aiming = false;
+         eye_left = true;
+         CurCombat().circle_ticks = kLockReleaseTicks; // (a Circle that left the view is spent: its release locks nothing)
++        if (CurCombat().fp.on != 0) { // First Person Combat: the aim closes back into it
++            FirstPersonOn(CurCombat().fp, CurCombat().aim_yaw);
++        }
+         PartnerCameraBehind(); // (retail's camera follows again from behind the heading the view left her on)
+         std::fprintf(stderr, "coop: P%d first-person view off (her %s) at link tick %lld, heading %.2f\n", coop::BodyPlayerNo().n(),
+                      (pressed & kInputR2) != 0 ? "R2" : (pressed & kInputL1) != 0 ? "L1" : "Circle", (long long) NetplayLinkTick(), CurCombat().aim_yaw);
+@@ -3759,13 +3767,29 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
+     // menu refuses there. DC_COOP_MUTATE=fightzone lets it fight, for the test's twin.
+     const bool sitting_out = SitsOutFightZone();
+ 
+-    if (sitting_out && (pressed & (kInputSquare | kInputR2)) != 0) {
++    // First Person Combat: linked (each player its own screen), R2 goes in and out of first person, the fight going on in it, and
++    // L2 from there opens the aiming view for those who shoot, as the game's player's (DunMoveChara).
++    const bool first_person = NetplayLinkUp() && eye_view;
++
++    if (first_person && !CurCombat().aiming && !eye_left && (pressed & kInputR2) != 0 && !CurBody().attacking && CurCombat().guard == 0) {
++        if (CurCombat().fp.on != 0) {
++            CurCombat().fp = {};
++        } else {
++            FirstPersonOn(CurCombat().fp, Yaw());
++        }
++        std::fprintf(stderr, "coop: P%d first person combat %s at link tick %lld\n", coop::BodyPlayerNo().n(), CurCombat().fp.on != 0 ? "on" : "off",
++                     (long long) NetplayLinkTick());
++    }
++
++    const std::uint16_t aim_button = !first_person ? kInputR2 : CurCombat().fp.on != 0 && Ranged(CurBody().loaded_chara) ? kInputL2 : 0;
++
++    if (sitting_out && (pressed & (kInputSquare | aim_button)) != 0) {
+         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
+         std::printf("coop: P%d sits out this floor (zone %d)\n", coop::BodyPlayerNo().n(), (int) UserStatus->res_limit_zone_current);
+     }
+ 
+     if (eye_view) {
+-        if (!CurCombat().aiming && !eye_left && (pressed & kInputR2) != 0 && !sitting_out && !CurBody().attacking && CurCombat().guard == 0) {
++        if (!CurCombat().aiming && !eye_left && (pressed & aim_button) != 0 && !sitting_out && !CurBody().attacking && CurCombat().guard == 0) {
+             CurCombat().aiming = true;
+             CurCombat().aim_yaw = Yaw();
+             CurCombat().aim_pitch = 0.0f;
+@@ -3775,7 +3799,10 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
+             }
+             std::fprintf(stderr, "coop: P%d first-person view on at link tick %lld, heading %.2f\n", coop::BodyPlayerNo().n(), (long long) NetplayLinkTick(), CurCombat().aim_yaw);
+         }
+-        if (CurCombat().aiming && !Mutated("aim")) {
++        if (CurCombat().aiming && first_person) { // First Person Combat: the right stick looks, as in EyeCamera; the left one walks (Walk)
++            CurCombat().aim_yaw -= 0.02f * Stick(pad.right_x);
++            CurCombat().aim_pitch = std::clamp(CurCombat().aim_pitch + 0.02f * Stick(pad.right_y), -0.65f, 1.0f);
++        } else if (CurCombat().aiming && !Mutated("aim")) {
+             CurCombat().aim_yaw += 0.02f * Stick(pad.left_x);
+             CurCombat().aim_pitch = std::clamp(CurCombat().aim_pitch - 0.02f * Stick(pad.left_y), -0.65f, 1.0f);
+         }
+@@ -3871,7 +3898,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
+         return true;
+     }
+ 
+-    return CurCombat().aiming;
++    return CurCombat().aiming && CurCombat().fp.on == 0; // (First Person Combat: its aim walks)
+ }
+ 
+ void RingJobLeftovers(int *loaded, int *shots, int *flashes) {
+@@ -4434,6 +4461,8 @@ void CombatFace() {
+         } else {
+             frame->SetRotation(0.0f, unitRotation(frame, face), 0.0f);
+         }
++    } else if (CurCombat().fp.on != 0 && CurBody().busy == 0 && CurBody().key_stage == 0 && !PartnerPresenting() && !PauseWorldHolds()) {
++        frame->SetRotation(0.0f, CurCombat().fp.yaw, 0.0f); // First Person Combat: the body faces where the eyes look, so blows go there
+     }
+ }
+ 
+diff --git a/port/src/coop/coop_combat.hpp b/port/src/coop/coop_combat.hpp
+index 7913539..b26ed9d 100644
+--- a/port/src/coop/coop_combat.hpp
++++ b/port/src/coop/coop_combat.hpp
+@@ -31,6 +31,7 @@
+ 
+ #include "platform/input.hpp"
+ #include "coop/coop_actor.hpp" // coop-six: kMaxPlayers
++#include "coop/coop_first_person.hpp" // First Person Combat
+ #include "healeffect.hpp"
+ 
+ namespace dc::game {
+@@ -124,6 +125,8 @@ struct Combat {
+     float aim_yaw = 0.0f;
+     float aim_pitch = 0.0f;
+ 
++    FirstPerson fp; // First Person Combat: its player's R2 first person (linked copies)
++
+     // The item Square uses (an item number, -1 for none) and ticks before the next.
+     int item = -1;
+     int item_wait = 0;
+diff --git a/port/src/coop/coop_core.cpp b/port/src/coop/coop_core.cpp
+index bbda297..fea442a 100644
+--- a/port/src/coop/coop_core.cpp
++++ b/port/src/coop/coop_core.cpp
+@@ -1578,6 +1578,10 @@ void Walk() {
+     // coop: cameras. coop-wave3: the steer row, the yaw her own copy's camera had as her pad was read. coop-six5 F0b: players 3-6 theirs
+     // (their own copy's camera), the floor's axes for a test seat (BodySteerAngle).
+     float angle = BodySteerAngle(PartnerCameraAngleH());
++    const bool fp_aim = CurCombat().fp.on != 0 && CurCombat().aiming; // First Person Combat: the stick by the look; aiming, a slow walk
++    if (CurCombat().fp.on != 0) {
++        angle = fp_aim ? CurCombat().aim_yaw + PI : FirstPersonStep(CurCombat().fp, angle);
++    }
+     SeatWalkIntoForTest(angle, lx, ly); // coop-six6 test hook (DC_COOP_TEST_SEAT_WALK_INTO)
+     float move_x = lx * cosf(angle) + ly * sinf(angle);
+     float move_z = ly * cosf(angle) - lx * sinf(angle);
+@@ -1641,6 +1645,10 @@ void Walk() {
+     bool  strafe = Strafing();
+     float speed = strafe ? 1.0f : SpeedBoosted() ? kBoostSpeed : kRunSpeed; // coop-p2feather
+ 
++    if (fp_aim) {
++        speed = PartnerAilment(AILMENT_GOO) ? 0.3f : 0.6f; // (FirstPersonDungeonKeyboardVelocity's)
++    }
++
+     CurBody().velocity[0] = move_x * speed;
+     CurBody().velocity[2] = move_z * speed;
+     HurtPush(CurBody().velocity); // coop-p2hurt
+@@ -1662,7 +1670,7 @@ void Walk() {
+     if (CurBody().down == 0 && !CurBody().attacking && CurBody().busy == 0 && CurCombat().guard == 0 && CurCombat().hurt == 0 && CurBody().key_stage == 0 &&
+         !(PartnerAtlaPresenting() && !Mutated("atlagrab"))) { // coop-party: busy; coop-swapfix: guard; coop-p2hurt; coop-actorswap: her Atla grab
+         partner->motion_type.motion_info->speed = 0.05f;
+-        motion = keyCtrl(lx, ly, partner->motion_type.motion_info);
++        motion = keyCtrl(fp_aim ? 0.0f : lx, fp_aim ? 0.0f : ly, partner->motion_type.motion_info);
+ 
+         if (strafe) {
+             motion = StrafeMotion(move_x, move_z, motion);
+@@ -3560,6 +3568,9 @@ bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
+     const bool hers = own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("eye_partner_only")) && !CoopWorldsPairApart() && !Mutated("look_left_shared");
+     bool       body_view = false;
+ 
++    if (dungeon) { // First Person Combat: on a floor the right stick looks and the left one walks, aiming too
++        return false;
++    }
+     if (hers && dungeon) {
+         BodyScope body(BodySlotOf(own));
+ 
+diff --git a/port/src/coop/netplay.cpp b/port/src/coop/netplay.cpp
+index 75b1287..07ee861 100644
+--- a/port/src/coop/netplay.cpp
++++ b/port/src/coop/netplay.cpp
+@@ -1,6 +1,7 @@
+ // netplay.cpp: the lockstep's core: the link and its settings, the pads, the commands, NetplayTick and the game's calls.
+ #include "devtools/dev_console_coop.hpp" // Dev Tools mod
+ #include "coop/netplay_internal.hpp"
++#include "coop/coop_first_person.hpp" // First Person Combat
+ #include "coop/coop_members.hpp" // ShownMember
+ #include "coop/coop_state.hpp"
+ #include "platform/glyphs.hpp" // coop-padart: the style the art takes (logged)
+@@ -2834,7 +2835,10 @@ void NetplayTick() {
+         g_link.carry = 0;
+         CoopWorldsAlongPadMade(g_link.player, input.buttons); // (coop-sixback: a go-along answer in flight)
+         // coop-wave3: the steer row, read once for every frame this read fills (the camera as this copy's player sees it now)
+-        const std::int32_t steer = OwnSteer(g_link.player == coop::PlayerFromWire(g_game_pad_player) ? 0 : 1);
++        const int          own_port = g_link.player == coop::PlayerFromWire(g_game_pad_player) ? 0 : 1;
++        const std::int32_t steer = OwnSteer(own_port);
++
++        coop::FirstPersonAimPad(input, own_port); // First Person Combat: aiming, the mouse is the right stick
+ 
+         input.connected = true;
+         input.steer = steer;
+diff --git a/port/src/coop/netplay_checksum.cpp b/port/src/coop/netplay_checksum.cpp
+index 361c937..70a23ec 100644
+--- a/port/src/coop/netplay_checksum.cpp
++++ b/port/src/coop/netplay_checksum.cpp
+@@ -582,6 +582,9 @@ std::uint32_t Checksum() {
+     hash.Add(combat.aiming);
+     hash.Add(combat.aim_yaw);
+     hash.Add(combat.aim_pitch);
++    hash.Add(combat.fp.on); // First Person Combat
++    hash.Add(combat.fp.yaw);
++    hash.Add(combat.fp.wait);
+     hash.Add(combat.item);
+     hash.Add(combat.item_wait);
+     hash.Add(combat.panel);
+diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+index 06c38df..33c63c4 100644
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -6330,10 +6330,9 @@ void EyeCamera() {
+     sceVu0FMATRIX rotation;
+     sceVu0FMATRIX unit;
+ 
+-    auto  keyboard = InputGetKeyboardMovement();
+-    bool  walking = keyboard.x || keyboard.y;
+-    float stick_x = walking ? 0.0f : GamePad.GetLXf();
+-    float stick_y = walking ? 0.0f : -GamePad.GetLYf();
++    // First Person Combat: the right stick looks; the left one walks (DunMoveChara's eye camera task).
++    float stick_x = GamePad.GetRXf();
++    float stick_y = -GamePad.GetRYf();
+ 
+     if (stick_x > 0.0f) {
+         float rate = 0.02f;
+diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
+index f53fd26..763c27a 100644
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -33,6 +33,8 @@
+ #include "coop/netplay.hpp"       // coop-snapshot: NetplayFloorStarted
+ #include "coop/coop_combat.hpp"
+ #include "coop/coop_core.hpp"
++#include "coop/coop_first_person.hpp" // First Person Combat
++#include "coop/coop_player.hpp"       // First Person Combat: ResidentPlayer
+ #include "coop/coop_fullmenu.hpp" // coop-fullmenu // coop: Mutated (the first-person twin)
+ #include "coop/coop_menu.hpp" // coop-menus
+ #include "coop/coop_pause.hpp" // coop-recoilhold: PauseWorldHolds
+@@ -125,6 +127,11 @@ namespace dc::game {
+ using namespace dc::input;
+ using namespace dc::platform;
+ 
++// First Person Combat (R2): ordinary play - walking, attacks, guard, lock-on, items, being hit - with only his view moved to the eyes
++// (coop_first_person.cpp). The retail eye camera stays as the aiming view of the shooting characters (L2 from here) and comes back
++// here when it closes. The game's player's alone: the other players' is their Combat::fp.
++coop::FirstPerson fpCombat;
++
+ namespace {
+ 
+ // The town a dungeon's way out (an Escape, the exit) leads to.
+@@ -250,7 +257,10 @@ void DunMoveChara() {
+ 
+     sceVu0CopyVector(pos, CharaFrame->position);
+     // coop-wave3: the steer row: linked, the yaw his own copy's camera had as the game's pad was read (each copy's camera is its own)
+-    angle = coop::SteerAngle(0, NowCamera__3->GetAngleH());
++    angle = coop::SteerAngle(0, coop::FirstPersonCameraAngle(NowCamera__3->GetAngleH()));
++    if (fpCombat.on != 0 && CoopPlainPlay()) { // First Person Combat: the stick walks relative to where the eyes look
++        angle = coop::FirstPersonStep(fpCombat, angle);
++    }
+     GameEnv.camera = NowCamera__3;
+     GameEnv.frame = CharaFrame;
+     lx = GamePad.GetLXf();
+@@ -1686,8 +1696,24 @@ void DunMoveChara() {
+                                                                 // view, as hers (PartnerFirstPerson) and as retail's dead player (GAME_TASK_DEAD never reads R2). In
+                                                                 // it his down was not stepped: his body stood up, turned with his look on the way out, and his lock
+                                                                 // held player 2's step. DC_COOP_MUTATE=down_eye (twin): his R2 opens it, as before.
+-                                                                if (GamePad.Down(PAD_R2) != 0 && BtActStatus.recoil_frames == 0 && BtActStatus.action_busy == 0 &&
+-                                                                    (!coop::PlayerLiesDown() || coop::Mutated("down_eye"))) {
++                                                                bool fp_ready = BtActStatus.recoil_frames == 0 && BtActStatus.action_busy == 0 &&
++                                                                                (!coop::PlayerLiesDown() || coop::Mutated("down_eye"));
++                                                                s8   shooter = UserStatus->cur_chara;
++
++                                                                // First Person Combat: R2 goes in and out of it.
++                                                                if (GamePad.Down(PAD_R2) != 0 && fp_ready) {
++                                                                    if (fpCombat.on != 0) {
++                                                                        fpCombat = {};
++                                                                    } else {
++                                                                        coop::FirstPersonOn(fpCombat, CharaMain.GetRotation()->y, coop::ResidentPlayer());
++                                                                    }
++                                                                    std::fprintf(stderr, "coop: P%d first person combat %s at link tick %lld\n", coop::ResidentPlayer(),
++                                                                                 fpCombat.on != 0 ? "on" : "off", (long long) NetplayLinkTick());
++                                                                }
++
++                                                                // From it, L2 opens the retail aiming view for the characters who shoot.
++                                                                if (fpCombat.on != 0 && GamePad.Down(PAD_L2) != 0 && fp_ready &&
++                                                                    (shooter == CHARA_XIAO || shooter == CHARA_RUBY || shooter == CHARA_OSMOND)) {
+                                                                     oldCameraAngle = NowCamera__3->GetAngle();
+                                                                     oldCameraHeight = NowCamera__3->GetHeight();
+                                                                     NowCamera__3->FollowOff();
+@@ -2370,7 +2396,8 @@ void DunMoveChara() {
+                 int leaving = 0;
+ 
+                 bool can_walk = FirstPersonDungeonKeyboardVelocity(velo__2, viewAngleH__2, BtActStatus,
+-                                                                   driveStepHold || CMonUnitHold, UserStatus->CheckLife() > 0, StatusErrCheck(AILMENT_GOO) != 0);
++                                                                   driveStepHold || CMonUnitHold, UserStatus->CheckLife() > 0, StatusErrCheck(AILMENT_GOO) != 0,
++                                                                   lx, ly, !NetplayLinkUp()); // First Person Combat: the left stick walks too (linked, the keys are in it)
+                 NowMonstorUnit->MoveCheck(pos, velo__2, lockOnTargetFlag);
+                 MoveCheckInfo info{};
+                 sceVu0FVECTOR before;
+@@ -3173,6 +3200,47 @@ void DunMoveChara() {
+ 
+     CoopBeforeMotion();
+     motionDrive();
++
++    // First Person Combat holds through menus, pickups, messages and the aiming view, and ends for anything else (events, death, leaving
++    // the floor), which want the follow camera back; and as he falls, or as the game's player becomes another's.
++    if (fpCombat.on != 0) {
++        bool keeps = !coop::PlayerLiesDown() && fpCombat.who == coop::ResidentPlayer();
++
++        switch (gameTask) {
++            case GAME_TASK_PLAY:
++                if (viewMode__2 != 0) {
++                    coop::FirstPersonOn(fpCombat, viewAngleH__2, fpCombat.who); // (aiming: back to it where the aim looks)
++                } else if (keeps && lockOnTargetFlag == 0 && !coop::PauseWorldHolds() && !coop::PlayerPresenting(coop::PlayerFromWire(coop::ResidentPlayer()))) {
++                    CharaFrame->SetRotation(0.0f, fpCombat.yaw, 0.0f); // (locked on, the game already faces the target itself)
++                }
++                break;
++            case GAME_TASK_EYE_CAMERA:
++            case GAME_TASK_PAUSE:
++            case GAME_TASK_MENU_OPEN:
++            case GAME_TASK_MENU_WAIT_FRAME:
++            case GAME_TASK_MENU_SKIP:
++            case GAME_TASK_MENU_INIT:
++            case GAME_TASK_MENU_CLOSE:
++            case GAME_TASK_CHARA_CHANGED:
++            case GAME_TASK_CHARA_SELECT_LOOP:
++            case GAME_TASK_SYSMES_WAIT:
++            case GAME_TASK_GATE_KEY_LOOP:
++            case GAME_TASK_ATTACH_LOOP:
++            case GAME_TASK_BOX_BIG_INIT:
++            case GAME_TASK_BOX_BIG_LOOP:
++            case GAME_TASK_BOX_SMALL_INIT:
++            case GAME_TASK_BOX_SMALL_LOOP:
++                break;
++            default:
++                keeps = false;
++                break;
++        }
++        if (!keeps) {
++            std::fprintf(stderr, "coop: P%d first person combat ends (task %d) at link tick %lld\n", fpCombat.who, (int) gameTask, (long long) NetplayLinkTick());
++            fpCombat = {};
++        }
++    }
++
+     static bool eye_logged = false; // coop: for the first-person test (k-first-person)
+     if (CoopEyePlay() != eye_logged) { // coop-wave1a: his row
+         eye_logged = !eye_logged;
+@@ -3185,6 +3253,7 @@ void DunMoveChara() {
+     // his lock held her too, but for his down in plain play, as before.
+     const bool his_lock_holds_her = coop::Mutated("p1lock_holds_her") && BtActStatus.movement_locked != 0 && player_down != 1;
+     CoopStep((CoopPlainPlay() || (CoopEyePlay() && !coop::Mutated("eyefreeze")) || coop::PartnerPlaysThrough(gameTask)) && driveStepHold == 0 && !his_lock_holds_her); // coop: combat
++    coop::FirstPersonViewTick(); // First Person Combat: this copy's own look
+ }
+ 
+ } // namespace dc::game
+diff --git a/port/src/input/first_person_walk.cpp b/port/src/input/first_person_walk.cpp
+index 8fcfbd1..39162fa 100644
+--- a/port/src/input/first_person_walk.cpp
++++ b/port/src/input/first_person_walk.cpp
+@@ -165,12 +165,17 @@ bool FirstPersonDungeonStep(CDungeonMap &map, DRAN_MAP_FIELD_SET *fields, float
+     return true;
+ }
+ 
+-bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const BT_ACT_STATUS &status, bool held, bool alive, bool slow) {
+-    auto  keyboard = InputGetKeyboardMovement();
++bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const BT_ACT_STATUS &status, bool held, bool alive, bool slow, float stick_x, float stick_y, bool keys) {
++    auto keyboard = InputGetKeyboardMovement();
++    if (!keys || (!keyboard.x && !keyboard.y)) {
++        keyboard.x = stick_x;
++        keyboard.y = stick_y;
++    }
+     bool  allowed = !status.movement_locked && status.can_act && !status.action_on && !status.action_busy && !held && alive;
+     float speed = slow ? 0.3f : 0.6f;
+-    velocity[0] = allowed ? speed * (keyboard.x * cosf(heading) - keyboard.y * sinf(heading)) : 0.0f;
+-    velocity[2] = allowed ? speed * (-keyboard.y * cosf(heading) - keyboard.x * sinf(heading)) : 0.0f;
++    // Right strafes right, as in the town's first person (ebattle.cpp PortEdMoveCheck).
++    velocity[0] = allowed ? speed * (-keyboard.x * cosf(heading) - keyboard.y * sinf(heading)) : 0.0f;
++    velocity[2] = allowed ? speed * (-keyboard.y * cosf(heading) + keyboard.x * sinf(heading)) : 0.0f;
+     return allowed;
+ }
+ 
+diff --git a/port/src/input/first_person_walk.hpp b/port/src/input/first_person_walk.hpp
+index 819fab5..e28dfd2 100644
+--- a/port/src/input/first_person_walk.hpp
++++ b/port/src/input/first_person_walk.hpp
+@@ -16,9 +16,10 @@ namespace dc::input {
+ bool FirstPersonDungeonStep(game::CDungeonMap &map, game::DRAN_MAP_FIELD_SET *fields, float *pos, float *velocity, game::MoveCheckInfo &info, int mode);
+ 
+ /**
+- * Writes the keyboard-driven horizontal velocity for the given heading into velocity[0] and velocity[2].
+- * Returns whether movement is currently allowed; the velocity is zeroed when it is not.
++ * Writes the keyboard-driven horizontal velocity for the given heading into velocity[0] and velocity[2];
++ * the left stick (stick_x, stick_y) walks when no key is held, or when keys are not read (linked co-op: they are in the stick).
++ * Right strafes right. Returns whether movement is currently allowed; the velocity is zeroed when it is not.
+  */
+-bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const game::BT_ACT_STATUS &status, bool held, bool alive, bool slow);
++bool FirstPersonDungeonKeyboardVelocity(float *velocity, float heading, const game::BT_ACT_STATUS &status, bool held, bool alive, bool slow, float stick_x = 0.0f, float stick_y = 0.0f, bool keys = true);
+ 
+ } // namespace dc::input
+diff --git a/port/src/tests/first_person_walk_test.cpp b/port/src/tests/first_person_walk_test.cpp
+index 6b4c529..82880e8 100644
+--- a/port/src/tests/first_person_walk_test.cpp
++++ b/port/src/tests/first_person_walk_test.cpp
+@@ -256,6 +256,14 @@ TEST(FirstPersonWalk, ReservedZoomResetCannotAlsoWalkAndDungeonScriptLocksKeepTh
+     status.action_on = 0;
+     EXPECT_FALSE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, true, true, false));
+     EXPECT_FALSE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, false, false, false));
++    // Right strafes right (the same way as the town's), by key or by the left stick when no key is held.
++    Keyboard({SDL_SCANCODE_D});
++    ASSERT_TRUE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, false, true, false, -1.0f, 0.0f));
++    EXPECT_FLOAT_EQ(velocity[0], -0.6f);
++    Keyboard({});
++    ASSERT_TRUE(FirstPersonDungeonKeyboardVelocity(velocity, 0, status, false, true, false, 1.0f, 0.0f));
++    EXPECT_FLOAT_EQ(velocity[0], -0.6f);
++    EXPECT_FLOAT_EQ(velocity[2], 0.0f);
+ }
+ 
+ } // namespace dc::test

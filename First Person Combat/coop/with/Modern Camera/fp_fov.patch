@@ -1,0 +1,45 @@
+diff --git a/port/src/coop/coop_camera.cpp b/port/src/coop/coop_camera.cpp
+index f463884..fb0e292 100644
+--- a/port/src/coop/coop_camera.cpp
++++ b/port/src/coop/coop_camera.cpp
+@@ -3,6 +3,7 @@
+ #include "coop/coop_opener.hpp" // coop-opt7
+ #include "coop/coop.hpp"
+ #include "coop/coop_first_person.hpp" // First Person Combat
++#include "input/mouse_look.hpp"       // First Person Combat with Modern Camera: CameraProjection
+ #include "coop/coop_perf.hpp"
+ #include "coop/coop_writeguard.hpp"
+ #include "coop/netplay.hpp"
+@@ -5568,6 +5569,9 @@ void CoopSceneViewCut(const float *eye, const float *dir, unsigned source) {
+ static std::optional<PresentScreenIn> g_view_screen;
+ COOP_LOCAL(g_view_screen, "a draw's scope (CoopViewBegin to CoopViewEnd): engaged only inside one draw, never at a take or an apply");
+ 
++static float g_view_first_shown = 0.0f;
++COOP_LOCAL(g_view_first_shown, "the floor's projection, kept while this copy draws its first person with Options' FOV (draw only)");
++
+ void CoopViewBegin() {
+     BodyScope own(CameraViewSlot()); // (coop-six5 F0b; R3 S5: the view slot)
+     g_view_screen.emplace(); // coop-tripwires3
+@@ -5659,6 +5663,11 @@ void CoopViewBegin() {
+     if (g_view_active || PresentationTask(gameTask)) {
+         LogOpenerView();
+     }
++    // First Person Combat with Modern Camera: Options' first-person FOV in first person and its aiming view, for this draw alone.
++    if (FirstPersonViewOn() && (NowCamera__3 == g_view_eye || NowCamera__3 == &MainCamera__4)) {
++        g_view_first_shown = MGGetProjection();
++        MGSetProjection(dc::input::CameraProjection(true, 800.0f));
++    }
+ }
+ 
+ static void ViewEnd();
+@@ -5684,6 +5693,10 @@ void CoopViewEnd() {
+         g_door_kept_n = 0;
+     }
+     PartnerBoxDrawEnd(); // coop-chestfix
++    if (g_view_first_shown > 0.0f) { // First Person Combat: the floor's own projection back
++        MGSetProjection(g_view_first_shown);
++        g_view_first_shown = 0.0f;
++    }
+     SceneViewCurtain();  // coop-camflash2: the other's view no lighter than his screen showed it
+     ViewEnd();
+     DrawRngLeave();
