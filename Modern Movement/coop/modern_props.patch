@@ -146,7 +146,7 @@
                  out.push_back(t);
              }
          }
-@@ -1794,6 +1896,413 @@
+@@ -1794,6 +1896,418 @@
  }
  
  /**
@@ -307,9 +307,10 @@
 +
 +/** Whether there is anything to land on under (x, z): the edge of what is drawn is the edge of the world. */
 +bool GroundUnder(CEditGround *ground, const float *at, const CCPoly *polys, int poly_count) {
-+    static std::vector<SolidTri> under;
++    static std::vector<SolidTri> under, seen;
 +    static std::vector<CCPoly>   floor(kTownPolys + kPickUpMost);
 +    under.clear();
++    seen.clear();
 +    CBoxVu0 box, wide;  // PickUpNearPoly wants the width the game gives it
 +    for (int k = 0; k < 3; k++) {
 +        box.min[k] = at[k] - 1.0f;
@@ -333,6 +334,7 @@
 +                part.frame[f]->SetPosition(part.pos);
 +                part.frame[f]->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
 +                GatherSolid(part.frame[f], box, under);
++                GatherSolid(part.frame[f], box, seen, true);
 +            }
 +        }
 +        CFrame *collision = part.GetCollisionFrame();
@@ -351,7 +353,10 @@
 +    for (CEditArea *area : ground->areas) {
 +        add(area != nullptr ? area->PickUpPoly(floor.data(), wide) : 0);
 +    }
-+    return TopOf(under, at[0], at[2], box.min[1], box.max[1]) >= box.min[1];
++    // Ground drawn with see-through edges (the Sun and Moon Temple's sand plaza, gedit/s32 grid3__a) is ground too, where it lies
++    // within a step of his feet: leaves and lattices up high or down a drop are not.
++    const float lo = at[1] - kBodyStep;
++    return TopOf(under, at[0], at[2], box.min[1], box.max[1]) >= box.min[1] || TopOf(seen, at[0], at[2], lo, at[1] + kBodyStep) >= lo;
 +}
 +
 +/** Adds the faces to polys[0, count) as they are. Returns the new count. */
