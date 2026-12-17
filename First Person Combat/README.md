@@ -20,6 +20,8 @@ Press **R2** on a dungeon floor to go to first person, and **R2** again to go ba
 
 Every character can fight this way: attacks and combos, guard, items, being hit and knocked back. Lock on and the view turns to the target.
 
+Xiao, Ruby and Osmond shoot where you look, up and down too.
+
 ## Aiming view for Xiao, Ruby and Osmond
 
 In first person, **L2** opens the game's own aiming view, which now walks with the left stick and looks with the right. Closing it brings you back to first-person combat. A/D no longer strafe the wrong way in the aiming view.

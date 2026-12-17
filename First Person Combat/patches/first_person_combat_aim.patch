@@ -1,0 +1,63 @@
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -4975,4 +4975,6 @@
+ }
+ 
++float FirstPersonTilt(); // movechara.cpp (First Person Combat)
++
+ void BattleActionPlay_Jinn(CCharacter *chara, int aimed) {
+     float now = chara->motion_type.state.time;
+@@ -5023,5 +5025,5 @@
+                         float y = CharaMain.GetRotation()->y;
+ 
+-                        setShotVector(vector, 5.0f, y, 0.0f);
++                        setShotVector(vector, 5.0f, y, FirstPersonTilt());
+                     } else {
+                         vector[0] = BtActStatus.target_position[0] - world[0];
+@@ -5126,5 +5128,5 @@
+ 
+         if (lockOnTargetFlag == 0) {
+-            getCharacterVector(ruby_effect_vec, 0.0f);
++            getCharacterVector(ruby_effect_vec, FirstPersonTilt());
+             ruby_effect_vec[0] += ruby_effect_pos[0];
+             ruby_effect_vec[1] += ruby_effect_pos[1];
+@@ -5350,5 +5352,5 @@
+     if (aimed == 0) {
+         getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", pos);
+-        getCharacterVector(aim, 0.0f);
++        getCharacterVector(aim, FirstPersonTilt());
+     } else {
+         setShotVector(aim, 3.5f, viewAngleH__2, viewAngleV__2);
+@@ -5434,5 +5436,5 @@
+         if (aimed == 0) {
+             getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", pos);
+-            getCharacterVector(aim, 0.0f);
++            getCharacterVector(aim, FirstPersonTilt());
+         } else {
+             setShotVector(aim, 3.5f, viewAngleH__2, viewAngleV__2);
+@@ -5493,5 +5495,5 @@
+             if (aimed == 0) {
+                 getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", start);
+-                getCharacterVector(start_dir, 0.0f);
++                getCharacterVector(start_dir, FirstPersonTilt());
+             } else {
+                 setShotVector(start_dir, 1.0f, viewAngleH__2, viewAngleV__2);
+@@ -5527,5 +5529,5 @@
+     if (aimed == 0) {
+         getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", pos);
+-        getCharacterVector(aim, 0.0f);
++        getCharacterVector(aim, FirstPersonTilt());
+     } else {
+         setShotVector(aim, 3.5f, viewAngleH__2, viewAngleV__2);
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -195,4 +195,9 @@
+ } // namespace
+ 
++// Combat first person: an unaimed, unlocked shot leaves the way the eyes look, up or down (gameloop.cpp).
++float FirstPersonTilt() {
++    return fpCombat ? viewAngleV__2 : 0.0f;
++}
++
+ void DunMoveChara() {
+     // Where the camera looks relative to what it follows, before the floor's own offset is added.

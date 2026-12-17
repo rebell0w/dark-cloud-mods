@@ -118,11 +118,23 @@ int OwnPort() {
 void FirstPersonOn(FirstPerson &fp, float yaw, int who) {
     fp.on = 1;
     fp.yaw = std::remainder(yaw, TWO_PI);
+    fp.pitch = 0.0f;
     fp.wait = 120;
     fp.who = who;
 }
 
-float FirstPersonStep(FirstPerson &fp, float steer) {
+constexpr float kPitchSteps = 1024.0f; // a radian's steps in the row
+
+std::int32_t FirstPersonRow(std::int32_t steer) {
+    const Own own = OwnState();
+
+    if (!own.on || own.aim || !g_first_view.on) {
+        return steer;
+    }
+    return (std::int32_t) std::lround(g_first_view.pitch * kPitchSteps) * 65536 + (std::int16_t) steer;
+}
+
+float FirstPersonStep(FirstPerson &fp, float steer, int port) {
     // (a row of exactly 0 is a pad at rest for its player: a menu, a join. The heading stays.)
     if (steer != 0.0f) {
         const float row = std::remainder(steer - PI, TWO_PI);
@@ -131,8 +143,11 @@ float FirstPersonStep(FirstPerson &fp, float steer) {
         if (fp.wait > 0 && std::fabs(std::remainder(row - fp.yaw, TWO_PI)) > 0.2f) {
             fp.wait--;
         } else {
+            const std::int32_t sent = NetplaySteer(port);
+
             fp.wait = 0;
             fp.yaw = row;
+            fp.pitch = sent == kInputNoSteer ? g_first_view.pitch : std::clamp((float) ((sent - (std::int16_t) sent) / 65536) / kPitchSteps, -1.0f, 0.65f);
         }
     }
     return fp.yaw + PI;
