@@ -1,0 +1,211 @@
+diff --git a/port/src/game/frame.cpp b/port/src/game/frame.cpp
+index a283b0b..30df870 100644
+--- a/port/src/game/frame.cpp
++++ b/port/src/game/frame.cpp
+@@ -761,7 +761,12 @@ void ShadowClipBox(sceVu0FVECTOR *screen, sceVu0FVECTOR *corner, sceVu0FMATRIX m
+ // reads, then walks the hierarchy. The screen-bound test runs on an unsqueezed view, so its
+ // vertical limit is the frame's full half-height, and its limits are what the target shows (past
+ // a 4:3 window, the sides).
++bool JiggleDraw(CFrameVu1 *frame, unsigned int *packet, RenderInfo *info); // Jiggle Physics mod, jiggle.cpp: a bent ear or bell
++
+ int CFrameVu1::DrawVu1(unsigned int *packet, RenderInfo *info) {
++    if (JiggleDraw(this, packet, info)) {
++        return 0;
++    }
+     sceVu0FMATRIX matrix;
+     sceVu0FMATRIX screen_matrix;
+     sceVu0FMATRIX turn;
+diff --git a/port/src/game/gameutil.cpp b/port/src/game/gameutil.cpp
+index c44d14d..c302d8b 100644
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -538,6 +538,8 @@ Mot_List *MotionProc2(CFrame *frame, tagMOTION_TYPE *motion, tagFRAME_INF *frame
+ void ModernWaterPose(CFrame *frame); // Modern Movement, modern_water.cpp: swimming
+ void ModernSeatPose(CFrame *frame);  // Modern Movement, modern_seat.cpp: sitting, he looks about
+ 
++void JigglePose(CFrame *frame); // Jiggle Physics mod, jiggle.cpp
++void JiggleRest();
+ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTION_STATE *state, tagFRAME_INF *frame_info) {
+     Mot_List *list = nullptr;
+     Mot_List *list2 = nullptr;
+@@ -576,9 +578,11 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
+         ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
+         ModernSeatPose(frame);  // Modern Movement: sitting
+ 
++        JigglePose(frame); // Jiggle Physics mod: soft parts trail behind, for the skin alone
+         for (list = motion->proc_list2; list != nullptr;) {
+             list = MotionProc2(frame, motion, frame_info, list);
+         }
++        JiggleRest(); // (the bones as the motion left them: the step reads them)
+ 
+         return;
+     }
+@@ -604,9 +608,11 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
+     ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
+     ModernSeatPose(frame);  // Modern Movement: sitting
+ 
++    JigglePose(frame); // Jiggle Physics mod
+     for (list2 = motion->proc_list2; list2 != nullptr;) {
+         list2 = MotionProc2(frame, motion, frame_info, list2);
+     }
++    JiggleRest();
+ 
+     state->time += info[state->motion_no].speed;
+ 
+diff --git a/port/src/game/jiggle.cpp b/port/src/game/jiggle.cpp
+index 2dca8ef..db58c3b 100644
+--- a/port/src/game/jiggle.cpp
++++ b/port/src/game/jiggle.cpp
+@@ -1,6 +1,9 @@
+ // Jiggle Physics mod: soft and hanging parts of a model (bellies, ears, tails, hair, beards, capes, trinkets) trail
+ // behind its motion on a small damped spring. SetMotionEX (gameutil.cpp) calls it once the motion has posed the bones
+ // and before the skin bends from them, so it works for every model in the game that has a bone for the part.
++// Co-op: the springs are only a picture. They bend the bones for the skin alone, and each bone goes back exactly as the motion
++// left it (JiggleRest) before anything reads a hit point or a hand from it; a piece with a mesh of its own is bent again while
++// it is drawn (JiggleDraw). So nothing is shared between the copies, and a joiner's springs may swing their own way.
+ // KZ_JIGGLE=0 turns it off, KZ_JIGGLE=2 doubles it; KZ_JIGGLE_LOG=1 lists the parts found and how far they swing.
+ 
+ #include <algorithm>
+@@ -102,8 +105,76 @@ struct Model {
+     std::vector<Spring> springs;
+ };
+ 
++// A bone's matrices as they stood, to put back.
++struct Kept {
++    CFrame       *frame;
++    sceVu0FMATRIX world;
++    sceVu0FMATRIX local;
++    int           world_valid;
++};
++
++// A bent bone with meshes of its own, drawn bent.
++struct Drawn {
++    char  name[32];
++    float posed[3][4];
++    float bent[3][4];
++};
++
+ std::mutex                                  g_mutex;
+ std::unordered_map<const CFrame *, Model> g_models;
++std::unordered_map<const CFrame *, Drawn> g_drawn;
++thread_local std::vector<Kept>              t_kept; // what JigglePose bent, for JiggleRest
++thread_local const CFrame                  *t_drawing = nullptr;
++
++void Keep(std::vector<Kept> &kept, CFrame *frame) {
++    Kept &k = kept.emplace_back();
++    k.frame = frame;
++    std::memcpy(k.world, frame->world, sizeof(k.world));
++    std::memcpy(k.local, frame->local, sizeof(k.local));
++    k.world_valid = frame->world_valid;
++}
++
++void KeepTree(std::vector<Kept> &kept, CFrame *frame) {
++    Keep(kept, frame);
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        KeepTree(kept, child);
++    }
++}
++
++void PutBack(std::vector<Kept> &kept) {
++    for (const Kept &k : kept) {
++        std::memcpy(k.frame->world, k.world, sizeof(k.world));
++        std::memcpy(k.frame->local, k.local, sizeof(k.local));
++        k.frame->world_valid = k.world_valid;
++    }
++    kept.clear();
++}
++
++// The matrices a draw leaves on its frames, made from the bones as the motion left them: the next step reads them (a hand's, a weapon's).
++void Pose(CFrame *frame) {
++    sceVu0FMATRIX matrix;
++    frame->GetLWMatrix(matrix);
++    if ((frame->attr.draw_on & 2) != 0) {
++        return;
++    }
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        if ((child->attr.draw_on & 4) == 0) {
++            Pose(child);
++        }
++    }
++}
++
++bool HasMesh(CFrame *frame) {
++    if (static_cast<CFrameVu1 *>(frame)->GetVisual() != nullptr) {
++        return true;
++    }
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        if (HasMesh(child)) {
++            return true;
++        }
++    }
++    return false;
++}
+ 
+ float Strength() {
+     static const float strength = [] {
+@@ -253,11 +324,65 @@ void JigglePose(CFrame *frame) {
+     Model          &model = g_models[frame];
+     if (model.names != names) {
+         model.names = names;
++        for (int i = 0; i < count; i++) {
++            g_drawn.erase(&frames[i]);
++        }
+         Find(model, frames, count);
+     }
++    if (model.springs.empty()) {
++        return;
++    }
++    for (CFrame *above = frame->parent; above != nullptr; above = above->parent) {
++        Keep(t_kept, above);
++    }
++    for (int i = 0; i < count; i++) {
++        Keep(t_kept, &frames[i]);
++    }
+     for (Spring &spring : model.springs) {
+         Step(frames, spring);
++        CFrameVu1 &bone = frames[spring.frame];
++        if (spring.steps > 0 && HasMesh(&bone)) {
++            Drawn &drawn = g_drawn[&bone];
++            std::memcpy(drawn.name, bone.name, sizeof(drawn.name));
++            std::memcpy(drawn.posed, spring.posed, sizeof(drawn.posed));
++            std::memcpy(drawn.bent, spring.bent, sizeof(drawn.bent));
++        }
++    }
++}
++
++// Once the skin has bent: every bone as the motion left it.
++void JiggleRest() {
++    PutBack(t_kept);
++}
++
++// Draws a bent piece (true), its bones put back after. False: the frame draws itself as ever.
++bool JiggleDraw(CFrameVu1 *frame, unsigned int *packet, RenderInfo *info) {
++    if (frame == t_drawing) {
++        t_drawing = nullptr;
++        return false;
++    }
++    Drawn drawn;
++    {
++        std::lock_guard lock(g_mutex);
++        const auto      it = g_drawn.find(frame);
++        if (it == g_drawn.end()) {
++            return false;
++        }
++        drawn = it->second;
++    }
++    // (another model may stand at a gone one's address, or a later hand may have turned the bone: left alone)
++    if (std::memcmp(drawn.name, frame->name, sizeof(drawn.name)) != 0 || std::memcmp(drawn.posed, frame->local, sizeof(drawn.posed)) != 0) {
++        return false;
+     }
++    Pose(frame);
++    std::vector<Kept> kept;
++    KeepTree(kept, frame);
++    std::memcpy(frame->local, drawn.bent, sizeof(drawn.bent));
++    frame->world_valid = false;
++    t_drawing = frame;
++    frame->DrawVu1(packet, info);
++    PutBack(kept);
++    return true;
+ }
+ 
+ } // namespace dc::game

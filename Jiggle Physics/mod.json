@@ -1,0 +1,9 @@
+{
+  "name": "Jiggle Physics",
+  "version": "0.1.1",
+  "author": "rebel",
+  "description": "Code mod. Soft and hanging parts wobble a little when their owner moves: the Dark Genie's big belly, ears, tails, hair, beards, capes, bells and necklaces, on the party, the villagers and the monsters. Works in co-op too. Needs a rebuild (Build & Play). Start the game with KZ_JIGGLE=0 to turn it off or KZ_JIGGLE=2 to double it; KZ_JIGGLE_LOG=1 lists the parts it found.",
+  "requires": [],
+  "load_after": ["Modern Movement", "Instruments", "Dev Tools"],
+  "incompatible": []
+}

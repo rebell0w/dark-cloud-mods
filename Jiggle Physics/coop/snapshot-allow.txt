@@ -1,0 +1,6 @@
+# Jiggle Physics: the springs are this copy's picture alone (the bones go back as the motion left them), never the step's
+!ps2:dc::game::(anonymous_namespace)::g_models
+!ps2:dc::game::(anonymous_namespace)::g_drawn
+!ps2:dc::game::(anonymous_namespace)::g_mutex
+!ps2:dc::game::(anonymous_namespace)::Logs()::logs
+!ps2:dc::game::(anonymous_namespace)::Strength()::strength

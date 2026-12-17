@@ -1,0 +1,14 @@
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -542,2 +542,3 @@
++void JigglePose(CFrame *frame); // Jiggle Physics mod, jiggle.cpp
+ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTION_STATE *state, tagFRAME_INF *frame_info) {
+     Mot_List *list = nullptr;
+@@ -581,2 +582,3 @@
++        JigglePose(frame); // Jiggle Physics mod: soft parts trail behind, before the skin bends
+         for (list = motion->proc_list2; list != nullptr;) {
+             list = MotionProc2(frame, motion, frame_info, list);
+@@ -611,2 +613,3 @@
++    JigglePose(frame); // Jiggle Physics mod
+     for (list2 = motion->proc_list2; list2 != nullptr;) {
+         list2 = MotionProc2(frame, motion, frame_info, list2);
