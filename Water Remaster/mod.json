@@ -1,6 +1,6 @@
 {
   "name": "Water Remaster",
-  "version": "0.1",
+  "version": "0.1.1",
   "author": "rebel",
   "description": "Code mod. All the water in the game looks like modern water: it bends and tints what lies under it by how deep it is, mirrors the banks, houses and sky, glitters in the sun, throws light patterns on the bed and foams along the shore, and the falls stream down in white streaks. Rivers, ponds, canals, seas, waterfalls and dungeon pools keep the game's own colours, and wading still ripples them. Needs a rebuild (Build & Play). With a shader pack on, the pack's water shows instead. Start the game with KZ_WATER=0 for the old water.",
   "requires": [],

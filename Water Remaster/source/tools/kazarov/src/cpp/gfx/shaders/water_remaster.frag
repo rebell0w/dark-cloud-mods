@@ -207,9 +207,13 @@ void main() {
     // Reflections.
     vec3 bounced = reflect(view, normalize(mix(vec3(0.0, 1.0, 0.0), normal, steep > 0.5 ? 1.0 : 0.75)));
     bounced.y = abs(bounced.y);
+    // Far off, an open sea's waves are too small to show but still tilt: it mirrors higher sky than a flat sheet, and less.
+    float choppy = smoothstep(0.5, 4.0, pixel) * smoothstep(1.0, 1.4, W.deep.w);
+    float gust = mix(0.5, smoothstep(0.25, 0.75, Noise(v_world.xz / 90.0 + time * 0.04).x), 1.0 - smoothstep(0.2, 0.6, pixel / 90.0));
     float facing = clamp(dot(-view, normal), 0.0, 1.0);
-    float fresnel = 0.035 + 0.8 * pow(1.0 - facing, 4.0);
+    float fresnel = (0.035 + 0.8 * pow(1.0 - facing, 4.0)) * (1.0 - choppy * mix(0.85, 0.35, gust));
     vec3  mirrored = Reflection(v_world + vec3(0.0, 0.3, 0.0), normalize(bounced));
+    mirrored = mix(mirrored, mix(W.horizon.rgb, W.zenith.rgb, 0.8), choppy);
     color = mix(color, mirrored, fresnel * (1.0 - 0.7 * steep));
 
     // The sun's glitter.
