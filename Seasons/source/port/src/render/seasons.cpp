@@ -401,7 +401,9 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
 void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::MeshConstants &constants) {
     constexpr std::uint32_t kMeshSnow = 1u << 24; // mesh.vert kSnow
     std::string             name;
-    if (SeasonNow() != kWinter || TurnsNow(texture_name, name) == kStays || name[3] == 'b' || name.starts_with("e04")) {
+    // A lamp's light lying on the ground is drawn without fog, at full brightness: snow there would shine in the night.
+    if ((constants.flags & gfx::kMeshFog) == 0 || SeasonNow() != kWinter || TurnsNow(texture_name, name) == kStays || name[3] == 'b' ||
+        name.starts_with("e04")) {
         return;
     }
     // model is column-major (model[column][row]): the world height of an object-space normal n is
