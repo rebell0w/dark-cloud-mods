@@ -1,0 +1,24 @@
+--- a/port/src/game/title/rushmovi.cpp
++++ b/port/src/game/title/rushmovi.cpp
+@@ -55,7 +55,9 @@
+  * x, y, w, h order.
+  */
+ template <class T>
+-class CRect {
++// Aligned as the other title files have it: MGMoveImage reads the rectangle with an aligned load, and one that is not
++// closes the game in the opening, as the Dark Genie lands on the windmill.
++class __attribute__((aligned(16))) CRect {
+ public:
+     T x; /**< Left edge. */
+     T y; /**< Top edge. */
+--- a/port/src/game/title/title.cpp
++++ b/port/src/game/title/title.cpp
+@@ -40,7 +40,7 @@
+  * Screen or texel rectangle taken by the title overlay's 2D draws, built as left, top, width, height.
+  */
+ template <class T>
+-class CRect {
++class __attribute__((aligned(16))) CRect {
+ public:
+     T x; /**< Left edge. */
+     T y; /**< Top edge. */
