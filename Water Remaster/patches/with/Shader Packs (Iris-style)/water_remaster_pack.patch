@@ -27,7 +27,7 @@
 +    return !off && !gfx::g_water_packed && gfx::Recording() && gfx::CurrentRenderTarget() == gfx::kMainTarget;
  }
  
- void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info) {
+ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info,
 --- a/tools/kazarov/src/cpp/gfx/water.cpp
 +++ b/tools/kazarov/src/cpp/gfx/water.cpp
 @@ -7,6 +7,7 @@

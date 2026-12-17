@@ -12,6 +12,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "gfx/water.hpp"
 #include "render/draw3d.hpp"
@@ -76,7 +77,19 @@ void Sky(gfx::WaterLook &look, const RenderInfo &info) {
     }
 }
 
+// The ground the rivers and ponds drawn since the last sheet lie on: lowest x and z, highest x and z.
+constexpr std::array<float, 4> kNowhere = {1e9f, 1e9f, -1e9f, -1e9f};
+std::array<float, 4>           g_wet = kNowhere;
+
 } // namespace
+
+// A town's one sheet for all its rivers and ponds goes along with the camera and ends not far from it. The game's faint water
+// hides that edge, this one shows it as a line that moves with you: the sheet is drawn out (game/water.cpp) over every river and
+// pond just drawn. False when there was none.
+bool WaterSheetReach(std::array<float, 4> &reach) {
+    reach = std::exchange(g_wet, kNowhere);
+    return reach[0] <= reach[2];
+}
 
 // The surfaces are drawn by the list's replay, so a picture drawn straight away keeps the game's own water.
 bool WaterRemastered() {
@@ -87,7 +100,8 @@ bool WaterRemastered() {
     return !off && gfx::Recording() && gfx::CurrentRenderTarget() == gfx::kMainTarget;
 }
 
-void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info) {
+void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info,
+                const Draw3DVisual &visual) {
     std::string name(texture);
     std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
     const Kind *kind = std::ranges::find(kKinds, std::string_view(name), &Kind::texture);
@@ -102,6 +116,14 @@ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const f
     if (name.starts_with("e01b2")) {
         kind = &PlaceKind();
         look.kind = gfx::WaterLook::Edging;
+    }
+    for (const gfx::Vertex3D &vertex : visual.vertices) { // (the model's whole, its banks too)
+        const float *at = vertex.position;
+        for (int axis : {0, 2}) {
+            const float world = model[0][axis] * at[0] + model[1][axis] * at[1] + model[2][axis] * at[2] + model[3][axis];
+            g_wet[axis / 2] = std::min(g_wet[axis / 2], world);
+            g_wet[axis / 2 + 2] = std::max(g_wet[axis / 2 + 2], world);
+        }
     }
     std::ranges::copy(kind->shallow, look.shallow);
     std::ranges::copy(kind->deep, look.deep);

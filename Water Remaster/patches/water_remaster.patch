@@ -63,25 +63,53 @@
          RecordReplayBuckets(*buckets);
 --- a/port/src/game/water.cpp
 +++ b/port/src/game/water.cpp
-@@ -16,6 +16,11 @@
+@@ -3,6 +3,7 @@
+ #include <libpkt.h>
+ 
+ #include <algorithm>
++#include <array>
+ #include <cstddef>
+ #include <cstring>
+ #include <optional>
+@@ -10,12 +11,20 @@
+ 
+ #include "boxvu0.hpp"
+ #include "dataalloc.hpp"
++#include "editground.hpp"
++#include "editloop.hpp"
+ #include "mglib.hpp"
+ #include "render/draw3d.hpp"
+ #include "render/screen.hpp"
  #include "renderinfo.hpp"
  #include "texture.hpp"
  #include "vu0_ops.hpp"
 +
 +namespace dc::render { // Water Remaster mod, render/water_remaster.cpp
 +bool WaterRemastered();
++bool WaterSheetReach(std::array<float, 4> &reach);
 +void WaterPond(gfx::MeshConstants &constants, const float model[4][4], const dc::game::RenderInfo &info, const unsigned char tint[4]);
 +} // namespace dc::render
  
  namespace dc::game {
  
-@@ -160,6 +165,40 @@
+@@ -160,6 +169,62 @@
      return rippled;
  }
  
++// Water Remaster mod: whether this is a town's sheet that follows the camera, and how far it has to reach this time (WaterSheetReach).
++bool TownReach(const CWater &water, std::array<float, 4> &reach) {
++    if (pEditGround == nullptr || !WaterRemastered()) {
++        return false;
++    }
++    return std::ranges::any_of(pEditGround->water_surfaces, [&](const CGroundWater &surface) {
++        return &surface.water == &water && surface.parts_no < 0 && surface.follow[0] != 0 && surface.follow[2] != 0;
++    }) && WaterSheetReach(reach);
++}
++
 +// Water Remaster mod: the surface once, its vertices' normals (in the world) leaning with the ripples.
 +void DrawRemastered(const CWater &water, const Draw3DVisual &visual, gfx::MeshConstants constants, const float model[4][4],
-+                    const gfx::MeshTransform &transform, const gfx::DrawState &state, const RenderInfo &info) {
++                    const gfx::MeshTransform &transform, const gfx::DrawState &state, const RenderInfo &info,
++                    const std::array<float, 4> *reach) {
 +    sceVu0FVECTOR across, down; // the grid's column and row directions on the ground
 +    for (int axis = 0; axis < 3; axis++) {
 +        across[axis] = water.vertex[2][axis] - water.vertex[0][axis];
@@ -94,6 +122,17 @@
 +    sceVu0Normalize(down, down);
 +
 +    std::vector<gfx::Vertex3D> vertices = visual.vertices;
++    if (reach != nullptr) {
++        for (gfx::Vertex3D &vertex : vertices) {
++            for (int axis : {0, 2}) {
++                if (vertex.position[axis] <= water.vertex[0][axis] + 0.5f) {
++                    vertex.position[axis] = std::min(vertex.position[axis], (*reach)[axis / 2] - water.frame.position[axis]);
++                } else if (vertex.position[axis] >= water.vertex[3][axis] - 0.5f) {
++                    vertex.position[axis] = std::max(vertex.position[axis], (*reach)[axis / 2 + 2] - water.frame.position[axis]);
++                }
++            }
++        }
++    }
 +    const float                lean = water.distortion * 0.05f; // a shift of 20 logical pixels is a slope of 45 degrees
 +    for (int row = 0; row < water.rows; row++) {
 +        for (int column = 0; column < water.columns; column++) {
@@ -116,23 +155,35 @@
  void DrawRefracted(const CWater &water, const Refraction &refraction, const Draw3DVisual &visual,
                     gfx::MeshConstants constants, const gfx::MeshTransform &transform, const gfx::DrawState &state) {
      std::vector<gfx::Vertex3D> rippled = RippledVertices(water, visual.vertices);
-@@ -317,7 +356,9 @@
+@@ -287,7 +352,9 @@
+ 
+ extern "C" int DrawVu1__6CWaterFP10RenderInfoP13sceVif1PacketP1(CWater *water, RenderInfo *info,
+                                                                 sceVif1Packet * /*draw_packet*/, void * /*parent_info*/) {
+-    if (water->CheckClip() != 0) {
++    std::array<float, 4> reach;
++    const bool           town = TownReach(*water, reach);
++    if (!town && water->CheckClip() != 0) {
+         return 0;
+     }
+     u_int *block = water->packet[!DBuffID + 1];
+@@ -317,7 +384,9 @@
          }
          gfx::DrawState state = Draw3DState(*info, false);
          Refraction     refraction;
 -        if (PrepareRefraction(refraction)) {
 +        if (WaterRemastered()) { // Water Remaster mod
-+            DrawRemastered(*water, *visual, constants, local_to_world, transform, state, *info);
++            DrawRemastered(*water, *visual, constants, local_to_world, transform, state, *info, town ? &reach : nullptr);
 +        } else if (PrepareRefraction(refraction)) {
              DrawRefracted(*water, refraction, *visual, constants, transform, state);
          } else {
              PortTextureRef      copy = FrameCopy();
 --- a/port/src/render/draw3d_visual.cpp
 +++ b/port/src/render/draw3d_visual.cpp
-@@ -274,3 +274,7 @@
+@@ -274,3 +274,8 @@
 +        if (lit && strip.texture >= 0) { // Water Remaster mod, render/water_remaster.cpp: water is drawn anew
-+            void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info);
-+            WaterStrip(strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name) : std::string_view(strip.texture_name), constants, model, info);
++            void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info,
++                            const Draw3DVisual &visual);
++            WaterStrip(strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name) : std::string_view(strip.texture_name), constants, model, info, visual);
 +        }
          if (visual.immediate) {
              gfx::DrawMeshImmediate(visual.vertices,
