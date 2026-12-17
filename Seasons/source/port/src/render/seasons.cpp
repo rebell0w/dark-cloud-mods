@@ -118,6 +118,9 @@ Turn Turns(const std::string &name, const std::string &document) {
         name[0] == 'e' && name[1] == '0' && name[2] >= '1' && name[2] <= '4' && (name[3] == 'b' || name[3] == 't');
     const std::size_t slash = document.rfind('/');
     if (document.starts_with("textures/gedit/") && document.find('/', 15) == slash) { // a map's own folder
+        if (document.starts_with("textures/gedit/s04/")) { // Brownboo: a village in a cave, no weather reaches it
+            return kStays;
+        }
         if (town_name) {
             return kTurns;
         }
