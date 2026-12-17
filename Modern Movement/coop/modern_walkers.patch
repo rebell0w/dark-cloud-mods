@@ -162,9 +162,9 @@ index 38a5cbc..474d1f2 100644
 +    if (outdoors && CurTown().ladder_motion >= 0) {
 +        motion = CurTown().ladder_motion; // Modern Movement: on the ladder (its walk while it climbs, its idle holding on)
 +    } else if (CurTown().jumped && CurTown().airborne > 0 && !(outdoors && ModernWaterSwimming())) {
-+        // Modern Movement: in the air from its jump. No member but Toan has a jump in its pack: Xiao (and Toan's own pack) its fall (32),
-+        // the others their hop back (22: Goro's and Osmond's retreat, Ruby's float back, Ungaga's step back).
-+        motion = CurTown().loaded == 0 || CurTown().loaded == 1 ? 32 : 22;
++        // Modern Movement: in the air from its jump. No member but Toan has a jump in its pack: Toan's own pack its fall (32), the
++        // others their hop back (22: Goro's and Osmond's retreat, Ruby's float back, Ungaga's and Xiao's step back; her fall lies flat).
++        motion = CurTown().loaded == 0 ? 32 : 22;
 +    }
  
      if (motion != CurTown().motion) {

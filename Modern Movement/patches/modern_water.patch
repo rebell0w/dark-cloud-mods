@@ -122,7 +122,7 @@
      }
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1266 @@
+@@ -0,0 +1,1262 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -596,11 +596,7 @@
 +}
 +
 +CTexture *Spray() {
-+    static CTexture *texture = nullptr;
-+    if (texture == nullptr) {
-+        texture = TexManager.GetTexture("shibuki", -1);
-+    }
-+    return texture;
++    return TexManager.GetTexture("shibuki", -1); // never kept: after a town's load another picture sits in its old place
 +}
 +
 +// A splash is a picture: its numbers are each copy's own, never the game's rand() (in co-op a walker's splash fell on other

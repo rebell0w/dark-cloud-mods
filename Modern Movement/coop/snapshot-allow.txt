@@ -21,7 +21,6 @@
 !ps2:dc::game::(anonymous_namespace)::pelvis*
 !ps2:dc::game::(anonymous_namespace)::hip_left*
 !ps2:dc::game::(anonymous_namespace)::hip_right*
-!ps2:dc::game::(anonymous_namespace)::Spray()::texture*
 # The town walkers' own swimmers (modern_water_walkers.patch): each copy's, made again from the map as they step; swapped in
 # only inside a walker's step, never between ticks:
 !ps2:dc::game::(anonymous_namespace)::walkers*
