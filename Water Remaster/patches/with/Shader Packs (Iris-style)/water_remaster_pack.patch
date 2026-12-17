@@ -1,0 +1,60 @@
+--- a/port/src/render/water_remaster.cpp
++++ b/port/src/render/water_remaster.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <atomic>
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -17,6 +18,10 @@
+ #include "render/draw3d.hpp"
+ #include "renderinfo.hpp"
+ #include "texture.hpp"
++
++namespace gfx {
++extern std::atomic<bool> g_water_packed; // gfx/water.cpp
++}
+ 
+ namespace dc::render {
+ 
+@@ -84,7 +89,7 @@
+         const char *text = std::getenv("KZ_WATER");
+         return text != nullptr && text[0] == '0';
+     }();
+-    return !off && gfx::Recording() && gfx::CurrentRenderTarget() == gfx::kMainTarget;
++    return !off && !gfx::g_water_packed && gfx::Recording() && gfx::CurrentRenderTarget() == gfx::kMainTarget;
+ }
+ 
+ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info) {
+--- a/tools/kazarov/src/cpp/gfx/water.cpp
++++ b/tools/kazarov/src/cpp/gfx/water.cpp
+@@ -7,6 +7,7 @@
+ #include "gfx/water.hpp"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <bit>
+ #include <chrono>
+ #include <cmath>
+@@ -20,6 +21,8 @@
+ #include "shaders/water_remaster.vert.spv.hpp"
+ 
+ namespace gfx {
++
++std::atomic<bool> g_water_packed = false; // a shader pack is on: the game draws its own water for it
+ 
+ namespace {
+ 
+@@ -485,6 +488,10 @@
+ }
+ 
+ void FlushWater() {
++    if (static uint64_t seen = ~0ull; seen != g.frame_serial) {
++        seen = g.frame_serial;
++        g_water_packed = ShaderPackActive();
++    }
+     if (p.queue.empty()) {
+         return;
+     }
