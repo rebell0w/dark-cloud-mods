@@ -1,0 +1,24 @@
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -18827,12 +18827,19 @@
+         return "the one to move is not standing here right now";
+     }
+     // (stepped down: the town's pick takes the polygons round the height it is asked at; to 100 below the floor's 0, under that one has fallen)
++    // (outdoors the ground the walkers stand on, Modern Movement's: roofs, decks; its pickup wants a buffer of the walkers' size)
++    const bool          outdoors = mode == GAME_MODE_EDIT && !g_indoor.on && EdMoveCharaInfo.interior == 0;
++    CEditGround        *town = EdMoveCharaInfo.ground != nullptr ? EdMoveCharaInfo.ground : pEditGround;
++    std::vector<CCPoly> found(outdoors ? 4000 + 4096 + 64 : 0);
++
+     for (float y = here[1]; y >= -100.0f; y -= 12.0f) {
+         sceVu0FVECTOR at = {here[0], y + 8.0f, here[2], 1.0f};
+-        CCPoly       *polys;
++        CCPoly       *polys = found.data();
+         CCPoly        poly;
+         sceVu0FVECTOR hit;
+-        const int     count = mode == GAME_MODE_EDIT ? GatherTownPolys(at, &polys) : coop::GatherPolys(at, &polys);
++        const int     count = outdoors                ? ModernTownPolys(town, polys, at)
++                              : mode == GAME_MODE_EDIT ? GatherTownPolys(at, &polys)
++                                                       : coop::GatherPolys(at, &polys);
+ 
+         if (count > 0 && GetFootPoly(at, 16.0f, &poly, hit, polys, count, 0)) {
+             const float ground[3] = {here[0], hit[1], here[2]};
