@@ -1,0 +1,102 @@
+diff --git a/port/src/coop/coop_eventslots.cpp b/port/src/coop/coop_eventslots.cpp
+index 3f95302..043d651 100644
+--- a/port/src/coop/coop_eventslots.cpp
++++ b/port/src/coop/coop_eventslots.cpp
+@@ -1080,7 +1080,11 @@ void Step(int k) {
+     Parked &slot = g_parked[k];
+     int     result = 0;
+ 
+-    FeedPad(k, slot.pad);
++    if (Together()) {
++        FeedPad(k, slot.pad);
++    } else {
++        slot.pad = GamePad; // (apart: ParkedGoesApart)
++    }
+     {
+         SlotIn in(k, true);
+ 
+@@ -1122,8 +1126,13 @@ COOP_LOCAL(g_es_hidden, "this copy's render target");
+ gfx::TextureHandle g_es_previous = gfx::kNullTexture;
+ COOP_LOCAL(g_es_previous, "the render target this copy drew into before");
+ 
++// The player (0 up) this copy's screen is: apart, its own (their parked event runs on to its end there, ParkedGoesApart).
++int ScreenPlayer() {
++    return (Together() ? coop::LinkPlayer().n() : coop::OwnPlayer().n()) - 1;
++}
++
+ bool HideBegin(int k) {
+-    if (coop::LinkPlayer().n() == k + 1 || Mutated("parked_shown")) {
++    if (ScreenPlayer() == k || Mutated("parked_shown")) {
+         return false;
+     }
+     if (g_es_hidden == gfx::kNullTexture) {
+@@ -2234,7 +2243,7 @@ int CoopEventPlayer() {
+ }
+ 
+ bool CoopEventSlotsTogether() {
+-    return Together();
++    return Together() || (g_parked[0].on && NetplayConfigured()); // (modded co-op: and while the game's player's own event runs on, apart: ParkedGoesApart)
+ }
+ 
+ int CoopFishHere() {
+@@ -2574,7 +2583,8 @@ int CoopEventTexBlock(int block) {
+ // An own event together never displaced the town's villagers (its own arena and blocks): it keeps them, loads none again.
+ // DC_COOP_MUTATE=own_event_villagers (twin): retail's wipe and load again, as before.
+ bool CoopEventKeepsVillagers() {
+-    if (g_event_player <= 0 || !Together() || EdInteriorFlag != 0 || Mutated("own_event_villagers")) {
++    // (modded co-op: nor did one still parked as the copies part, ParkedGoesApart: its step's buffer is the player's, no room for a town)
++    if (g_event_player <= 0 || (!Together() && g_stepping == 0) || EdInteriorFlag != 0 || Mutated("own_event_villagers")) {
+         return false;
+     }
+     if (COOP_LOCAL_FN(log) static long long said = -1; said != NetplayLinkTick()) {
+@@ -3662,6 +3672,33 @@ bool CoopFishLineStartForTest(int k, float *tied, float *first, bool *drawn) {
+     return true;
+ }
+ 
++// Modded co-op: the copies parted while players' own events ran in parked slots (12-16: a friend set sail 22 ticks after the host began to
++// fish). Nothing stepped them any more, and a parked event holds its player's walk: the host stood there for good, no button did anything.
++// The game's player's runs on to its end here, on their own pad (then fishing they began is retail's: FishingGoesApart). Every other
++// player's ends: a joiner's copy has its own player in the game's body from the split, with no rod in hand.
++static void ParkedGoesApart() {
++    const int owner = NetplayAlikeSource() != 0 ? NetplayAlikeSource() : coop::OwnPlayer().n(); // (a catch-up's replay: whose world it is)
++
++    if (!NetplayConfigured() || Together() || EdInteriorFlag != 0 || Mutated("parked_split_stalls")) {
++        return;
++    }
++    ShopsClose();
++    for (int k = 0; k < coop::kMaxPlayers; k++) {
++        Parked &slot = g_parked[k];
++
++        if (!slot.on) {
++            continue;
++        }
++        if (k == 0 && owner <= 1) {
++            Step(k);
++            continue;
++        }
++        slot.on = g_fishing[k].on = g_fishing[k].holds = g_buffers[k].valid = false;
++        std::fprintf(stderr, "coop-eventslots: player %d's own town event %d ends in their parked slot: apart, at link tick %lld\n", k + 1, slot.event,
++                     (long long) NetplayLinkTick());
++    }
++}
++
+ // editloop's event mode (after the live event's step) and the town's walk, every copy alike: the live own event's end (the town's
+ // buffers back), parked starts and steps.
+ void CoopEventSlotsAfterLive() {
+@@ -3688,6 +3725,7 @@ void CoopEventSlotsAfterLive() {
+         for (Parked &slot : g_parked) {
+             slot.cross_was = false;
+         }
++        ParkedGoesApart();
+         ClipsOver(Together() && EdInteriorFlag == 0); // coop-dayhouses
+         return;
+     }
+@@ -3850,7 +3888,7 @@ void CoopEventSlotsDraw() {
+ 
+ // This copy's player's parked event: the frame drawn from its camera. DC_COOP_MUTATE=parked_view_walk (twin): from the walk's.
+ bool CoopEventSlotsView(float (*view)[4], float *eye) {
+-    const int k = coop::LinkPlayer().n() - 1;
++    const int k = ScreenPlayer();
+ 
+     if (k < 0 || k >= coop::kMaxPlayers || !g_parked[k].on || g_parked[k].event == kFishShop || Mutated("parked_view_walk")) {
+         return false;
