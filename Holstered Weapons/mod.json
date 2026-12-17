@@ -1,0 +1,9 @@
+{
+  "name": "Holstered Weapons",
+  "version": "0.1.1",
+  "author": "rebel",
+  "description": "Code mod. The weapon you aren't using is on your character: across the back or at the belt, in towns, in houses and in the dungeons until you fight. Options > Display has a row for each character: Off, Back or Belt. Needs a rebuild (Build & Play), and in co-op a new co-op build for every player.",
+  "requires": [],
+  "load_after": [],
+  "incompatible": []
+}

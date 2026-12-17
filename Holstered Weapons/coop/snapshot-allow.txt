@@ -1,0 +1,4 @@
+# Holstered Weapons: where each weapon hangs is this copy's picture alone, as its player chose it in Options; never the step's
+!ps2:dc::game::(anonymous_namespace)::g_holster_*
+!ps2:*DrawXiaoCord(*)::cord
+!ps2:*WearStrap(*)::at

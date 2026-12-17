@@ -1,0 +1,82 @@
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -59,2 +59,3 @@
+     ConfigAspect          aspect = ConfigAspect::Auto;
++    int                   holster[6] = {1, 1, 1, 1, 1, 1}; /**< video.holster_toan and so on, by character: where an unused weapon is, 0 in the hand, 1 on the back, 2 at the belt. */
+     float                 ui_scale = 1.0f;
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -32,2 +32,3 @@
+ constexpr std::string_view kSpace = " \t\r\n";
++constexpr const char *kHolsterNames[6] = {"toan", "xiao", "goro", "ruby", "ungaga", "osmond"}; // video.holster_*, by character
+ 
+@@ -610,2 +611,16 @@
+         return ReadBool(value, config.discord_rich_presence);
++    }
++    if (name.starts_with("video.holster_")) {
++        if (!value.is_string()) {
++            return false;
++        }
++        const std::string who(name.substr(14)), place = Lower(value.get<std::string>());
++        const int choice = place == "off" ? 0 : place == "back" ? 1 : place == "belt" ? 2 : -1;
++        for (int i = 0; i < 6 && choice >= 0; i++) {
++            if (who == kHolsterNames[i]) {
++                config.holster[i] = choice;
++                return true;
++            }
++        }
++        return false;
+     }
+@@ -775,2 +790,5 @@
+     root["video"]["soft_focus"] = options.soft_focus;
++    for (int i = 0; i < 6; i++) {
++        root["video"][std::string("holster_") + kHolsterNames[i]] = config.holster[i] == 0 ? "off" : config.holster[i] == 2 ? "belt" : "back";
++    }
+     root["video"]["cloth"] = config.enhanced_cloth ? "enhanced" : "original";
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -651,2 +651,22 @@
+     GameRow<&ConfigGameOptions::soft_focus, true>("video.soft_focus", "Soft Focus", "On|Off", 0x169),
++    SettingRow("video.holster_toan", "Toan's Weapon",
++               "\"Toan's Weapon\"\nWhere it is while you\ndon't fight.\nOff: the game's own.",
++               [](const Config &) { return 3; }, [](const Config &config) { return config.holster[0]; },
++               [](Config &config, int choice) { config.holster[0] = choice; }, nullptr, "Off|Back|Belt"),
++    SettingRow("video.holster_xiao", "Xiao's Weapon",
++               "\"Xiao's Weapon\"\nWhere it is while you\ndon't fight.\nOff: the game's own.",
++               [](const Config &) { return 3; }, [](const Config &config) { return config.holster[1]; },
++               [](Config &config, int choice) { config.holster[1] = choice; }, nullptr, "Off|Back|Belt"),
++    SettingRow("video.holster_goro", "Goro's Weapon",
++               "\"Goro's Weapon\"\nWhere it is while you\ndon't fight.\nOff: the game's own.",
++               [](const Config &) { return 3; }, [](const Config &config) { return config.holster[2]; },
++               [](Config &config, int choice) { config.holster[2] = choice; }, nullptr, "Off|Back|Belt"),
++    SettingRow("video.holster_ungaga", "Ungaga's Weapon",
++               "\"Ungaga's Weapon\"\nWhere it is while you\ndon't fight.\nOff: the game's own.",
++               [](const Config &) { return 2; }, [](const Config &config) { return std::min(config.holster[4], 1); },
++               [](Config &config, int choice) { config.holster[4] = choice; }, nullptr, "Off|Back"),
++    SettingRow("video.holster_osmond", "Osmond's Weapon",
++               "\"Osmond's Weapon\"\nWhere it is while you\ndon't fight.\nOff: the game's own.",
++               [](const Config &) { return 2; }, [](const Config &config) { return std::min(config.holster[5], 1); },
++               [](Config &config, int choice) { config.holster[5] = choice; }, nullptr, "Off|Hip"),
+     NamedRow<&Config::enhanced_cloth>("video.cloth", "Cloth",
+--- a/port/src/game/edit.cpp
++++ b/port/src/game/edit.cpp
+@@ -1829,2 +1829,4 @@
+         player->Draw();
++        void HolsterTownDraw(CCharacter *, CNPCharacter *, int, const ED_EVENT_INFO *); // Holstered Weapons mod, game/holster.cpp
++        HolsterTownDraw(player, npcs, npc_count, event);
+     }
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -890,2 +890,4 @@
+ 
++    void HolsterTownLoad(); // Holstered Weapons mod, game/holster.cpp
++    HolsterTownLoad();
+     if (NowEditMap == 99) {
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -2116,3 +2116,4 @@
+         TexManager.ReloadTexture(Vif1Packet, 0x1D);
+-        NowWeapon->Draw();
++        void HolsterDungeonDraw(CCharacter *); // Holstered Weapons mod, game/holster.cpp
++        HolsterDungeonDraw(NowWeapon);
+     }
