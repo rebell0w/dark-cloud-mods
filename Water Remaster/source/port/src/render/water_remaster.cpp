@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 
+#include "game/mainselect.hpp"
 #include "gfx/water.hpp"
 #include "render/draw3d.hpp"
 #include "renderinfo.hpp"
@@ -105,7 +106,10 @@ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const f
     std::string name(texture);
     std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
     const Kind *kind = std::ranges::find(kKinds, std::string_view(name), &Kind::texture);
-    if (kind == std::end(kKinds) || !WaterRemastered()) {
+    // Brownboo (map 14) paints its moat's foam, stilt rings and glitter with e02t12-14, which are Matataki's house parts
+    // anywhere else: there they are the moat's edging, so the sheet is drawn over the whole moat.
+    const bool brownboo = dc::game::MapNo == 14 && (name.starts_with("e02t12") || name.starts_with("e02t13") || name.starts_with("e02t14"));
+    if ((kind == std::end(kKinds) && !brownboo) || !WaterRemastered()) {
         return;
     }
     static const bool log = std::getenv("KZ_WATER_LOG") != nullptr;
@@ -113,11 +117,15 @@ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const f
         std::fprintf(stderr, "water: %s at %.0f %.0f %.0f\n", name.c_str(), model[3][0], model[3][1], model[3][2]);
     }
     gfx::WaterLook look;
-    if (name.starts_with("e01b2")) {
+    if (name.starts_with("e01b2") || brownboo) {
         kind = &PlaceKind();
         look.kind = gfx::WaterLook::Edging;
     }
+    // The open sea (big waves) has its own look: stretching the pond sheet over it would paint it the pond's teal.
     for (const gfx::Vertex3D &vertex : visual.vertices) { // (the model's whole, its banks too)
+        if (kind->waves >= 1.4f) {
+            break;
+        }
         const float *at = vertex.position;
         for (int axis : {0, 2}) {
             const float world = model[0][axis] * at[0] + model[1][axis] * at[1] + model[2][axis] * at[2] + model[3][axis];
