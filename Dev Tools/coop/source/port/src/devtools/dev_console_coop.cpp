@@ -5,8 +5,10 @@
 // <key> <command> (kept in dev_binds.txt), echo; dev_autoexec.txt runs at the start. Asks run out after a minute. give / heal / gold /
 // kill / weather / season / day / god / map (anyone's, nobody apart) and noclip go through the lockstep as commands, so every copy
 // changes its world alike on the same tick; none needs debug_mode. freecam / orbit are this copy's drawing alone (the step never reads
-// them). The other single-player world commands (warp, freeze ...) would change one copy's world alone and part the copies: here they
-// only say so.
+// them). Dev Tools 0.20: warp, unlock, story, atla, flag, key, spawn, ai, stat, weapon and pos too, as lockstep words; a copy that plays
+// alone (its friends elsewhere, or nobody linked) runs every word on its own world at once. warp leaves as the town menu's world map and
+// the floor's Escape do, so the others stay where they are; tp to a friend elsewhere warps there. Left out: freeze, slowmo and speed (every
+// copy's clock is one clock) and flypose.
 
 #include "devtools/dev_console_coop.hpp"
 
@@ -20,19 +22,24 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <numbers>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "battle_globals.hpp" // NameDefaultSet
+#include "battlemenu.hpp"     // SetInteriorOutFlag, GetDefaultWeaponNo
 #include "camerafollow.hpp"
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_inventory.hpp" // each player's own bag and purse
+#include "coop/coop_members.hpp" // ShownMember
 #include "coop/coop_player.hpp"
 #include "coop/coop_whereis.hpp"
 #include "coop/coop_worlds.hpp"
@@ -42,15 +49,22 @@
 #include "dngstatusdata.hpp"
 #include "dun/gameloop.hpp" // NowMonstorUnit
 #include "editloop.hpp"     // Chara, EdInteriorFlag (pos)
+#include "effectmacro.hpp" // DepthOfField
 #include "frame.hpp"
+#include "gamemode.hpp"
 #include "itemdata.hpp"
 #include "main.hpp"
+#include "menu_dungeon.hpp" // GetAtraTipNowHave
+#include "menu_inventory.hpp"
+#include "menu_misc.hpp" // EquipDefaultWeapon
+#include "mglib.hpp"
 #include "monstorunit.hpp"
 #include "savedata.hpp"
 #include "text/gametext.hpp"
 #include "platform/config.hpp"
 #include "platform/input.hpp"
 #include "ui/framework.hpp"
+#include "weaponlevelup.hpp"
 
 namespace devtools {
 namespace {
@@ -80,7 +94,7 @@ enum Op : std::uint8_t {
     kHeal = 9, // every character's life and water full, ailments cured
     kGold = 10, // b = player (0: everyone), c = Gilda
     kKill = 11, // every monster of the floor falls the game's way
-    kPos = 12,  // the host's Toan to a place in the town: b = x + 32768, c = (z + 32768) | facing degrees << 16
+    kPos = 12,  // the sender's player to a place on its map: b = x + 32768, c = (z + 32768) | facing degrees << 16
     // Modded co-op 0.3.1.15: the single-player switches, set on every copy on the command's tick
     kWeather = 13, // c = kWeathers index (the last: back to the forecast); the host sends it again now and then for a joiner
     kSeason = 14,  // c = kSeasons index (the last: back to the calendar); likewise
@@ -91,7 +105,41 @@ enum Op : std::uint8_t {
     // tick it is on, so the copies hold it in the air alike
     kNoclipAt = 18,
     kNoclipLand = 19, // noclip off: the sender lands on the ground under it, or with none back where noclip began (b, c: that spot)
+    // Dev Tools 0.20: the rest of the single-player words
+    kWarp = 20,    // the sender leaves for map b (a town, or a dungeon's floor list at kDungeonBase on)
+    kUnlock = 21,  // dungeon b's floor list open down to floor c (0 up)
+    kStory = 22,   // what the chapters before chapter b give
+    kAtla = 23,    // town b gets Atla c
+    kFlag = 24,    // game flag b = c
+    kIntFlag = 25, // game number b = c
+    kKey = 26,     // the sender gets the gate keys this floor's monsters carry
+    kSpawn = 27,   // b monsters of the kinds c (a bit each) beside the sender
+    kAi = 28,      // b = 1: the monsters stand still (sent again every 10 frames while on), 0: let go
+    kStat = 29,    // b = character (6: the party) | kStats index << 4, c = the value
+    kWeapon = 30,  // b = character | kWeaponWords index << 4, c = the value
 };
+
+struct Place {
+    std::string_view name;
+    int              map;    // MapJump's number
+    int              floors; // dungeons: floors in its list, 0 for a town
+};
+
+constexpr int                   kDungeonBase = 200;
+constexpr std::array<Place, 11> kPlaces = {{{"norune", 0, 0},
+                                            {"matataki", 1, 0},
+                                            {"queens", 2, 0},
+                                            {"muska", 3, 0},
+                                            {"yellowdrops", 4, 0},
+                                            {"dbc", kDungeonBase + 0, 15},
+                                            {"wiseowl", kDungeonBase + 1, 17},
+                                            {"shipwreck", kDungeonBase + 2, 18},
+                                            {"sunmoon", kDungeonBase + 3, 18},
+                                            {"moonsea", kDungeonBase + 4, 15},
+                                            {"gallery", kDungeonBase + 5, 25}}};
+constexpr std::array<std::string_view, 6> kCharaNames = {"toan", "xiao", "goro", "ruby", "ungaga", "osmond"};
+constexpr std::array<std::string_view, 3> kStats = {"hp", "water", "def"};
+constexpr std::array<std::string_view, 7> kWeaponWords = {"fix", "abs", "level", "attack", "endurance", "speed", "magic"};
 
 constexpr std::array<std::string_view, 9> kWeathers = {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
 constexpr std::array<std::string_view, 5> kSeasons = {"spring", "summer", "autumn", "winter", "auto"};
@@ -131,7 +179,16 @@ struct Console {
     int                      weather_held = -1; // (the host's: what it holds, sent again every 600 frames for a joiner)
     int                      season_held = -1;
     bool                     regen = false;
+    bool                     hold_monsters = false;
 } C;
+
+// A warp under way, on every copy of the sender's group alike: the town takes it on its next walking tick (CoopConsoleTownWarp), a room is
+// left first (CoopConsoleRoomOut), a floor by its Escape (CoopConsoleExitMap).
+struct WarpTo {
+    int map = -1;
+    int player = 1; // who goes
+    int from = -1;  // MapNo it was asked on
+} g_warp;
 
 void Print(std::string_view text) {
     for (std::size_t start = 0; start <= text.size();) {
@@ -210,8 +267,28 @@ int Me() {
     return NetplayLocalPlayer(); // 0: not linked
 }
 
+// Nobody else steps this copy's world: not linked, or its friends are elsewhere. A word then runs here alone, at once.
+bool Alone() {
+    return !NetplayLinkUp();
+}
+
+// The number this copy's player has in the world it steps (alone: the game's own player).
+int Self() {
+    return !Alone() && Me() != 0 ? Me() : mode == GAME_MODE_DUNGEON ? std::max(1, coop::ResidentPlayer()) : 1;
+}
+
+// Its number in the session, kept while apart.
+int Seat() {
+    const coop::MaybePlayer own = coop::OwnPlayer();
+    return own.has() ? own.n() : 1;
+}
+
 bool InGame(int player) {
     return player >= 1 && player <= coop::kMaxPlayers && NetplayPlayerInGame(coop::PlayerFromWire(player));
+}
+
+bool InGroup(int player) { // in the world this copy steps
+    return Alone() ? player == Self() : InGame(player);
 }
 
 std::string Name(int player) {
@@ -222,7 +299,7 @@ std::string Name(int player) {
 std::vector<std::string> OtherNames() {
     std::vector<std::string> names;
     for (int p = 1; p <= coop::kMaxPlayers; ++p) {
-        if (p != Me() && InGame(p)) {
+        if (p != Seat() && InGame(p)) {
             names.push_back(Name(p));
         }
     }
@@ -262,7 +339,7 @@ int FindPlayer(std::string_view text, std::string &why) {
 }
 
 std::string PlaceOf(int player) {
-    if (player == Me()) {
+    if (player == Seat()) {
         return "you";
     }
     coop::Where where;
@@ -365,7 +442,7 @@ int GiveTo(int player, int item, int count, std::string &stopped) {
     CDngStatusData &status = *SaveData->GetDngStatus();
     int             given = 0;
     for (; given < count; ++given) {
-        if (item < ITEM_WEAPON_START && player != 1 && coop::PartnerKeeps(player, item)) {
+        if (item < ITEM_WEAPON_START && !Alone() && player != 1 && coop::PartnerKeeps(player, item)) { // (alone, the game's pack is its own)
             if (const int full = coop::PartnerCheckItemGet(player, item); full != 0) {
                 stopped = full == 2 ? "attachments are full" : "the bag is full";
                 break;
@@ -444,38 +521,194 @@ void Move(int mover, int anchor) {
     }
 }
 
-// The admin words, on every copy alike: any player's (pos the host's: it moves player 1's Toan), and nobody apart (a copy apart steps
-// its own world, which a word from here must not reach). Dev Tools 0.19: no longer behind the session's debug_mode.
-bool AdminAllowed(int sender, int op) {
-    const char *why = op == kPos && sender != 1            ? "is the host's (player 1's) alone"
-                      : Me() != 0 && !CoopWorldsTogether() ? "works while everyone plays together (nobody apart)"
-                      : SaveData == nullptr                ? "needs a game"
-                                                           : nullptr;
-    if (why != nullptr && Me() == sender) {
-        Notice(std::format("that {}", why));
+// What the chapters before this one give: story flags, the party, earlier towns and dungeons (as the single-player game's --story).
+void ApplyStory(int chapter) {
+    static const std::array<std::vector<int>, 5> kFlags = {{
+        {0, 1, 18, 24, 25, 32, 37, 40, 49, 100, 101, 102, 103, 104, 105, 106}, // 1 Norune, Divine Beast Cave
+        {2, 3, 4, 5, 9, 10, 11, 16, 17, 19, 20, 31, 34, 43, 48, 51, 58, 111},   // 2 Matataki, Wise Owl Forest
+        {6, 7, 8, 12, 14, 15, 21, 23, 28, 42, 47, 57, 121, 122, 123, 124},      // 3 Queens, Shipwreck
+        {26, 27, 38, 44, 52, 53, 54, 55, 130, 131, 132, 133, 134},              // 4 Muska Lacka, Sun and Moon Temple
+        {22, 29, 30, 35, 36, 45, 46, 56, 140},                                  // 5 Yellow Drops, Moon Sea
+    }};
+    constexpr std::array<int, 7> kStory = {0, 0, 100, 100, 300, 400, 500}; // the story counter as each chapter starts
+    CDngStatusData              &status = *SaveData->GetDngStatus();
+    SaveData->SetGameIntFlag(0, std::max<int>(SaveData->GetGameIntFlag(0), kStory.at(static_cast<std::size_t>(chapter))));
+    for (int done = 0; done < chapter - 1; ++done) {
+        for (const int flag : kFlags.at(static_cast<std::size_t>(done))) {
+            SaveData->SetGameFlag(flag, 1);
+        }
+        SaveData->VisitMap(done, 1);
+        SaveData->QuestDungeon(done, 1);
+        status.floor_reached[done] = std::max(status.floor_reached[done], static_cast<s8>(kPlaces[static_cast<std::size_t>(5 + done)].floors - 1));
     }
-    return why == nullptr;
+    while (status.party_size < chapter) {
+        const int chara = status.party_size++;
+        status.GetItem(GetDefaultWeaponNo(chara) + 1, 0);
+        status.equipped_weapon_slot[chara] = 0;
+        EquipDefaultWeapon(chara);
+        NameDefaultSet(chara);
+    }
 }
 
+std::string StatText(int c) {
+    const CDngStatusData &status = *SaveData->GetDngStatus();
+    return std::format("{} {}: HP {}/{}   water {:.0f}/{:.0f}   defense {}", c, kCharaNames[static_cast<std::size_t>(c)], status.hp[c],
+                       status.max_hp[c], status.water_now[c], status.water_max[c], status.defense[c]);
+}
+
+WEAPON_HAVE *WeaponOf(int chara) {
+    CDngStatusData &status = *SaveData->GetDngStatus();
+    const int       slot = status.equipped_weapon_slot[chara];
+    WEAPON_HAVE    *weapon = slot >= 0 && slot < 11 ? &status.chara_weapons[chara][slot] : nullptr;
+    return weapon != nullptr && weapon->item_no > 0 ? weapon : nullptr;
+}
+
+std::string WeaponText(int chara) {
+    WEAPON_HAVE *weapon = WeaponOf(chara);
+    return weapon == nullptr ? std::format("{} has no weapon equipped", kCharaNames[static_cast<std::size_t>(chara)])
+                             : std::format("{}: {} lv {}  attack {}  endurance {}  speed {}  magic {}  durability {:.0f}/{}  ABS {}/{}",
+                                           kCharaNames[static_cast<std::size_t>(chara)], ItemName(weapon->item_no), weapon->level, weapon->attack,
+                                           weapon->endurance, weapon->speed, weapon->magic, weapon->durability_f, weapon->durability,
+                                           weapon->experience, GetWeaponMaxExp(weapon));
+}
+
+void SetStat(int c, int what, int value) {
+    CDngStatusData &status = *SaveData->GetDngStatus();
+    if (what == 0) {
+        status.max_hp[c] = static_cast<s16>(value);
+        status.SetNextLife(c, static_cast<s16>(value), 0.0f);
+        status.next_hp[c] = static_cast<s16>(value);
+    } else if (what == 1) {
+        status.water_max[c] = status.water_now[c] = static_cast<float>(value);
+        status.drink_next[c] = static_cast<s16>(value);
+        status.drink_step[c] = 0;
+    } else {
+        status.defense[c] = value;
+    }
+}
+
+void SetWeapon(WEAPON_HAVE *weapon, int what, int value) {
+    switch (what) {
+        case 0:
+            weapon->durability_f = weapon->durability;
+            break;
+        case 1:
+            weapon->experience = static_cast<s16>(GetWeaponMaxExp(weapon)); // full: ready to build up or level
+            break;
+        case 2:
+            while (weapon->level < std::min(value, 99)) { // each level the way Power Up Powder gives it
+                WEAPON_HAVE up{};
+                WeaponLevelUpValueCalc(weapon, &up, 1, 0);
+                std::memcpy(weapon, &up, sizeof(WEAPON_HAVE));
+                weapon->level++;
+                std::memset(weapon->attach, 0, sizeof(weapon->attach));
+            }
+            break;
+        case 3:
+            weapon->attack = static_cast<s16>(value);
+            break;
+        case 4:
+            weapon->endurance = static_cast<s16>(value);
+            break;
+        case 5:
+            weapon->speed = static_cast<s16>(value);
+            break;
+        default:
+            weapon->magic = static_cast<s16>(value);
+            break;
+    }
+}
+
+// The gate keys this floor's monsters carry, to player. How many.
+int GiveKeys(int player) {
+    constexpr std::array<int, 9> kGateKeys = {ITEM_DRAN_S_CREST, ITEM_SHINY_STONE,     ITEM_RED_BERRY,         ITEM_HOOK, ITEM_KING_S_SLATE, ITEM_GUN_POWDER,
+                                              ITEM_CLOCK_HANDS,  ITEM_POINTY_CHESTNUT, ITEM_BLACK_KNIGHT_CREST};
+    int given = 0;
+    for (MONSTOR &monster : NowMonstorUnit->monster) {
+        std::string stopped;
+        if (monster.state != -1 && std::ranges::find(kGateKeys, monster.drop_item) != kGateKeys.end() && GiveTo(player, monster.drop_item, 1, stopped) == 1) {
+            monster.drop_item = -1; // it no longer drops a second one
+            ++given;
+        }
+    }
+    return given;
+}
+
+// An event with its own models borrows the monsters' memory until BtLoadMonstor reloads them: their scripts are garbage meanwhile.
+bool MonstersLoaded() {
+    return mode == GAME_MODE_DUNGEON && NowMonstorUnit != nullptr && UserStatus != nullptr && MonstorModelBuffer.used != 0 && !BtEventInfo.ext_memory;
+}
+
+// count monsters of the kinds marked beside player. How many stood up (the floor holds 16).
+int SpawnBeside(int player, int count, unsigned kinds) {
+    float            here[4] = {};
+    std::vector<int> pick;
+    for (int i = 0; MonstersLoaded() && i < NowMonstorUnit->model_count && i < 9; ++i) {
+        if ((kinds >> i & 1u) != 0) {
+            pick.push_back(i);
+        }
+    }
+    if (pick.empty() || !coop::PosOf(coop::PlayerFromWire(player), here)) {
+        return 0;
+    }
+    int made = 0;
+    for (; made < count; ++made) {
+        const float   angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(made) / static_cast<float>(count) + 0.4f;
+        sceVu0FVECTOR at = {here[0] + 70.0f * std::sin(angle), here[1], here[2] + 70.0f * std::cos(angle), 1.0f};
+        if (NowMonstorUnit->SetupViewMonstor(pick[static_cast<std::size_t>(made) % pick.size()], at, -1) == 0) {
+            break;
+        }
+    }
+    return made;
+}
+
+// warp, on every copy of the group: the sender leaves by the game's own way out (the others stay), each place its own (see WarpTo).
+const char *StartWarp(int player, int map) {
+    if (mode == GAME_MODE_EDIT) {
+        if (map == MapNo && EdInteriorFlag == 0) {
+            return "you are already there";
+        }
+        g_warp = {map, player, MapNo};
+        return nullptr;
+    }
+    if (mode != GAME_MODE_DUNGEON) {
+        return "it works from a town or a dungeon";
+    }
+    if (BtGameModeFlag == BT_GAME_MODE_ENTRANCE_MENU && Alone()) { // the floor list: nobody stands anywhere yet
+        MapJump(map, -1);
+        existFlag = 2;
+        return nullptr;
+    }
+    if (BtGameModeFlag != BT_GAME_MODE_PLAY || BtEventMode != 0 || gameTask != GAME_TASK_PLAY) {
+        return "a menu, a scene or a floor change is in the way: warp again when you can walk";
+    }
+    g_warp = {map, player, MapNo};
+    CoopWorldsExitBy(player);
+    gameTask = GAME_TASK_ESCAPE_INIT;
+    return nullptr;
+}
+
+// The world's words, on every copy of the group alike (one that is alone: on its own).
 void ApplyAdmin(int sender, const NetCommand &command) {
-    if (!AdminAllowed(sender, command.a)) {
+    if (SaveData == nullptr) {
         return;
     }
+    const bool mine = Self() == sender;
     switch (command.a) {
         case kGive: {
             const int item = command.b;
             const int who = static_cast<int>(command.c & 0xFF);
             const int count = std::clamp(static_cast<int>((command.c >> 8) & 0xFF), 1, 99);
             for (int p = 1; p <= coop::kMaxPlayers; ++p) {
-                if ((who == 0 || who == p) && InGame(p)) {
+                if ((who == 0 || who == p) && InGroup(p)) {
                     std::string stopped;
                     const int   given = GiveTo(p, item, count, stopped);
                     std::fprintf(stderr, "console: give: player %d %d x %d (%s)\n", p, given, item, stopped.c_str());
                     if (Me() == p && p != sender && given > 0) {
                         Notice(std::format("{} gave you {} x {}", Name(sender), given, ItemName(item)));
                     }
-                    if (Me() == sender) {
-                        Print(std::format("{}: {} x {}{}", Name(p), given, ItemName(item), stopped.empty() ? "" : " (stopped: " + stopped + ")"));
+                    if (mine) {
+                        Print(std::format("{}: {} x {}{}", mine && p == sender ? "you" : Name(p), given, ItemName(item), stopped.empty() ? "" : " (stopped: " + stopped + ")"));
                     }
                 }
             }
@@ -483,7 +716,7 @@ void ApplyAdmin(int sender, const NetCommand &command) {
         }
         case kHeal:
             HealAll();
-            if (Me() != 0) {
+            if (!Alone()) {
                 Notice(std::format("{} healed the party", Name(sender)));
             } else {
                 Print("party healed");
@@ -491,29 +724,34 @@ void ApplyAdmin(int sender, const NetCommand &command) {
             break;
         case kGold:
             for (int p = 1; p <= coop::kMaxPlayers; ++p) {
-                if ((command.b == 0 || command.b == p) && InGame(p)) {
-                    coop::PartnerSetGilda(p, static_cast<int>(std::min<std::uint32_t>(command.c, 65535)));
-                    if (Me() == sender) {
-                        Print(std::format("{}: {} Gilda", Name(p), coop::PartnerGilda(p)));
+                if ((command.b == 0 || command.b == p) && InGroup(p)) {
+                    coop::PartnerSetGilda(Alone() ? 1 : p, static_cast<int>(std::min<std::uint32_t>(command.c, 65535)));
+                    if (mine) {
+                        Print(std::format("{}: {} Gilda", p == sender ? "you" : Name(p), coop::PartnerGilda(Alone() ? 1 : p)));
                     }
                 }
             }
             break;
         case kPos: {
-            if (mode != GAME_MODE_EDIT || EdInteriorFlag != 0 || Chara == nullptr || Chara->frame == nullptr) {
-                if (Me() == sender) {
-                    Print("pos works outdoors in a town");
+            const float x = static_cast<float>(static_cast<int>(command.b) - 32768);
+            const float z = static_cast<float>(static_cast<int>(command.c & 0xFFFF) - 32768);
+            float       here[4] = {};
+            const char *why = "you are not standing anywhere right now";
+            if (coop::PosOf(coop::PlayerFromWire(sender), here)) {
+                const float at[3] = {x, here[1] + 40.0f, z}; // (from a little above: the ground there may be higher)
+                const float facing = static_cast<float>(command.c >> 16) * 3.14159265f / 180.0f;
+                why = CoopDevPut(sender, at, &facing);
+                if (why == nullptr) {
+                    CoopDevLand(sender, here);
                 }
-                break;
             }
-            float at[4] = {};
-            Chara->GetPosition(at);
-            at[0] = static_cast<float>(static_cast<int>(command.b) - 32768);
-            at[2] = static_cast<float>(static_cast<int>(command.c & 0xFFFF) - 32768);
-            Chara->SetPosition(at);
-            Chara->frame->SetPosition(at);
-            Chara->SetRotation(0.0f, static_cast<float>(command.c >> 16) * 3.14159265f / 180.0f, 0.0f);
-            std::fprintf(stderr, "console: pos: Toan to %.0f %.0f %.0f\n", at[0], at[1], at[2]);
+            if (why == nullptr && sender == 1 && mode == GAME_MODE_EDIT && Chara != nullptr) {
+                Chara->SetRotation(0.0f, static_cast<float>(command.c >> 16) * 3.14159265f / 180.0f, 0.0f);
+            }
+            std::fprintf(stderr, "console: pos: player %d to %.0f %.0f: %s\n", sender, x, z, why == nullptr ? "moved" : why);
+            if (mine && why != nullptr) {
+                Print(std::format("pos: {}", why));
+            }
             break;
         }
         case kWeather:
@@ -530,7 +768,7 @@ void ApplyAdmin(int sender, const NetCommand &command) {
             break;
         case kDay:
             SaveData->SetDay(static_cast<int>(std::min<std::uint32_t>(command.c, 99999)));
-            if (Me() == sender) {
+            if (mine) {
                 Print(std::format("Adventure Day {}", SaveData->GetDay()));
             }
             break;
@@ -541,31 +779,100 @@ void ApplyAdmin(int sender, const NetCommand &command) {
             if (mode == GAME_MODE_DUNGEON) {
                 BtEquipMap = BtEquipMasuisyou = 1;
             }
-            if (Me() == sender) {
+            if (mine) {
                 Print(mode == GAME_MODE_DUNGEON ? "map: this floor's map, chests and monsters show (until the next floor)" : "map works on a dungeon floor");
             }
             break;
         case kKill: {
             const int marked = KillAll();
-            if (Me() == sender) {
+            if (mine) {
                 Print(marked < 0 ? std::string("kill works on a dungeon floor") : marked == 0 ? std::string("no monsters left on this floor")
                                                                                        : std::format("{} monsters fall as they come near", marked));
             }
             break;
         }
+        case kWarp: {
+            const char *why = StartWarp(sender, command.b);
+            std::fprintf(stderr, "console: warp: player %d to map %d: %s\n", sender, (int) command.b, why == nullptr ? "goes" : why);
+            if (mine && why != nullptr) {
+                Notice(std::format("warp: {}", why));
+            }
+            break;
+        }
+        case kUnlock:
+            if (command.b < 7) {
+                s8 &reached = SaveData->GetDngStatus()->floor_reached[command.b];
+                reached = std::max(reached, static_cast<s8>(std::min<std::uint32_t>(command.c, 99)));
+            }
+            break;
+        case kStory:
+            ApplyStory(std::clamp<int>(command.b, 1, 6));
+            break;
+        case kAtla:
+            if (command.b <= 6 && command.c >= 0x28 && command.c < 0x28 + 128 && GetAtraTipNowHave(static_cast<int>(command.c), command.b) == 0) {
+                SaveData->AtraChipGet(command.b, static_cast<int>(command.c) - 0x28);
+            }
+            break;
+        case kFlag:
+            SaveData->SetGameFlag(command.b, static_cast<int>(command.c));
+            break;
+        case kIntFlag:
+            SaveData->SetGameIntFlag(command.b, static_cast<int>(command.c));
+            break;
+        case kKey: {
+            const int given = MonstersLoaded() ? GiveKeys(sender) : 0;
+            if (mine) {
+                Print(given > 0 ? std::format("{} gate {} yours", given, given == 1 ? "key is" : "keys are")
+                                : std::string("no monster here carries a key (already taken, lying on the floor, or a floor without one)"));
+            }
+            break;
+        }
+        case kSpawn: {
+            const int made = SpawnBeside(sender, std::clamp<int>(command.b, 1, 16), command.c);
+            if (mine) {
+                Print(made == 0 ? std::string("nothing could be put here (16 monsters is a floor's most)") : std::format("{} beside you", made));
+            }
+            break;
+        }
+        case kAi:
+            if (mode == GAME_MODE_DUNGEON) {
+                CMonUnitHold = command.b != 0 ? 1 : 0;
+            }
+            break;
+        case kStat:
+            for (int c = 0; c < 6 && (command.b >> 4) < kStats.size(); ++c) {
+                if ((command.b & 15) == c || ((command.b & 15) == 6 && c < std::max<int>(SaveData->GetDngStatus()->party_size, 1))) {
+                    SetStat(c, command.b >> 4, static_cast<int>(command.c));
+                    if (mine) {
+                        Print(StatText(c));
+                    }
+                }
+            }
+            break;
+        case kWeapon:
+            if (WEAPON_HAVE *weapon = (command.b & 15) < 6 ? WeaponOf(command.b & 15) : nullptr; weapon != nullptr && (command.b >> 4) < kWeaponWords.size()) {
+                SetWeapon(weapon, command.b >> 4, static_cast<int>(command.c));
+            }
+            if (mine) {
+                Print(WeaponText(std::min(command.b & 15, 5)));
+            }
+            break;
         default:
             break;
     }
 }
 
 void Apply(int sender, const NetCommand &command, std::int64_t /*tick*/) {
+    if (Alone()) { // (a copy apart keeps its session number; its world has its player by another)
+        sender = Self();
+    }
     if (sender < 1 || sender > coop::kMaxPlayers) {
         return;
     }
     if (command.a == kNoclipAt || command.a == kNoclipLand) {
         const auto half = [](std::uint32_t q) { return static_cast<float>(static_cast<int>(q & 0xFFFF) - 32768) * 0.5f; };
         const float at[3] = {half(command.b), half(command.c >> 16), half(command.c)};
-        if (InGame(sender)) {
+        if (InGroup(sender)) {
             if (command.a == kNoclipAt) {
                 CoopDevPut(sender, at); // (not standing here: nothing, on every copy alike)
             } else {
@@ -631,7 +938,6 @@ void Apply(int sender, const NetCommand &command, std::int64_t /*tick*/) {
 // swaps do, so the step never sees it; this copy's player stands while it is on (CoopConsoleHoldsPad). noclip: this copy works out
 // where its player flies and sends it as a lockstep word every tick (kNoclipAt), which every copy applies alike (CoopDevPut).
 
-bool Linked(std::string_view what); // (below)
 bool InPlay();                       // (below)
 void NoclipOff();                    // (below)
 
@@ -648,12 +954,23 @@ struct View {
     float distance = 60.0f; // orbit: from the player's chest
     float mouse_x = 0.0f, mouse_y = 0.0f, wheel = 0.0f; // gathered from the co-op's mouse filter (CoopConsoleMouse)
     float look_yaw = 0.0f; // the drawn view's heading (noclip flies along it)
+    float fov = 0.0f;        // degrees across while a console camera is on, 0 the game's
+    float projection = 0.0f; // the game's, kept while this frame is drawn with ours (0: not swapped)
+    float roll = 0.0f;
+    float dof_near = 0.0f, dof_far = 0.0f; // depth of field while a console camera is on: 0 off, below 0 on the player
+    int   dof_strength = 2;
+    bool  smooth = false;
+    float velocity[3] = {};               // the free camera's motion a frame (eased when smooth)
+    float yaw_to = 0.0f, pitch_to = 0.0f; // where the look goes (yaw and pitch follow it, eased when smooth)
+    bool  hud_hidden = false;
     bool  noclip = false;
     bool  body_set = false; // noclip: where it flies is taken
     int   body_place = -1;
     float body[3] = {};
     float body_start[3] = {}; // where noclip began on this map (on ground): a landing with no ground under it goes back here
 } V;
+
+constexpr float kDegrees = 57.29578f;
 
 dc::game::CCameraFollow &Camera() {
     static dc::game::CCameraFollow camera(60.0f, 0.0f, 0.0f, 1.0f);
@@ -677,7 +994,7 @@ float Fast() {
 // Where this copy's own player stands (the orbit's centre: the chest); false when it does not (centre kept).
 bool OwnPlace(float *at) {
     float here[4] = {};
-    if (!coop::PosOf(coop::PlayerFromWire(Me() != 0 ? Me() : 1), here)) {
+    if (!coop::PosOf(coop::PlayerFromWire(Self()), here)) {
         return false;
     }
     at[0] = here[0], at[1] = here[1] + 12.0f, at[2] = here[2];
@@ -701,6 +1018,8 @@ void CameraMove(const float *drawn_eye, const float *drawn_look, const float *ce
         std::copy_n(drawn_eye, 3, V.eye);
         V.yaw = std::atan2(drawn_look[0], drawn_look[2]);
         V.pitch = std::asin(std::clamp(-drawn_look[1], -1.0f, 1.0f));
+        V.yaw_to = V.yaw, V.pitch_to = V.pitch;
+        std::fill_n(V.velocity, 3, 0.0f);
         V.distance = std::clamp(std::hypot(V.eye[0] - centre[0], V.eye[1] - centre[1], V.eye[2] - centre[2]), 10.0f, 1000.0f);
     }
     const bool  keys = !C.open;
@@ -709,9 +1028,16 @@ void CameraMove(const float *drawn_eye, const float *drawn_look, const float *ce
     const float side = keys ? KeyDown("D") - KeyDown("A") : 0.0f;
     const float rise = keys ? KeyDown("Space") - KeyDown("C") : 0.0f;
     if (keys) { // the game's x is mirrored: +x is screen left looking along +z
-        V.yaw -= V.mouse_x * 0.004f + (KeyDown("Right") - KeyDown("Left")) * 0.03f * fast;
-        V.pitch = std::clamp(V.pitch + V.mouse_y * 0.004f + (KeyDown("Down") - KeyDown("Up")) * 0.02f * fast, -1.5f, 1.5f);
+        V.yaw_to -= V.mouse_x * 0.004f + (KeyDown("Right") - KeyDown("Left")) * 0.03f * fast;
+        V.pitch_to += V.mouse_y * 0.004f + (KeyDown("Down") - KeyDown("Up")) * 0.02f * fast;
+        if (V.camera == 2) {
+            V.yaw_to -= side * 0.03f * fast;
+            V.pitch_to += rise * 0.02f * fast;
+        }
+        V.pitch_to = std::clamp(V.pitch_to, -1.5f, 1.5f);
     }
+    V.yaw += (V.yaw_to - V.yaw) * (V.smooth ? 0.1f : 1.0f);
+    V.pitch += (V.pitch_to - V.pitch) * (V.smooth ? 0.1f : 1.0f);
     float ref[3];
     const float look[3] = {std::cos(V.pitch) * std::sin(V.yaw), -std::sin(V.pitch), std::cos(V.pitch) * std::cos(V.yaw)};
     if (V.camera == 1) {
@@ -720,19 +1046,18 @@ void CameraMove(const float *drawn_eye, const float *drawn_look, const float *ce
         }
         const float right[3] = {-std::cos(V.yaw), 0.0f, std::sin(V.yaw)};
         for (int i = 0; i < 3; i++) {
-            V.eye[i] += (look[i] * ahead + right[i] * side + (i == 1 ? rise : 0.0f)) * V.speed * fast;
+            const float want = (look[i] * ahead + right[i] * side + (i == 1 ? rise : 0.0f)) * V.speed * fast;
+            V.velocity[i] += (want - V.velocity[i]) * (V.smooth ? 0.06f : 1.0f);
+            V.eye[i] += V.velocity[i];
             ref[i] = V.eye[i] + look[i] * 100.0f;
         }
     } else {
         if (keys) {
-            V.yaw -= side * 0.03f * fast;
-            V.pitch = std::clamp(V.pitch + rise * 0.02f * fast, -1.5f, 1.5f);
             V.distance = std::clamp(V.distance * std::pow(0.8f, V.wheel) * (1.0f - ahead * 0.02f * fast), 5.0f, 3000.0f);
         }
-        const float round[3] = {std::cos(V.pitch) * std::sin(V.yaw), -std::sin(V.pitch), std::cos(V.pitch) * std::cos(V.yaw)};
         for (int i = 0; i < 3; i++) {
             ref[i] = centre[i];
-            V.eye[i] = centre[i] - round[i] * V.distance;
+            V.eye[i] = centre[i] - look[i] * V.distance;
         }
     }
     V.mouse_x = V.mouse_y = V.wheel = 0.0f;
@@ -740,7 +1065,11 @@ void CameraMove(const float *drawn_eye, const float *drawn_look, const float *ce
     float ref4[4] = {ref[0], ref[1], ref[2], 1.0f};
     camera.SetPos(eye4);
     camera.SetRef(ref4);
-    camera.SetRoll(0.0f);
+    camera.SetRoll(V.roll);
+    if (V.fov > 0.0f && V.projection == 0.0f) { // the game's back at the frame's end (CoopConsoleDraw)
+        V.projection = MGGetProjection();
+        MGSetProjection(320.0f / std::tan(V.fov / kDegrees / 2.0f));
+    }
 }
 
 void CameraCommand(int which) {
@@ -762,10 +1091,8 @@ void CameraCommand(int which) {
 }
 
 void NoclipCommand() {
-    if (!Linked("noclip") || !InPlay()) {
-        if (Me() != 0) {
-            Print("noclip works in a town, a building or on a floor");
-        }
+    if (!InPlay()) {
+        Print("noclip works in a town, a building or on a floor");
         return;
     }
     if (V.noclip) {
@@ -792,12 +1119,12 @@ void NoclipStep() {
     if (!V.noclip) {
         return;
     }
-    if (Me() == 0 || !InPlay()) {
+    if (!InPlay()) {
         V.noclip = false;
         return;
     }
     float here[4] = {};
-    if (!coop::PosOf(coop::PlayerFromWire(Me()), here)) {
+    if (!coop::PosOf(coop::PlayerFromWire(Self()), here)) {
         V.body_set = false; // (between places: taken again where it lands)
         return;
     }
@@ -817,7 +1144,7 @@ void NoclipStep() {
         V.body[1] += rise * step;
         V.body[2] += (std::cos(V.look_yaw) * ahead + std::sin(V.look_yaw) * side) * step;
     }
-    if (NetplayCommandsWaiting() != 0) {
+    if (!Alone() && NetplayCommandsWaiting() != 0) {
         return;
     }
     for (int i = 0; i < 3; i++) { // (kept to what the word can carry)
@@ -828,7 +1155,7 @@ void NoclipStep() {
 
 // noclip off (the command, Esc): one last word, so every copy lands its player alike (CoopDevLand).
 void NoclipOff() {
-    if (V.noclip && V.body_set && Me() != 0 && InPlay()) {
+    if (V.noclip && V.body_set && InPlay()) {
         SendSpot(kNoclipLand, V.body_start);
     }
     V.noclip = false;
@@ -837,19 +1164,56 @@ void NoclipOff() {
 // ---------------------------------------------------------------- commands
 
 bool Linked(std::string_view what) {
-    if (Me() == 0) {
-        Print(std::format("{} needs a co-op game (this copy is not linked)", what));
+    if (Alone()) {
+        Print(std::format("{} is for friends on your map, and you are on your own here (tp <player> goes to one elsewhere)", what));
         return false;
     }
     return true;
 }
 
+const Place *FindPlace(std::string_view text) {
+    const std::string want = Squash(text);
+    const auto        found = std::ranges::find_if(kPlaces, [&](const Place &place) { return !want.empty() && place.name.starts_with(want); });
+    return found != kPlaces.end() ? &*found : nullptr;
+}
+
+std::string PlaceNames(bool dungeons_only) {
+    std::string out;
+    for (const Place &place : kPlaces) {
+        if (!dungeons_only || place.floors > 0) {
+            out += (out.empty() ? "" : " ") + std::string(place.name);
+        }
+    }
+    return out;
+}
+
+// tp and the rest for a player who plays elsewhere: tp warps to their town or their dungeon's floor list, the others say where they are.
+void Elsewhere(std::string_view command, int other, const coop::Where &where) {
+    char place[128] = "";
+    coop::WhereText(where, place, sizeof(place));
+    if (command != "tp") {
+        Print(std::format("{} is elsewhere ({}): tp {} takes you there", Name(other), place, Name(other)));
+    } else if (where.kind == coop::WhereKind::Town && mode == GAME_MODE_EDIT && where.map == MapNo && EdInteriorFlag == 0) {
+        Print(where.room != 0 ? std::format("{} is in a building here ({}): go in at its door", Name(other), place)
+                              : std::format("{} is in this town too: you two are together in a moment", Name(other)));
+    } else if (where.kind == coop::WhereKind::Town) {
+        Send(kWarp, where.map);
+        Print(std::format("{} is elsewhere ({}): warping there", Name(other), place));
+    } else if (where.kind == coop::WhereKind::Dungeon && where.map >= 0 && where.map < 7) {
+        if (where.floor >= 0) {
+            Send(kUnlock, where.map, where.floor);
+        }
+        Send(kWarp, kDungeonBase + where.map);
+        Print(std::format("{} is in {}: warping to its floor list{}", Name(other), place,
+                          where.floor >= 0 ? std::format(", pick floor {} to join them", where.floor + 1) : std::string()));
+    } else {
+        Print(std::format("where {} is has not been heard yet (loading, or between places): try again in a moment", Name(other)));
+    }
+}
+
 void Teleport(std::string_view command, const std::vector<std::string_view> &args) {
     if (args.size() < 2) {
         Print(std::format("{} <player name or number>   (players lists them; Tab fills a name)", command));
-        return;
-    }
-    if (!Linked(command)) {
         return;
     }
     std::string why;
@@ -858,8 +1222,12 @@ void Teleport(std::string_view command, const std::vector<std::string_view> &arg
         Print(why);
         return;
     }
-    if (other == Me()) {
+    if (other == Seat()) {
         Print("that is you");
+        return;
+    }
+    if (coop::Where where; (CoopWorldsWhere(coop::PlayerFromWire(other), &where) && !where.together) || Alone()) {
+        Elsewhere(command, other, where);
         return;
     }
     if (command == "tp" || command == "tphere") {
@@ -871,20 +1239,342 @@ void Teleport(std::string_view command, const std::vector<std::string_view> &arg
     }
 }
 
-// give / heal / gold / kill ...: checked here for a quick answer, decided by the handler on every copy.
-bool Admin(std::string_view what) {
-    if (!Linked(what)) {
-        return false;
-    }
-    if (what == "pos" && Me() > 1) {
-        Print(std::format("{} is the host's (player 1's) alone", what));
-        return false;
-    }
-    if (SaveData == nullptr) {
+// The character this copy's player is.
+int OwnMember() {
+    const int chara = Alone() || Self() == 1 ? SaveData->GetDngStatus()->cur_chara : coop::ShownMember(Self());
+    return std::clamp(chara, 0, 5);
+}
+
+// The world's words need a game being played; what they do is the handler's, on every copy that steps this world.
+bool Admin() {
+    if (SaveData == nullptr || !InPlay()) {
         Print("start or load a game first");
         return false;
     }
     return true;
+}
+
+bool OnFloor() {
+    if (mode == GAME_MODE_DUNGEON && NowMonstorUnit != nullptr && UserStatus != nullptr) {
+        return true;
+    }
+    Print("this works on a dungeon floor");
+    return false;
+}
+
+// Alone, a purse or a bag is this player's own; a friend elsewhere has theirs in another world.
+bool Reaches(int &who) {
+    if (Alone()) {
+        if (who != 0 && who != Self() && who != Seat()) {
+            Print(std::format("{} is elsewhere: this reaches friends on your map", Name(who)));
+            return false;
+        }
+        who = Self();
+    }
+    return true;
+}
+
+// unlock <dungeon> <floor>, and warp's own floor.
+bool UnlockFloor(const std::vector<std::string_view> &args) {
+    const Place *place = args.size() == 3 ? FindPlace(args[1]) : nullptr;
+    int          floor = 0;
+    if (place == nullptr || place->floors == 0 || !ParseInt(args[2], floor)) {
+        Print("unlock <dungeon> <floor>: " + PlaceNames(true));
+        return false;
+    }
+    if (floor < 1 || floor > place->floors) {
+        Print(std::format("{} has floors 1 to {}", place->name, place->floors));
+        return false;
+    }
+    Send(kUnlock, place->map - kDungeonBase, floor - 1);
+    Print(std::format("{}: floor list open down to floor {}", place->name, floor));
+    return true;
+}
+
+void Warp(const std::vector<std::string_view> &args) {
+    const Place *place = args.size() == 2 || args.size() == 3 ? FindPlace(args[1]) : nullptr;
+    if (place == nullptr || (args.size() == 3 && place->floors == 0)) {
+        Print("warp <place> [floor]: " + PlaceNames(false));
+        return;
+    }
+    if (!Admin() || (args.size() == 3 && !UnlockFloor(args))) {
+        return;
+    }
+    Send(kWarp, place->map);
+    Print(std::format("warping to {}{}{}", place->name, place->floors > 0 ? " (its floor list)" : "", Alone() ? "" : " (your friends stay here)"));
+}
+
+void Atla(const std::vector<std::string_view> &args) {
+    int              town = 0;
+    std::vector<int> atla;
+    bool             good = args.size() == 3 && ParseInt(args[1], town) && town >= 0 && town <= 6;
+    for (std::string_view rest = good ? args[2] : std::string_view(); good && !rest.empty();) {
+        const std::size_t comma = std::min(rest.find(','), rest.size());
+        int               number = 0;
+        good = ParseInt(rest.substr(0, comma), number) && number >= 0x28 && number < 0x28 + 128;
+        atla.push_back(number);
+        rest.remove_prefix(std::min(comma + 1, rest.size()));
+    }
+    if (!good || atla.empty()) {
+        Print("atla <town 0-6> <n,n,...>  (Atla 40-167 as the game numbers them)");
+        return;
+    }
+    for (const int number : atla) {
+        Send(kAtla, town, number);
+    }
+    Print(std::format("{} Atla to town {} (any held already stay one)", atla.size(), town));
+}
+
+void Flag(const std::vector<std::string_view> &args, bool integer) {
+    const int last = integer ? 31 : 8191;
+    int       number = 0, value = 0;
+    if (args.size() < 2 || args.size() > 3 || !ParseInt(args[1], number) || number < 0 || number > last ||
+        (args.size() == 3 && (!ParseInt(args[2], value) || (!integer && value != 0 && value != 1)))) {
+        Print(integer ? "intflag <0-31> [value]" : "flag <0-8191> [0|1]");
+        return;
+    }
+    if (args.size() == 3) {
+        Send(integer ? kIntFlag : kFlag, number, value);
+    } else {
+        value = integer ? SaveData->GetGameIntFlag(number) : SaveData->GetGameFlag(number);
+    }
+    Print(std::format("{} {} = {}", integer ? "int flag" : "flag", number, value));
+}
+
+// stat [who] [hp|water|def <n>]
+void Stat(const std::vector<std::string_view> &args) {
+    const CDngStatusData &status = *SaveData->GetDngStatus();
+    std::size_t           at = 1;
+    int                   who = args.size() == 1 ? 6 : OwnMember(); // 6: the party
+    if (args.size() > 1) {
+        const std::string name = Squash(args[1]);
+        const auto        found = std::ranges::find_if(kCharaNames, [&](std::string_view c) { return !name.empty() && c.starts_with(name); });
+        int               n = -1;
+        const bool        number = ParseInt(args[1], n) && n >= 0 && n < 6;
+        if (name == "all" || number || found != kCharaNames.end()) {
+            who = name == "all" ? 6 : number ? n : static_cast<int>(found - kCharaNames.begin());
+            ++at;
+        }
+    }
+    if (args.size() == at) {
+        for (int c = 0; c < 6; ++c) {
+            if (who == c || (who == 6 && c < std::max<int>(status.party_size, 1))) {
+                Print(StatText(c));
+            }
+        }
+        return;
+    }
+    const std::string word = Lower(args[at]);
+    const auto        what = std::ranges::find(kStats, word == "defense" ? std::string_view("def") : std::string_view(word));
+    int               value = 0;
+    if (args.size() != at + 2 || !ParseInt(args[at + 1], value) || what == kStats.end()) {
+        Print("stat [toan..osmond|0-5|all] [hp|water|def <n>]   alone: the party");
+        return;
+    }
+    const int index = static_cast<int>(what - kStats.begin());
+    const int top = index == 0 ? 999 : index == 1 ? 9999 : 99;
+    if (value < 1 || value > top) {
+        Print(std::format("{} must be 1 to {}", *what, top));
+        return;
+    }
+    Send(kStat, who | index << 4, value);
+}
+
+// weapon [fix | abs | level <n> | attack|endurance|speed|magic <n>]: the equipped weapon of the character this copy's player is.
+void Weapon(const std::vector<std::string_view> &args) {
+    const int chara = OwnMember();
+    if (args.size() == 1 || WeaponOf(chara) == nullptr) {
+        Print(WeaponText(chara));
+        return;
+    }
+    const std::string      word = Lower(args[1]);
+    const std::string_view named = word == "repair" ? "fix" : word == "exp" ? "abs" : word == "lv" ? "level" : std::string_view(word);
+    const auto             what = std::ranges::find(kWeaponWords, named);
+    const int              index = static_cast<int>(what - kWeaponWords.begin());
+    int                    value = 0;
+    const bool             number = args.size() == 3 && ParseInt(args[2], value) && value >= (index == 2 ? 1 : 0) && value <= (index == 2 ? 99 : 999);
+    if (what == kWeaponWords.end() || (index >= 2 && !number)) {
+        Print("weapon [fix | abs | level <1-99> | attack|endurance|speed|magic <0-999>]   alone: what it has");
+        return;
+    }
+    Send(kWeapon, chara | index << 4, value);
+}
+
+std::string MonsterName(const MONSTOR_MODEL &model) {
+    // the lock-on cursor's name: line 3000 + name_no of the floor's message file
+    if (const short *codes = DngMes2.buff != nullptr ? FindMessage(DngMes2.buff, 3000 + model.name_no) : nullptr; codes != nullptr) {
+        std::string name = dc::text::GameTextDecode(codes);
+        std::erase_if(name, [](char c) { return c == '\n' || c == '\r'; });
+        if (!Squash(name).empty()) {
+            return name;
+        }
+    }
+    return model.model_name[0];
+}
+
+// spawn [count] [monster] | list
+void Spawn(const std::vector<std::string_view> &args) {
+    if (!OnFloor()) {
+        return;
+    }
+    if (!MonstersLoaded()) {
+        Print("this floor's monsters aren't loaded right now (an event is using their memory); try again after it");
+        return;
+    }
+    const CMonstorUnit &unit = *NowMonstorUnit;
+    const int           models = std::min<int>(unit.model_count, 9);
+    if (args.size() == 2 && Lower(args[1]) == "list") {
+        std::string line;
+        for (int i = 0; i < models; ++i) {
+            line += std::format("{}{} ({})", line.empty() ? "" : ",  ", MonsterName(unit.model[i]), unit.model[i].model_name[0]);
+        }
+        Print(line.empty() ? "this floor has no monsters loaded" : "this floor's monsters: " + line);
+        return;
+    }
+    std::size_t at = 1;
+    int         count = 1;
+    if (args.size() > at && ParseInt(args[at], count)) {
+        ++at;
+    }
+    if (count < 1 || count > 16) {
+        Print("spawn [1-16] [monster]: this floor's monsters beside you (spawn list: which)");
+        return;
+    }
+    const std::string want = args.size() > at ? Squash(Rest(args, at)) : std::string();
+    unsigned          kinds = 0;
+    for (int i = 0; i < models; ++i) { // no bosses or mimics unasked
+        const bool fits = want.empty() ? unit.model[i].kind == MONSTER_KIND_NORMAL
+                                       : Squash(MonsterName(unit.model[i])).find(want) != std::string::npos || Squash(unit.model[i].model_name[0]) == want;
+        kinds |= fits ? 1u << i : 0u;
+    }
+    if (kinds == 0) {
+        Print("this floor has no such monster (spawn list: which it has)");
+        return;
+    }
+    Send(kSpawn, count, static_cast<int>(kinds));
+}
+
+void ListItems(const std::vector<std::string_view> &args) {
+    const std::string want = args.size() > 1 ? Squash(Rest(args, 1)) : "";
+    int               total = 0;
+    std::string       line;
+    for (const Item &item : Items()) {
+        if ((!want.empty() && Squash(item.name).find(want) == std::string::npos) || ++total > 60) {
+            continue;
+        }
+        const std::string entry = std::format("{} {}", item.id, item.name);
+        if (line.size() + entry.size() + 3 > kLineChars) {
+            Print(line);
+            line.clear();
+        }
+        line += line.empty() ? entry : "   " + entry;
+    }
+    if (!line.empty()) {
+        Print(line);
+    }
+    if (total == 0) {
+        Print(Items().empty() ? "item names are not loaded yet" : "no item names match");
+    } else if (total > 60) {
+        Print(std::format("... {} more - narrow it down", total - 60));
+    }
+}
+
+// ---------------------------------------------------------------- this screen's camera: fov, roll, dof, campos
+
+bool ParseFloat(std::string_view text, float &value) {
+    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return !text.empty() && error == std::errc{} && end == text.data() + text.size();
+}
+
+bool ReadNumbers(const std::vector<std::string_view> &args, std::size_t from, float *out) {
+    for (std::size_t i = from; i < args.size(); i++) {
+        if (!ParseFloat(args[i], out[i - from])) {
+            Print(std::format("{}: {} is not a number", args[0], args[i]));
+            return false;
+        }
+    }
+    return true;
+}
+
+const char *CameraOffNote() {
+    return V.camera == 0 ? "   (it shows with freecam or orbit on)" : "";
+}
+
+void Fov(const std::vector<std::string_view> &args) {
+    float v = V.fov;
+    if (args.size() > 2 || (args.size() == 2 && (!ParseFloat(args[1], v) || (v != 0.0f && (v < 5.0f || v > 150.0f))))) {
+        Print("fov [degrees across, 5-150; 0: the game's]");
+        return;
+    }
+    V.fov = v;
+    Print((v > 0.0f ? std::format("fov {:.0f}", v) : std::string("fov: the game's")) + CameraOffNote());
+}
+
+void Roll(const std::vector<std::string_view> &args) {
+    float v = V.roll * kDegrees;
+    if (args.size() > 2 || (args.size() == 2 && !ParseFloat(args[1], v))) {
+        Print("roll [degrees]");
+        return;
+    }
+    V.roll = v / kDegrees;
+    Print(std::format("roll {:.0f}{}", v, CameraOffNote()));
+}
+
+void Dof(const std::vector<std::string_view> &args) {
+    const std::string how = args.size() >= 2 ? Lower(args[1]) : std::string();
+    float             v[3] = {0.0f, 0.0f, static_cast<float>(V.dof_strength)};
+    if (how == "off" && args.size() == 2) {
+        V.dof_near = 0.0f;
+    } else if (how == "auto" && args.size() <= 3) {
+        if (args.size() == 3 && !ReadNumbers(args, 2, &v[2])) {
+            return;
+        }
+        V.dof_near = -1.0f;
+    } else if (args.size() >= 2 && args.size() <= 4) {
+        if (!ReadNumbers(args, 1, v)) {
+            return;
+        }
+        V.dof_near = std::max(v[0], 1.0f);
+        V.dof_far = args.size() >= 3 && v[1] > v[0] ? v[1] : V.dof_near * 2.5f;
+    } else if (args.size() != 1) {
+        Print("dof <distance> [far distance] [strength 1-4]   dof auto [strength]   dof off");
+        return;
+    }
+    V.dof_strength = std::clamp(static_cast<int>(v[2]), 1, 4);
+    Print((V.dof_near == 0.0f  ? std::string("depth of field off")
+           : V.dof_near < 0.0f ? std::format("depth of field on the player, strength {}", V.dof_strength)
+                               : std::format("depth of field: blur beyond {:.0f}, more beyond {:.0f}, strength {}", V.dof_near, V.dof_far, V.dof_strength)) +
+          CameraOffNote());
+}
+
+// campos: where the camera is, as a command that comes back to it; campos x z height yaw pitch [roll] [fov]: go there.
+void CamPos(const std::vector<std::string_view> &args) {
+    if (args.size() == 1) {
+        Print(V.camera == 0 ? std::string("campos: turn freecam or orbit on first, or give x z height yaw pitch [roll] [fov]")
+                            : std::format("campos {:.1f} {:.1f} {:.1f} {:.1f} {:.1f} {:.1f} {:.1f}", V.eye[0], V.eye[2], V.eye[1], V.yaw * kDegrees,
+                                          V.pitch * kDegrees, V.roll * kDegrees, V.fov));
+        return;
+    }
+    float v[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, V.roll * kDegrees, V.fov};
+    if (args.size() < 6 || args.size() > 8 || !InPlay()) {
+        Print("campos [x z height yaw pitch [roll] [fov]]   (degrees; alone: where the camera is)");
+        return;
+    }
+    if (!ReadNumbers(args, 1, v)) {
+        return;
+    }
+    V.camera = 1;
+    V.start = false;
+    V.place = MapKey();
+    V.moved = C.frames - 1; // (drawn from here at the next frame, not from the game's view)
+    V.eye[0] = v[0], V.eye[1] = v[2], V.eye[2] = v[1];
+    V.yaw = V.yaw_to = v[3] / kDegrees;
+    V.pitch = V.pitch_to = std::clamp(v[4] / kDegrees, -1.5f, 1.5f);
+    V.roll = v[5] / kDegrees;
+    V.fov = v[6] == 0.0f ? 0.0f : std::clamp(v[6], 5.0f, 150.0f);
+    std::fill_n(V.velocity, 3, 0.0f);
+    Print(std::format("free camera at {:.0f} {:.0f}, height {:.0f} (freecam or Esc: off)", v[0], v[1], v[2]));
+    C.open = false;
 }
 
 // give [player|all] <item> [count]
@@ -893,11 +1583,11 @@ void GiveCommand(const std::vector<std::string_view> &args) {
         Print("give [player|all] <item> [count]: e.g. give all fruit of eden 2, give 2 antidote drink (Tab fills names)");
         return;
     }
-    if (!Admin("give")) {
+    if (!Admin()) {
         return;
     }
     std::size_t from = 1;
-    int         who = Me() != 0 ? Me() : 1;
+    int         who = Self();
     std::string why;
     if (Lower(args[1]) == "all") {
         who = 0, from = 2;
@@ -927,6 +1617,9 @@ void GiveCommand(const std::vector<std::string_view> &args) {
         Print(why);
         return;
     }
+    if (!Reaches(who)) {
+        return;
+    }
     NetCommand command;
     command.kind = kCmdDevTools;
     command.a = kGive;
@@ -942,10 +1635,10 @@ void GoldCommand(const std::vector<std::string_view> &args) {
         Print("gold [player|all] <0-65535>: sets a purse (player 1's is the party's money)");
         return;
     }
-    if (!Admin("gold")) {
+    if (!Admin()) {
         return;
     }
-    int who = Me() != 0 ? Me() : 1;
+    int who = Self();
     if (args.size() > 2) {
         std::string why;
         who = Lower(args[1]) == "all" ? 0 : FindPlayer(std::string_view(args[1].data(), args[args.size() - 2].data() + args[args.size() - 2].size() - args[1].data()), why);
@@ -954,7 +1647,9 @@ void GoldCommand(const std::vector<std::string_view> &args) {
             return;
         }
     }
-    Send(kGold, who, amount);
+    if (Reaches(who)) {
+        Send(kGold, who, amount);
+    }
 }
 
 void Answer(bool yes, const std::vector<std::string_view> &args) {
@@ -988,23 +1683,27 @@ void Answer(bool yes, const std::vector<std::string_view> &args) {
 }
 
 void Players() {
-    if (Me() == 0) {
+    if (!NetplayConfigured()) {
         Print("not in a co-op game: just you");
         return;
     }
     for (int p = 1; p <= coop::kMaxPlayers; ++p) {
         if (InGame(p)) {
-            Print(std::format("{}  {}{}   {}", p, Name(p), p == Me() ? " (you)" : "", PlaceOf(p)));
+            Print(std::format("{}  {}{}   {}", p, Name(p), p == Seat() ? " (you)" : "", PlaceOf(p)));
         }
     }
 }
 
 void Where() {
     std::string line = std::format("mode {}, map {}", mode, MapNo);
-    if (float at[4]; coop::PosOf(coop::PlayerFromWire(Me() != 0 ? Me() : 1), at)) { // (not linked: this copy's player 1)
+    if (float at[4]; coop::PosOf(coop::PlayerFromWire(Self()), at)) { // (not linked: this copy's player 1)
         line += std::format(", you stand at {:.0f} {:.0f} {:.0f}", at[0], at[1], at[2]);
     }
-    Print(line + (Me() != 0 ? std::format(", player {} of a co-op game", Me()) : std::string(" (not linked)")));
+    if (SaveData != nullptr) {
+        line += mode == GAME_MODE_DUNGEON ? std::format(", floor {}", SaveData->GetDngStatus()->cur_floor + 1) : std::string();
+        line += std::format(", story counter {}", SaveData->GetGameIntFlag(0));
+    }
+    Print(line + (!Alone() ? std::format(", player {} of a co-op game", Me()) : std::string(" (on your own here)")));
 }
 
 bool ExecFile(const std::string &path, bool quiet) {
@@ -1096,7 +1795,7 @@ struct Usage {
     std::string_view text;
 };
 
-constexpr std::array<Usage, 30> kUsage = {{
+constexpr std::array<Usage, 48> kUsage = {{
     {"help ?", "help [command]: every command, or how one works"},
     {"players who", "players: who is in the game, their number and where they are"},
     {"where", "where: your map and where you stand"},
@@ -1104,10 +1803,10 @@ constexpr std::array<Usage, 30> kUsage = {{
     {"tpahere", "tpahere <player>: ask them to come to you"},
     {"tpaccept", "tpaccept [player]: yes to the last ask (or that player's); Tab offers who asked"},
     {"tpdeny", "tpdeny [player]: no to the last ask (or that player's)"},
-    {"tp", "tp <player>: go to them at once"},
+    {"tp", "tp <player>: go to them at once; one in another place: warps you to their town or their dungeon's floor list"},
     {"tphere", "tphere <player>: bring them to you at once"},
     {"tpall", "tpall: everyone on your map comes to you"},
-    {"give", "give [player|all] <item> [count]: anyone's, nobody apart; bag items go to that player's own bag"},
+    {"give", "give [player|all] <item> [count]: bag items go to that player's own bag"},
     {"heal", "heal: everyone's life and water full, ailments cured"},
     {"gold", "gold [player|all] <0-65535>: sets purses (player 1's is the party's money)"},
     {"kill", "kill: on a floor: every monster falls the game's way as it comes near"},
@@ -1119,6 +1818,24 @@ constexpr std::array<Usage, 30> kUsage = {{
     {"freecam flycam", "freecam: your screen's camera flies free (WASD, Space/C up/down, mouse or arrows look, wheel speed, Shift fast); again or Esc: off"},
     {"orbit", "orbit: your screen's camera circles you (A/D round, W/S nearer/farther, Space/C up/down, mouse or arrows); again or Esc: off"},
     {"noclip", "noclip: you fly through anything the way your camera looks (WASD, Space/C up/down, Shift fast), seen by everyone; again or Esc: off"},
+    {"fly", "fly: noclip by another name"},
+    {"warp goto", "warp <place> [floor]: you go to a town or a dungeon's floor list, your friends stay (warp wiseowl 8: its list open to floor 8)"},
+    {"unlock reach", "unlock <dungeon> <floor>: its floor list open down to there, for everyone here"},
+    {"story", "story <1-6>: what the chapters before that one give: story flags, party, earlier floors (towns notice when you come back)"},
+    {"atla", "atla <town 0-6> <n,n,...>: gives a town's Atla (40-167 as the game numbers them)"},
+    {"flag", "flag <0-8191> [0|1]: reads or sets a story flag"},
+    {"intflag", "intflag <0-31> [value]: reads or sets a story number (0 is the story counter)"},
+    {"pos", "pos <x> <z> [facing degrees]: puts you there, on the ground (where shows your spot)"},
+    {"key", "key: on a floor: the gate key a monster carries is yours"},
+    {"spawn", "spawn [1-16] [monster]: this floor's monsters beside you (spawn list: which)"},
+    {"ai", "ai: on a floor: the monsters stand still for everyone; again: they move"},
+    {"stat", "stat [toan..osmond|0-5|all] [hp|water|def <n>]: shows or sets them"},
+    {"weapon", "weapon [fix | abs | level <n> | attack|endurance|speed|magic <n>]: your character's equipped weapon"},
+    {"items", "items [part of a name]: the items give knows, with their numbers"},
+    {"fov", "fov [5-150|0]: how wide your freecam or orbit sees (0: the game's)"},
+    {"roll", "roll [degrees]: tilts your freecam or orbit"},
+    {"dof", "dof <distance> [far] [strength 1-4] | auto | off: blur behind that distance on your freecam or orbit"},
+    {"smooth hud campos photo", "smooth: the camera eases (for recording)   hud: hides or shows it   campos: the camera's spot, to come back to   photo: freecam, HUD hidden"},
     {"exec", "exec <file>: runs its commands, one a line (# comments, wait N); dev_autoexec.txt runs at the start"},
     {"echo", "echo <text>: prints it"},
     {"bind binds", "bind <key> <command>: the key runs it with the console shut (e.g. bind F6 tpaccept); kept in dev_binds.txt"},
@@ -1155,22 +1872,23 @@ void Help(const std::vector<std::string_view> &args) {
     Print("tpaccept [player]     yes to the last ask (or theirs)   tpdeny [player]    no");
     Print("tp <player>  tphere <player>  tpall   at once, no asking");
     Print("give [player|all] <item> [n]   heal   gold [player|all] <n>   kill   weather <kind>   season <name>   day <n>   god   map");
-    Print("                      (everyone's, on every PC at once; nobody may be apart)");
+    Print("warp <place> [floor]   you go, friends stay   unlock <dungeon> <floor>   story <1-6>   atla <town> <n,n>   flag <n> [0|1]   intflag <n> [v]");
+    Print("pos <x> <z>   key   spawn [n] [monster]   ai   stat [who] [hp|water|def <n>]   weapon [fix|abs|level <n>|...]   items [name]");
+    Print("                      (with friends on your map: on every PC at once; on your own: in your world)");
     Print("freecam   orbit       your own screen's camera (nobody else sees it)   noclip   fly through walls (everyone sees you)");
+    Print("fov <deg>   roll <deg>   dof <distance>   smooth   campos   hud   photo   for freecam and orbit");
     Print("exec <file>   run a file of commands (dev_autoexec.txt runs at start)   echo <text>   clear");
     Print("bind <key> <command>   the key runs it with the console shut (bind alone: list)   unbind <key>");
-    Print("Teleports work between players on the same map (a town, a building, a floor).");
+    Print("tp to a friend in another place warps you there. Tab fills places for warp and unlock.");
 }
 
-constexpr std::array<std::string_view, 31> kCommands = {"help", "players", "where", "tp", "tphere", "tpall", "tpa", "tpahere", "tpaccept", "tpdeny",
+constexpr std::array<std::string_view, 52> kCommands = {"help", "players", "where", "tp", "tphere", "tpall", "tpa", "tpahere", "tpaccept", "tpdeny",
                                                         "give", "heal", "gold", "kill", "weather", "season", "day", "god", "regen", "map",
-                                                        "freecam", "orbit", "noclip",
+                                                        "freecam", "orbit", "noclip", "fly", "warp", "unlock", "story", "atla", "flag", "intflag",
+                                                        "pos", "key", "spawn", "ai", "stat", "weapon", "items", "fov", "roll", "dof", "smooth", "hud",
+                                                        "campos", "photo",
                                                         "exec", "echo", "bind", "unbind", "clear", "close", "?", "exit"};
-constexpr std::size_t kTabCommands = 29; // (not "?" and "exit")
-constexpr std::array<std::string_view, 26> kSinglePlayerOnly = {
-    "items", "warp", "goto", "unlock", "reach", "story", "atla", "flag", "intflag", "pos", "camera", "cam",
-    "freeze", "pause", "fly", "flypose", "fov", "roll", "dof", "smooth", "hud", "campos", "slowmo", "key", "spawn", "photo"};
-
+constexpr std::size_t kTabCommands = kCommands.size() - 2; // (not "?" and "exit")
 void Execute(std::string_view line) {
     const std::vector<std::string_view> args = Words(line);
     if (args.empty()) {
@@ -1199,21 +1917,21 @@ void Execute(std::string_view line) {
     } else if (command == "give") {
         GiveCommand(args);
     } else if (command == "heal") {
-        if (Admin("heal")) {
+        if (Admin()) {
             Send(kHeal, 0);
         }
     } else if (command == "gold" || command == "gilda" || command == "money") {
         GoldCommand(args);
-    } else if (command == "pos" && args.size() >= 3) { // the host's Toan to x z [facing degrees], every copy alike (tests)
+    } else if (command == "pos") { // this copy's player to x z [facing degrees: player 1's, in a town]
         int x = 0, z = 0, facing = 0;
         const auto num = [](std::string_view s, int &out) { return std::from_chars(s.data(), s.data() + s.size(), out).ec == std::errc{}; };
-        if (!num(args[1], x) || !num(args[2], z) || (args.size() >= 4 && !num(args[3], facing))) {
+        if (args.size() < 3 || !num(args[1], x) || !num(args[2], z) || (args.size() >= 4 && !num(args[3], facing))) {
             Print("pos <x> <z> [facing degrees]: whole numbers");
-        } else if (Admin("pos")) {
+        } else if (Admin()) {
             Send(kPos, std::clamp(x, -32767, 32767) + 32768, (std::clamp(z, -32767, 32767) + 32768) | ((((facing % 360) + 360) % 360) << 16));
         }
     } else if (command == "kill" || command == "killall") {
-        if (Admin("kill")) {
+        if (Admin()) {
             Send(kKill, 0);
         }
     } else if (command == "weather" || command == "season") {
@@ -1224,7 +1942,7 @@ void Execute(std::string_view line) {
         if (found == names.end()) {
             Print(weather ? "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: everyone's (sand only in Muska Lacka)"
                           : "season [spring|summer|autumn|winter|auto]: everyone's (a town's textures change on the next map)");
-        } else if (Admin(command)) {
+        } else if (Admin()) {
             const int index = static_cast<int>(found - names.begin());
             (weather ? C.weather_held : C.season_held) = index + 1 == static_cast<int>(names.size()) ? -1 : index;
             Send(weather ? kWeather : kSeason, 0, index);
@@ -1236,21 +1954,86 @@ void Execute(std::string_view line) {
             Print(std::format("Adventure Day {}", SaveData->GetDay()));
         } else if (args.size() != 2 || !ParseInt(args[1], day) || day < 0 || day > 99999) {
             Print("day [0-99999]: the Adventure Day, everyone's");
-        } else if (Admin("day")) {
+        } else if (Admin()) {
             Send(kDay, 0, day);
         }
     } else if (command == "god" || command == "regen") {
-        if (Admin(command)) {
+        if (Admin()) {
             C.regen = !C.regen;
             Print(C.regen ? "regen on: everyone's life and water stay full (again: off)" : "regen off");
         }
     } else if (command == "map") {
-        if (Admin("map")) {
+        if (Admin()) {
             Send(kMap, 0);
         }
     } else if (command == "freecam" || command == "flycam" || command == "orbit") {
         CameraCommand(command == "orbit" ? 2 : 1);
-    } else if (command == "noclip") {
+    } else if (command == "warp" || command == "goto") {
+        Warp(args);
+    } else if (command == "unlock" || command == "reach") {
+        if (Admin()) {
+            UnlockFloor(args);
+        }
+    } else if (command == "story") {
+        int chapter = 0;
+        if (args.size() != 2 || !ParseInt(args[1], chapter) || chapter < 1 || chapter > 6) {
+            Print("story <1-6>");
+        } else if (Admin()) {
+            Send(kStory, chapter);
+            Print(std::format("the game now has what the chapters before chapter {} give (leave the area and come back for towns to notice)", chapter));
+        }
+    } else if (command == "atla") {
+        if (Admin()) {
+            Atla(args);
+        }
+    } else if (command == "flag" || command == "intflag") {
+        if (Admin()) {
+            Flag(args, command == "intflag");
+        }
+    } else if (command == "key") {
+        if (Admin() && OnFloor()) {
+            Send(kKey, 0);
+        }
+    } else if (command == "spawn") {
+        Spawn(args);
+    } else if (command == "ai") {
+        if (Admin() && (C.hold_monsters || OnFloor())) {
+            C.hold_monsters = !C.hold_monsters;
+            Send(kAi, C.hold_monsters ? 1 : 0);
+            Print(C.hold_monsters ? "ai off: the monsters stand still (ai again: on)" : "ai on: the monsters move again");
+        }
+    } else if (command == "stat") {
+        if (Admin()) {
+            Stat(args);
+        }
+    } else if (command == "weapon") {
+        if (Admin()) {
+            Weapon(args);
+        }
+    } else if (command == "items") {
+        ListItems(args);
+    } else if (command == "fov") {
+        Fov(args);
+    } else if (command == "roll") {
+        Roll(args);
+    } else if (command == "dof") {
+        Dof(args);
+    } else if (command == "smooth") {
+        V.smooth = !V.smooth;
+        Print(V.smooth ? "smooth: the camera eases in and out (for recording)" : "smooth off");
+    } else if (command == "campos") {
+        CamPos(args);
+    } else if (command == "hud") {
+        V.hud_hidden = !V.hud_hidden;
+        Print(V.hud_hidden ? "HUD hidden on your screen (hud again or Esc with the console shut: back)" : "HUD shown");
+    } else if (command == "photo") {
+        if (V.camera != 1) {
+            CameraCommand(1);
+        }
+        V.hud_hidden = V.camera == 1;
+    } else if (command == "freeze" || command == "pause" || command == "slowmo" || command == "slow" || command == "speed" || command == "flypose") {
+        Print(std::format("{} stays single player: in co-op every PC runs on one clock. ai stops the monsters; photo is a free camera without the HUD", command));
+    } else if (command == "noclip" || command == "fly") {
         NoclipCommand();
     } else if (command == "exec") {
         if (args.size() < 2) {
@@ -1266,9 +2049,6 @@ void Execute(std::string_view line) {
     } else if (command == "unbind") {
         BindCommand(args, true);
         SaveBinds();
-    } else if (std::ranges::find(kSinglePlayerOnly, command) != kSinglePlayerOnly.end() || command == "ai" || command == "stat" ||
-               command == "weapon") {
-        Print(std::format("{} is single-player only: in co-op it would change your copy of the world alone and split it from the others' (help lists what works)", command));
     } else {
         Print(std::format("unknown command \"{}\" - type help", args[0]));
     }
@@ -1326,6 +2106,22 @@ Fill Choices(const std::string &input) {
                 pool.emplace_back(kCommands[i]);
             }
             pool.emplace_back("keys");
+        } else if (command == "warp" || command == "goto" || command == "unlock" || command == "reach") {
+            for (const Place &place : kPlaces) {
+                if (place.floors > 0 || command == "warp" || command == "goto") {
+                    pool.emplace_back(place.name);
+                }
+            }
+        } else if (command == "spawn" && MonstersLoaded()) {
+            for (int i = 0; i < NowMonstorUnit->model_count && i < 9; ++i) {
+                pool.push_back(MonsterName(NowMonstorUnit->model[i]));
+            }
+            pool.emplace_back("list");
+        } else if (command == "stat") {
+            pool.assign(kCharaNames.begin(), kCharaNames.end());
+            pool.emplace_back("all");
+        } else if (command == "weapon") {
+            pool.assign(kWeaponWords.begin(), kWeaponWords.end());
         } else if (command == "give" || command == "gold") {
             if (fill.typed.find_first_of(" \t") == std::string::npos) { // the first word: a player, all, or (give) an item
                 pool = OtherNames();
@@ -1467,7 +2263,10 @@ void CoopConsoleStep() {
     ++C.frames;
     // Modded co-op 0.3.1.15: the held switches again for a joiner (the mods' switches are each game's own, not in its state), and god:
     // whoever set them sends them
-    if (Me() != 0 && SaveData != nullptr && CoopWorldsTogether()) {
+    if (g_warp.map >= 0 && (MapNo != g_warp.from || (mode == GAME_MODE_DUNGEON && gameTask == GAME_TASK_PLAY))) {
+        g_warp.map = -1; // gone, or (on a floor) this copy stayed
+    }
+    if (SaveData != nullptr && InPlay() && (Alone() || CoopWorldsTogether())) {
         if (C.frames % 600 == 0 && C.weather_held >= 0) {
             Send(kWeather, 0, C.weather_held);
         }
@@ -1476,6 +2275,9 @@ void CoopConsoleStep() {
         }
         if (C.regen && C.frames % 20 == 0) {
             Send(kRegen, 0);
+        }
+        if (C.hold_monsters && C.frames % 10 == 0 && mode == GAME_MODE_DUNGEON) { // (the game lets them go at many a task's end)
+            Send(kAi, 1);
         }
     }
     if (C.notice_frames > 0) {
@@ -1524,8 +2326,9 @@ void CoopConsoleStep() {
     }
     NoclipStep();
     if (!C.open) {
-        if (escape && (V.camera != 0 || V.noclip)) {
+        if (escape && (V.camera != 0 || V.noclip || V.hud_hidden)) {
             V.camera = 0;
+            V.hud_hidden = false;
             NoclipOff();
             Notice("back to the game: free camera and noclip off");
         }
@@ -1607,6 +2410,9 @@ void CoopConsoleStep() {
 }
 
 void CoopConsoleDraw() {
+    if (V.projection != 0.0f) { // fov: the game's own back after the frame
+        MGSetProjection(std::exchange(V.projection, 0.0f));
+    }
     if (!C.open) {
         if (C.notice_frames > 0 && InPlay()) {
             // centred under the top HUD (its portrait, life bar and the co-op name tags sit at the top left)
@@ -1674,7 +2480,7 @@ bool CoopConsoleHoldsPad() {
 }
 
 bool CoopConsoleNoclip() {
-    return V.noclip && InPlay() && Me() != 0;
+    return V.noclip && InPlay();
 }
 
 bool CoopConsoleMouse(float dx, float dy, float wheel) {
@@ -1724,6 +2530,50 @@ dc::game::CCameraFollow *CoopConsoleFloorCamera(dc::game::CCameraFollow *shown) 
     OwnPlace(centre);
     CameraMove(pos, look, centre);
     return &Camera();
+}
+
+int CoopConsoleTownWarp() {
+    if (g_warp.map < 0 || mode != GAME_MODE_EDIT || MapNo != g_warp.from || EdInteriorFlag != 0) {
+        return -1;
+    }
+    if (!Alone() && g_warp.player >= 2) {
+        CoopWorldsTownEventBy(g_warp.player);
+    }
+    std::fprintf(stderr, "console: warp: player %d leaves town for map %d\n", g_warp.player, g_warp.map);
+    return std::exchange(g_warp.map, -1);
+}
+
+bool CoopConsoleRoomOut() {
+    if (g_warp.map < 0 || mode != GAME_MODE_EDIT || MapNo != g_warp.from || EdInteriorFlag == 0) {
+        return false;
+    }
+    SetInteriorOutFlag(1);
+    return true;
+}
+
+int CoopConsoleExitMap() {
+    return g_warp.map >= 0 && mode == GAME_MODE_DUNGEON && gameTask != GAME_TASK_PLAY ? g_warp.map : -1;
+}
+
+bool CoopConsoleHidesHud() {
+    return V.hud_hidden;
+}
+
+bool CoopConsoleDepthOfField() {
+    if (V.camera == 0 || V.dof_near == 0.0f) {
+        return false;
+    }
+    float near = V.dof_near;
+    float far = V.dof_far;
+    if (near < 0.0f) { // on the player: sharp to just past them
+        float at[3];
+        near = (OwnPlace(at) ? std::hypot(at[0] - V.eye[0], at[1] - V.eye[1], at[2] - V.eye[2]) : V.distance) + 15.0f;
+        far = near + 250.0f;
+    }
+    constexpr std::array<int, 4> kAlpha = {0x20, 0x40, 0x60, 0x80};
+    float                        focus[4] = {near, far, 0.0f, 0.0f};
+    dc::game::DepthOfField(focus, 2, kAlpha[static_cast<std::size_t>(std::clamp(V.dof_strength, 1, 4) - 1)], 0);
+    return true;
 }
 
 } // namespace devtools

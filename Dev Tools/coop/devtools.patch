@@ -77,7 +77,7 @@ index 243db01..64374ce 100644
 +// Dev Tools mod (its co-op console's tp and noclip): player stands at `at` (its height too), still: run by the console's lockstep words on
 +// every copy of the group on one tick, so every copy moves the same body the same way. nullptr: done; else why not (every copy alike: it
 +// reads only the group's state).
-+const char *CoopDevPut(int player, const float *at) {
++const char *CoopDevPut(int player, const float *at, const float *facing) {
 +    using namespace dc::game;
 +    float here[4] = {};
 +
@@ -96,7 +96,7 @@ index 243db01..64374ce 100644
 +            Chara->GetVelocity()->y = 0.0f; // (no fall built up while held in the air)
 +        } else {
 +            const auto &walker = coop::g_towns[player - 1];
-+            const float yaw = walker.body != nullptr ? walker.body->GetRotation()->y : 0.0f;
++            const float yaw = facing != nullptr ? *facing : walker.body != nullptr ? walker.body->GetRotation()->y : 0.0f;
 +            coop::BodyScope body(player - 1);
 +            coop::BodyToStand(to, yaw);
 +            // (held in the air by noclip: no rescue to the ground it stood on before; let go, it falls from here, and one dropped over

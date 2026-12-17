@@ -19,11 +19,16 @@ bool CoopConsoleMouse(float dx, float dy, float wheel); // the mouse's motion (c
 void CoopConsoleTownView(float (*view)[4], float *eye); // a town or room frame's view, after this copy's own (the free camera's, if on)
 dc::game::CCamera       *CoopConsoleDrawnCamera();      // the free camera this town frame is drawn from, else nullptr (its sky, its areas)
 dc::game::CCameraFollow *CoopConsoleFloorCamera(dc::game::CCameraFollow *shown); // a floor frame: the free camera, else nullptr
+int  CoopConsoleTownWarp();     // warp: the map this town is left for on this walking tick, else -1
+bool CoopConsoleRoomOut();      // warp asked inside a building: the room is left first
+int  CoopConsoleExitMap();      // warp on a floor: where its way out leads in place of the dungeon's town, else -1
+bool CoopConsoleHidesHud();     // this screen's HUD is hidden (drawing only)
+bool CoopConsoleDepthOfField(); // the console camera's depth of field drawn in place of the game's: true when it was
 
 } // namespace devtools
 
 // coop_town.cpp (Dev Tools mod), run on every copy on a command's tick; nullptr done, else why not.
 const char *CoopDevTeleport(int mover, int anchor);    // player mover stands beside player anchor
-const char *CoopDevPut(int player, const float *at);   // player stands at `at`, still (noclip)
+const char *CoopDevPut(int player, const float *at, const float *facing = nullptr);  // player stands at `at`, still (noclip)
 const char *CoopDevLand(int player, const float *start); // noclip off: on the ground under it, or with none at start
 void        CoopDevTownViewDrawn();                    // this town frame is drawn from another view: the tick's view back after it
