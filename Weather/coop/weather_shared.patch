@@ -1,0 +1,81 @@
+diff --git a/port/src/render/weather.cpp b/port/src/render/weather.cpp
+index ed44743..31196c3 100644
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -39,6 +39,7 @@
+ #include "audio/stream.hpp"
+ #include "character.hpp"
+ #include "collision.hpp"
++#include "coop/netplay.hpp"
+ #include "editarea.hpp"
+ #include "editground.hpp"
+ #include "editloop.hpp"
+@@ -270,6 +271,17 @@ bool Forced(Weather &w) {
+ 
+ void SelfCheck();
+ 
++// Co-op build: the moment the weather stands at, the same on every player's copy. The play time is each copy's own wall clock, so
++// one player had rain where the other had none, and the fish that rain brings put the two out of step. The save's day and hour are
++// shared: a day as 4.5 minutes of play time (it turns at 8.5 of the 12).
++double SharedMoment(int frame) {
++    if (!NetplayConfigured()) {
++        return frame;
++    }
++    const double hour = SaveData->GetNowTime();
++    return (SaveData->GetDay() + (hour < 8.5 ? hour + 3.5 : hour - 8.5) / 12.0) * 16200.0;
++}
++
+ // The weather now (cached for the frame: the town's draws ask for it many times). The season's odds and its snow
+ // ease in over a minute or so when the day turns, so a front doesn't appear from nothing.
+ Weather Current(int town) {
+@@ -287,14 +299,17 @@ Weather Current(int town) {
+         (void)done;
+     }
+     const int frame = SaveData->GetPlayTime();
+-    if (town == cached_town && frame == cached_frame) {
++    const double  moment = SharedMoment(frame);
++    static double cached_moment = -1.0;
++    if (town == cached_town && frame == cached_frame && moment == cached_moment) {
+         return cached;
+     }
+     const int   season = SeasonShown();
+     const Odds  want = OddsFor(season);
+     const float want_snow = season == kWinter && town != TOWN_MUSKA_LACKA ? 1.0f : 0.0f;
+     const int   step = frame - eased_frame;
+-    if (eased_frame < 0 || town != eased_town || step < 0 || step > 120) { // a town just entered or a save loaded
++    if (NetplayConfigured() || // co-op build: no easing, each copy's own
++        eased_frame < 0 || town != eased_town || step < 0 || step > 120) { // a town just entered or a save loaded
+         odds = want;
+         snow = want_snow;
+     } else if (step > 0) {
+@@ -307,7 +322,8 @@ Weather Current(int town) {
+     eased_town = town;
+     eased_frame = frame;
+ 
+-    const Fields f = At(town, frame, odds);
++    const Fields f = At(town, moment, odds);
++    const Fields air = At(town, frame, odds); // (the wind goes on while the shared clock stands still)
+     Weather      w;
+     w.town = town;
+     w.frame = frame;
+@@ -316,15 +332,16 @@ Weather Current(int town) {
+     w.snow = snow;
+     w.sand = f.sand;
+     w.cloud = f.cloud;
+-    w.gust = f.gust;
+-    w.wind[0] = std::cos(f.heading);
+-    w.wind[1] = std::sin(f.heading);
++    w.gust = air.gust;
++    w.wind[0] = std::cos(air.heading);
++    w.wind[1] = std::sin(air.heading);
+     if (!Forced(w)) {
+-        w.soaked = town == TOWN_MUSKA_LACKA ? 0.0f : Soaked(town, frame, odds, snow);
++        w.soaked = town == TOWN_MUSKA_LACKA ? 0.0f : Soaked(town, moment, odds, snow);
+     }
+     cached = w;
+     cached_town = town;
+     cached_frame = frame;
++    cached_moment = moment;
+     return w;
+ }
+ 
