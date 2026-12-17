@@ -1,6 +1,6 @@
 # Waving Cloth
 
-Cloth that hangs on Norune's houses now waves in the wind, the way Toan's poncho does. It ripples and billows in slow gusts and stays held where it hangs from.
+Cloth in the towns now waves in the wind, the way Toan's poncho does. It ripples and billows in slow gusts and stays held where it hangs from.
 
 **[Download](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Waving-Cloth.zip)**
 
@@ -15,6 +15,10 @@ The blue-on-cream banner draped in front of the round house. Its top edge stays 
 <img src="../_media/waving-cloth/buggy.webp" width="600">
 
 The canvas covers of Gaffer's Buggy billow, with their ragged hems moving most. The small roof pieces stay put.
+
+## The ships at Queens
+
+The big sails of the two ships in the harbour swing out and settle back in long, slow waves, hanging from their yards.
 
 ## Good to know
 
