@@ -1,0 +1,226 @@
+{
+ "greencloud/gcbed.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcbed.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcbed.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcbed.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcbud.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcbud.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcbud.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcbud.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gccan.chr/e228lamp.mds": {
+  "bundle": "greencloud/gccan.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gccan.chr/e228lamp.mot": {
+  "bundle": "greencloud/gccan.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcflask.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcflask.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcflask.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcflask.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcplant1.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcplant1.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcplant1.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcplant1.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcplant2.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcplant2.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcplant2.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcplant2.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcplant3.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcplant3.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcplant3.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcplant3.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcrack.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcrack.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcrack.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcrack.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcsack.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcsack.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcsack.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcsack.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcsage.chr/p39a.bbp": {
+  "bundle": "greencloud/gcsage.gltf",
+  "crc32": 3661830956,
+  "index": 0,
+  "kind": "bind_poses",
+  "size": 1600
+ },
+ "greencloud/gcsage.chr/p39a.mds": {
+  "bundle": "greencloud/gcsage.gltf",
+  "crc32": 3973406480,
+  "index": 0,
+  "kind": "model",
+  "size": 70064
+ },
+ "greencloud/gcsage.chr/p39a.mot": {
+  "bundle": "greencloud/gcsage.gltf",
+  "crc32": 274356734,
+  "index": 0,
+  "kind": "animations",
+  "size": 104640
+ },
+ "greencloud/gcsage.chr/p39a.wgt": {
+  "bundle": "greencloud/gcsage.gltf",
+  "crc32": 1604928075,
+  "index": 0,
+  "kind": "weights",
+  "size": 12160
+ },
+ "greencloud/gcsage.chr/p39s.mds": {
+  "bundle": "greencloud/gcsage.gltf",
+  "crc32": 1741029393,
+  "index": 1,
+  "kind": "model",
+  "size": 18912
+ },
+ "greencloud/gcsage.chr/p39s.mot": {
+  "bundle": "greencloud/gcsage.gltf",
+  "crc32": 831058202,
+  "index": 1,
+  "kind": "animations",
+  "size": 104640
+ },
+ "greencloud/gcshed.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcshed.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcshed.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcshed.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcsoil.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcsoil.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcsoil.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcsoil.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gcsprinkler.chr/e228lamp.mds": {
+  "bundle": "greencloud/gcsprinkler.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gcsprinkler.chr/e228lamp.mot": {
+  "bundle": "greencloud/gcsprinkler.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ },
+ "greencloud/gctable.chr/e228lamp.mds": {
+  "bundle": "greencloud/gctable.gltf",
+  "crc32": 2198488365,
+  "index": 0,
+  "kind": "model",
+  "size": 10864
+ },
+ "greencloud/gctable.chr/e228lamp.mot": {
+  "bundle": "greencloud/gctable.gltf",
+  "crc32": 2449808662,
+  "index": 0,
+  "kind": "animations",
+  "size": 2176
+ }
+}

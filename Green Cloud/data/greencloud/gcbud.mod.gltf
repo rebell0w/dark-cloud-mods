@@ -1,0 +1,131 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Georama Plus make_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "lamp__m",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "lamp__m",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "COLOR_0": 3
+     },
+     "indices": 4,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "e228lamp",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "metallicFactor": 0
+   }
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1031,
+   "type": "VEC3",
+   "min": [
+    -1.0493927001953125,
+    0.0,
+    -0.9401745200157166
+   ],
+   "max": [
+    0.972076416015625,
+    2.447999954223633,
+    0.833834171295166
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1031,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1031,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1031,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5125,
+   "count": 2532,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 12372,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12372,
+   "byteLength": 12372,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24744,
+   "byteLength": 8248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 32992,
+   "byteLength": 16496,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49488,
+   "byteLength": 10128,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "gcbud.mod.gltf.bin",
+   "byteLength": 59616
+  }
+ ]
+}

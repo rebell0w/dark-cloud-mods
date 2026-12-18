@@ -1,0 +1,19 @@
+{
+ "entries": [
+  {
+   "name": "e228lamp",
+   "pictures": [
+    {
+     "animation": "copy_variant",
+     "levels": [
+      "gctable_0.png"
+     ]
+    }
+   ]
+  }
+ ],
+ "groups": [
+  0
+ ],
+ "schema_version": 3
+}

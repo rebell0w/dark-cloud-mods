@@ -1,0 +1,41 @@
+{
+ "entries": [
+  {
+   "name": "p39a03",
+   "pictures": [
+    {
+     "animation": "copy_variant",
+     "levels": [
+      "gcsage_0.png"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "p39a02",
+   "pictures": [
+    {
+     "animation": "copy_variant",
+     "levels": [
+      "gcsage_1.png"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "p39a01",
+   "pictures": [
+    {
+     "animation": "copy_variant",
+     "levels": [
+      "gcsage_2.png"
+     ]
+    }
+   ]
+  }
+ ],
+ "groups": [
+  0
+ ],
+ "schema_version": 3
+}
