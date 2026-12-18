@@ -1,0 +1,23 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -56,3 +56,4 @@
+ #include "effectgroup.hpp"
+ #include "effectmacro.hpp"
+ #include "fishing.hpp"
++#include "harbour_queens.hpp" // Game Fixes
+@@ -1060,6 +1061,7 @@ int EditInit(void * /*param*/) {
+ 
+     if (interior_test == 0) {
+         LoadGroundData();
++        harbour_queens::Houses(); // Game Fixes
+     }
+ 
+     EdSetDOF(reinterpret_cast<DEPTH_OF_FIELD_INFO *>(&EditMapInfo->dof_start_time));
+@@ -4861,6 +4863,7 @@ int LoadTexture() {
+         TexManager.LoadTextureBlock(-1, map_blocks.get(), read_buffer);
+     }
+ 
++    harbour_queens::Textures(); // Game Fixes: Queens seen from its harbour
+     TexManager.buffer_size = TexManager.buffer_used;
+     DataBuffer__2.Alloc(static_cast<int>(TexManager.buffer + TexManager.buffer_size - buffer) + 16);
+     DataBuffer__2.Align64();

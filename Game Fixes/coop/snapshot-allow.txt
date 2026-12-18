@@ -1,0 +1,3 @@
+# Game Fixes in co-op: harbour_queens only draws (Queens seen from its harbour): its texture pak is each copy's own picture data,
+# heap memory, never game state.
+!ps2:dc::game::harbour_queens::Textures()::pak
