@@ -1,0 +1,27 @@
+# Green Cloud in co-op: player 1's business is game state, the same on every copy (its progress is the quests', which
+# the co-op carries and sums itself; the ledger, the planter's panel and the props' spots are in the set as they are).
+# Out: each copy's own models and their pictures, what only a draw moves (a copy catching up steps without drawing),
+# heap memory, and test switches.
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_sage
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_bed
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_soil
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_bud
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_can
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_sack
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_flask
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_rack
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_table
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_shed
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_sprinkler
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_plants
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_models
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_was_inside
+# messages and the snip's flecks: drawn and counted down by the draw (player 1's screen alone)
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_toasts
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_toast_frames
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_snip_frames
+!ps2:dc::game::green_cloud::(anonymous_namespace)::g_drawing
+!ps2:*GreenCloudDraw3D(*)::yaw
+# the ground search's own buffer, and the KZ_GREEN_SITE test switch
+!ps2:dc::game::green_cloud::(anonymous_namespace)::GroundUnder(*)::polys
+!ps2:dc::game::green_cloud::(anonymous_namespace)::SiteHere(*)::test

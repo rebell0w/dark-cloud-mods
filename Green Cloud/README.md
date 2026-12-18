@@ -70,7 +70,7 @@ The Green Genie.
 Coming into a town tells you what waits in your gardens and ledger. Effects last three minutes (six with the Underground Workshop). Progress is kept beside each save, so your
 saves still work with the mod off.
 
-Needs **HD Texture Loader**. Single player only for now. Needs a rebuild: press **Build & Play** in the Mod
+Needs **HD Texture Loader**. In co-op the business is player 1's (the host's): the others see Sage, the planters and the plants grow. Needs a rebuild: press **Build & Play** in the Mod
 Manager after turning it on.
 
 [Back to all mods](../README.md)

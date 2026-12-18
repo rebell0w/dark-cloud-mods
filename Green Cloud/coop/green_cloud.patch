@@ -1,0 +1,358 @@
+diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
+--- a/port/src/app/gameloop.cpp
++++ b/port/src/app/gameloop.cpp
+@@ -86,1 +86,2 @@ namespace dc::game {
+ unsigned int PortRandState(); // app/runtime.cpp
++void         GreenCloudTick(bool town, bool dungeon); // Green Cloud mod (game/green_cloud.cpp)
+@@ -1234,1 +1235,3 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+             GameApplyLoopResult(old_main_mode, result);
++            // Green Cloud mod: player 1's business steps here, every copy alike (the single-player hooks did some of it in draws)
++            GreenCloudTick(mode == GAME_MODE_EDIT, mode == GAME_MODE_DUNGEON && BtGameModeFlag == BT_GAME_MODE_PLAY);
+diff --git a/port/src/coop/coop_interact.cpp b/port/src/coop/coop_interact.cpp
+--- a/port/src/coop/coop_interact.cpp
++++ b/port/src/coop/coop_interact.cpp
+@@ -119,1 +119,2 @@ extern int SystemMesInputKey;
+ extern CDungeonMap UraDungeonMap; // coop-gatekeyno: the floor's back map (gameloop.cpp), for LogFloorGateKey's line
++float GreenCloudCoin(); // Green Cloud mod (game/green_cloud.cpp): Gilda Vision
+@@ -8327,3 +8328,4 @@ void CRandomItem::Draw() {
+ 
+-        BtSet3DCellModel(draw_position, gold_texture, 3.5f, texel_x, texel_y, 0x40, 0x40, 0x80);
++        const float size = amount[i] != -1 ? 3.5f * dc::game::GreenCloudCoin() : 3.5f; // Green Cloud mod: Gilda Vision
++        BtSet3DCellModel(draw_position, gold_texture, size, texel_x, texel_y, 0x40, 0x40, 0x80);
+         CamTestDropDrawn(position[i]);
+diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -18598,2 +18598,9 @@ int CoopTownBodyPlayerNo() {
+ // copy steps alike (the talks' and events' slots, the actor table's menu bits, the agreed pads' pauses), so every copy decides alike.
++namespace dc::game {
++bool GreenCloudBusy(); // Green Cloud mod (game/green_cloud.cpp): player 1's ledger, drying rack or planter is open
++} // namespace dc::game
++
+ const char *CoopTownPlayerBusy(int k) {
++    if (k == 0 && dc::game::GreenCloudBusy()) { // Green Cloud mod: his buttons are its window's (no ring opens over it)
++        return "in the Green Ledger";
++    }
+diff --git a/port/src/coop/netplay_stateset.cpp b/port/src/coop/netplay_stateset.cpp
+--- a/port/src/coop/netplay_stateset.cpp
++++ b/port/src/coop/netplay_stateset.cpp
+@@ -1452,3 +1452,3 @@ COOP_CARRIED(g_snap_pads, "link pads", "the link's pads as the set was taken (Sn
+ // DC_NETPLAY_MUTATE=snap_quests_lost (twin, x-quest-apart -AtTake): not read back after the apply (the taker keeps its own).
+-unsigned char g_snap_quests[16384];
++unsigned char g_snap_quests[65536]; // (Green Cloud mod: its progress, every planter's, pouch's and order's, is ~20 KB late in a game)
+ COOP_CARRIED(g_snap_quests, "quests", "the quests' progress as the set is taken (SnapQuestsFill), put back by SnapQuestsApply");
+diff --git a/port/src/dun/motiondrive.cpp b/port/src/dun/motiondrive.cpp
+--- a/port/src/dun/motiondrive.cpp
++++ b/port/src/dun/motiondrive.cpp
+@@ -699,1 +699,3 @@ void motionDrive() {
+     int          picked_up = RandomItem->CheckPosition();
++    int GreenCloudGilda(int gilda); // Green Cloud mod, game/green_cloud.cpp: Gilda Vision
++    picked_up = GreenCloudGilda(picked_up);
+diff --git a/port/src/game/dngstatusdata.cpp b/port/src/game/dngstatusdata.cpp
+--- a/port/src/game/dngstatusdata.cpp
++++ b/port/src/game/dngstatusdata.cpp
+@@ -518,1 +518,3 @@ void CUserStatus::Step(int mode) {
+         float &water = this->water_now[this->cur_chara];
++        float GreenCloudThirst(); // Green Cloud mod, game/green_cloud.cpp: Cosmic Thirst
++        drain *= GreenCloudThirst();
+diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -3262,1 +3262,3 @@ static void DrawDungeon(CFrameVu1 *centre) {
+         gfx::SetUiAnchor({});
++        void GreenCloudDungeon(); // Green Cloud mod, game/green_cloud.cpp: the effects (its floor's step: GreenCloudTick)
++        GreenCloudDungeon();
+diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -278,1 +278,3 @@ void DunMoveChara() {
+     ry = GamePad.GetRYf();
++    void GreenCloudStick(float *x, float *y); // Green Cloud mod, game/green_cloud.cpp: Moonwalking, Heavy Cloud
++    GreenCloudStick(&lx, &ly);
+diff --git a/port/src/game/ebattle.cpp b/port/src/game/ebattle.cpp
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -3345,1 +3345,3 @@ void EdMoveChara() {
+     float ly = GetLYf();
++    void  GreenCloudStick(float *x, float *y); // Green Cloud mod, game/green_cloud.cpp: Moonwalking, Heavy Cloud
++    GreenCloudStick(&lx, &ly);
+diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -1343,1 +1343,5 @@ void FormatInto(char (&buffer)[N], std::format_string<Args...> format, Args &&..
++bool GreenCloudTown(); // Green Cloud mod, game/green_cloud.cpp
++void GreenCloudDraw3D();
++void GreenCloudDraw();
++
+ int EditInit(void * /*param*/) {
+@@ -1611,1 +1615,3 @@ int EditInit(void * /*param*/) {
+     EdLoadMainChara("chara/c01d.chr", "info.cfg", &CharaBuffer);
++    void GreenCloudTownLoad(); // Green Cloud mod, game/green_cloud.cpp: Sage and the garden
++    GreenCloudTownLoad();
+@@ -3679,1 +3685,2 @@ void EditMainDraw() {
+         draw_trace.Finish(GameDrawPhase::Character, character_start);
++        GreenCloudDraw3D(); // Green Cloud mod: Sage, the planters and plants (every copy: player 1's business)
+@@ -3831,1 +3838,3 @@ void EditMainDraw() {
++        GreenCloudDraw(); // Green Cloud mod: its ledger, prompts and effects (player 1's screen)
++
+         int mes_mode = GameMode;
+@@ -4527,1 +4536,5 @@ void MainMode() {
+     Chara = &MainChara;
++    if (GreenCloudTown()) { // Green Cloud mod: he stands still while the ledger is open (co-op: player 1, every copy alike)
++        key_lock = true;    // no menu or Georama on its buttons
++        return;
++    }
+diff --git a/port/src/game/itembombeffect.cpp b/port/src/game/itembombeffect.cpp
+--- a/port/src/game/itembombeffect.cpp
++++ b/port/src/game/itembombeffect.cpp
+@@ -84,3 +84,4 @@ void usedActiveItem(CUserStatus *status, int item) {
+         if (heals) {
+-            status->AddNowLife(character, data.vol, 100.0f);
++            int GreenCloudFood(); // Green Cloud mod, game/green_cloud.cpp: Munchies
++            status->AddNowLife(character, static_cast<s16>(data.vol + GreenCloudFood()), 100.0f);
+         }
+diff --git a/port/src/game/green_cloud.cpp b/port/src/game/green_cloud.cpp
+--- a/port/src/game/green_cloud.cpp
++++ b/port/src/game/green_cloud.cpp
+@@ -49,7 +49,12 @@
+ #include "texture.hpp"
+ #include "ui/framework.hpp"
++#include "coop/coop_audio.hpp"  // Green Cloud in co-op: the ledger's sounds are player 1's
++#include "coop/coop_worlds.hpp" // and his business waits on a copy playing apart from him
++#include "coop/player_no.hpp"
+ 
+ namespace dc::game {
+ 
++// Co-op: its own namespace in the state list's names (another mod's "!" line for its g_open would take this one's out too)
++inline namespace green_cloud {
+ namespace {
+ 
+@@ -60,4 +65,24 @@ std::string L(const char *key, const char *english) {
+ }
+ 
++// Co-op: the business is player 1's (the host's). Every copy runs it alike from his pad (GamePad, Chara: his on every
++// copy); only his screen shows its windows and only he hears them (Mine). A copy whose group is without him (another
++// player playing apart) leaves it as it was (Asleep): a merge gives every copy the host's state, so nothing is lost.
++// Draws only read the progress (g_drawing): a copy catching up steps without drawing, so a write there would part them.
++bool Mine() {
++    const coop::MaybePlayer own = coop::OwnPlayer();
++    return own.none() || own == coop::kHost;
++}
++
++bool Asleep() {
++    return CoopWorldsApartFrom(coop::kHost);
++}
++
++bool g_drawing = false;
++
++struct Drawing {
++    Drawing() { g_drawing = true; }
++    ~Drawing() { g_drawing = false; }
++};
++
+ // ---------------------------------------------------------------- the business, as data
+ 
+@@ -264,4 +289,7 @@ int Get(const std::string &name) {
+ 
+ void Set(const std::string &name, int value) {
++    if (g_drawing) {
++        return; // co-op: a draw (PlotAt brings a planter up to the clock as it reads): the tick does it (GreenCloudTick)
++    }
+     if (value == 0) {
+         Progress()->vars.erase(name);
+@@ -1119,5 +1147,5 @@ int Effect2() {
+ 
+ bool Has(int effect) {
+-    return SaveData != nullptr && effect != kNone && (EffectNow() == effect || Effect2() == effect);
++    return !Asleep() && SaveData != nullptr && effect != kNone && (EffectNow() == effect || Effect2() == effect);
+ }
+ 
+@@ -1371,5 +1399,26 @@ int                      g_pick = 0;
+ int                      g_mixer = 0; // the mixer chosen on the mix page, of those there are
+ int                      g_frame = 0;
+-std::vector<std::string> g_talk; // what Sage is saying, a page at a time
++// What Sage is saying, a page at a time. Co-op: plain bytes, game state a joiner takes as it is (a vector's heap isn't).
++struct Talk {
++    static constexpr int kPages = 8, kBytes = 320;
++    std::array<std::array<char, kBytes>, kPages> pages{};
++    int                                          count = 0;
++
++    Talk &operator=(std::initializer_list<std::string> all) {
++        count = 0;
++        for (const std::string &page : all) {
++            if (count < kPages) {
++                std::snprintf(pages[count++].data(), kBytes, "%s", page.c_str());
++            }
++        }
++        return *this;
++    }
++    bool        empty() const { return count == 0; }
++    void        clear() { count = 0; }
++    int         begin() const { return 0; }
++    void        erase(int) { std::rotate(pages.begin(), pages.begin() + 1, pages.end()), count = std::max(0, count - 1); }
++    std::string front() const { return count > 0 ? pages[0].data() : ""; }
++};
++Talk g_talk;
+ 
+ // The planter being tended by hand (its panel), and what is in hand.
+@@ -3234,4 +3283,5 @@ void KeepOut(float x, float z, float radius) {
+ 
+ } // namespace
++} // namespace green_cloud
+ 
+ // ---------------------------------------------------------------- hooks
+@@ -3252,9 +3302,10 @@ void GreenCloudTownLoad() {
+ bool GreenCloudTown() {
+     g_frame++;
+-    if (GameMode != ED_MODE_WALK || SaveData == nullptr || Chara == nullptr) {
++    if (GameMode != ED_MODE_WALK || SaveData == nullptr || Chara == nullptr || Asleep()) {
+         g_open = g_rack_open = false;
+         g_panel = g_pour_moist = -1;
+         return false;
+     }
++    coop::SoundOwner sound(1, true); // co-op: the ledger's and the planter's sounds on player 1's copy alone
+     Tests();
+     EffectStep();
+@@ -3343,10 +3394,11 @@ bool GreenCloudTown() {
+ // editloop.cpp, the town's 3D pass, after the characters.
+ void GreenCloudDraw3D() {
++    Drawing drawing;
+     if (EdInteriorFlag != 0) {
+         g_was_inside = true;
+         return;
+     }
+-    if (g_was_inside && ReadBGSync() == 0) { // a house used the texture blocks
+-        g_was_inside = false;
++    if ((g_was_inside && ReadBGSync() == 0) || (!g_models && RegionHere() >= 0)) { // a house used the texture blocks
++        g_was_inside = false;                                                       // (co-op: or a joiner came without the town load)
+         if (RegionHere() >= 0) {
+             LoadModels();
+@@ -3356,19 +3408,9 @@ void GreenCloudDraw3D() {
+         DrawWings(Chara);
+     }
+-    if (!g_models || g_was_inside || GeoramaMode() || !Showing()) {
++    if (!g_models || g_was_inside || GeoramaMode() || !Showing() || !g_ground_known) { // (co-op: the ground is the tick's)
+         return;
+     }
+     const Site s = SiteHere();
+     const int  plots = Plots();
+-    if (!g_ground_known) {
+-        g_ground_known = true;
+-        g_ground[0] = GroundUnder(s.sage_x, s.sage_z, s.top);
+-        for (int i = 0; i < plots; i++) {
+-            float x, z;
+-            PlotPlace(s, i, x, z);
+-            g_ground[1 + i] = GroundUnder(x, z, s.top);
+-        }
+-        FindSpots(s, g_ground[0]);
+-    }
+     if (g_sage.loaded) {
+         float at[4] = {};
+@@ -3492,15 +3534,11 @@ void GreenCloudDraw3D() {
+ // editloop.cpp, the town's 2D pass.
+ void GreenCloudDraw() {
++    Drawing drawing;
+     if (SaveData == nullptr || EdInteriorFlag != 0 || (GameMode != ED_MODE_WALK && GameMode != ED_MODE_FISHING)) {
+         return;
+     }
+-    static int points = -1; // (here: the town's 2D pass runs while fishing, its walking frame doesn't)
+-    if (GameMode == ED_MODE_FISHING && Get("intro") != 0) {
+-        if (points >= 0 && SaveData->GetFishingPoint() > points) {
+-            Caught();
+-        }
+-        points = SaveData->GetFishingPoint();
+-    } else {
+-        points = -1;
++    if (!Mine()) { // co-op: player 1's windows, prompts and messages are his screen's (his catch: GreenCloudTick)
++        g_toasts.clear();
++        return;
+     }
+     DrawEffect();
+@@ -3525,6 +3563,21 @@ void GreenCloudDraw() {
+ }
+ 
+-// dun/gameloop.cpp, a dungeon floor's 2D pass: rare seeds on fallen monsters, and the effects.
++// dun/gameloop.cpp, a dungeon floor's 2D pass: the effects. Co-op: the floor's step is GreenCloudDungeonStep.
+ void GreenCloudDungeon() {
++    Drawing drawing;
++    if (SaveData == nullptr || UserStatus == nullptr || NowMonstorUnit == nullptr || quest::Game() == nullptr || BtEventMode != 0) {
++        return;
++    }
++    DrawWings(&CharaMain);
++    if (!Mine()) {
++        g_toasts.clear();
++        return;
++    }
++    DrawEffect();
++    DrawToasts(60);
++}
++
++// Co-op: GreenCloudTick, a dungeon floor's tick: rare seeds on fallen monsters, the effect's clock.
++void GreenCloudDungeonStep() {
+     static int floor_before = -1, alive_before = 0;
+     if (SaveData == nullptr || UserStatus == nullptr || NowMonstorUnit == nullptr || quest::Game() == nullptr) {
+@@ -3551,7 +3604,61 @@ void GreenCloudDungeon() {
+     }
+     EffectStep();
+-    DrawWings(&CharaMain);
+-    DrawEffect();
+-    DrawToasts(60);
++}
++
++// Co-op (app/gameloop.cpp, every tick on every copy alike, after the game's): what the single-player hooks did in a
++// draw. A town: its ground (KeepOut and Near read the props' spots), a fish caught, the planters up to the clock (the
++// draws read them now). A floor: GreenCloudDungeonStep.
++void GreenCloudTick(bool town, bool dungeon) {
++    if (SaveData == nullptr || quest::Game() == nullptr) {
++        return;
++    }
++    Progress(); // (the quest registered on every copy at the same tick, not at some copy's first draw)
++    if (Asleep()) {
++        return;
++    }
++    if (dungeon) {
++        GreenCloudDungeonStep();
++        return;
++    }
++    static int points = -1, clock_seen = -1;
++    if (!town || RegionHere() < 0 || Chara == nullptr) {
++        points = clock_seen = -1;
++        return;
++    }
++    if (GameMode == ED_MODE_FISHING && Get("intro") != 0) {
++        if (points >= 0 && SaveData->GetFishingPoint() > points) {
++            Caught();
++        }
++        points = SaveData->GetFishingPoint();
++    } else {
++        points = -1;
++    }
++    if (EdInteriorFlag != 0 || !Started()) {
++        return;
++    }
++    if (!g_ground_known) {
++        const Site s = SiteHere();
++        g_ground_known = true;
++        g_ground[0] = GroundUnder(s.sage_x, s.sage_z, s.top);
++        for (int i = 0; i < Plots(); i++) {
++            float x, z;
++            PlotPlace(s, i, x, z);
++            g_ground[1 + i] = GroundUnder(x, z, s.top);
++        }
++        FindSpots(s, g_ground[0]);
++    }
++    if (const int now = Clock(); now != clock_seen && Get("intro") != 0) {
++        clock_seen = now;
++        for (int r = 0; r < kShaft; r++) {
++            for (int i = 0; i < Plots(); i++) {
++                Update(r, i);
++            }
++        }
++    }
++}
++
++// Co-op (coop_town.cpp CoopTownPlayerBusy): player 1's buttons are the ledger's, the rack's or a planter's now.
++bool GreenCloudBusy() {
++    return g_open || g_rack_open || g_panel >= 0;
+ }
+ 
