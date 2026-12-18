@@ -40,7 +40,7 @@ constexpr Kind kKinds[] = {
     {"e01b23",       {62, 132, 132},  {10, 52, 60},   22.0f, 0.8f },
     {"e02b12",       {66, 138, 126},  {8, 60, 56},    24.0f, 1.0f }, // Matataki's stream and falls
     {"e02b13",       {66, 138, 126},  {8, 60, 56},    24.0f, 1.0f },
-    {"e03b07",       {66, 138, 168},  {12, 46, 104},  45.0f, 1.5f }, // the sea at Queens
+    {"e03b07",       {66, 138, 168},  {12, 46, 104},  12.0f, 1.5f }, // the sea at Queens
     {"e03b11",       {70, 150, 136},  {8, 74, 66},    26.0f, 0.9f }, // its canal and falls
     {"e03b12",       {70, 150, 136},  {8, 74, 66},    26.0f, 0.9f },
     {"e03b13",       {70, 150, 136},  {8, 74, 66},    26.0f, 0.9f },
@@ -50,7 +50,7 @@ constexpr Kind kKinds[] = {
     {"d01b20_a",     {70, 130, 175},  {20, 62, 110},  24.0f, 0.5f },
     {"d01b20_c",     {54, 122, 138},  {12, 54, 74},   22.0f, 0.5f },
     {"d05b16",       {80, 160, 140},  {20, 92, 78},   24.0f, 0.8f },
-    {"s0917",        {66, 138, 168},  {12, 46, 104},  45.0f, 1.5f }, // the submarine's sea
+    {"s0917",        {66, 138, 168},  {12, 46, 104},  12.0f, 1.5f }, // the submarine's sea
     {"i01h04_water", {54, 110, 112},  {12, 46, 50},   16.0f, 0.3f },
     {"s180105",      {62, 132, 132},  {10, 52, 60},   22.0f, 0.6f },
 };
@@ -81,6 +81,13 @@ void Sky(gfx::WaterLook &look, const RenderInfo &info) {
 // The ground the rivers and ponds drawn since the last sheet lie on: lowest x and z, highest x and z.
 constexpr std::array<float, 4> kNowhere = {1e9f, 1e9f, -1e9f, -1e9f};
 std::array<float, 4>           g_wet = kNowhere;
+
+// The last open sea drawn: a town sheet level with it lies on the sea, and takes its look (not the canal's teal).
+struct Sea {
+    const Kind *kind = nullptr;
+    float       height = 0.0f;
+    int         map = -1;
+} g_sea;
 
 } // namespace
 
@@ -122,6 +129,9 @@ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const f
         look.kind = gfx::WaterLook::Edging;
     }
     // The open sea (big waves) has its own look: stretching the pond sheet over it would paint it the pond's teal.
+    if (kind->waves >= 1.4f) {
+        g_sea = {kind, model[3][1], dc::game::MapNo};
+    }
     for (const gfx::Vertex3D &vertex : visual.vertices) { // (the model's whole, its banks too)
         if (kind->waves >= 1.4f) {
             break;
@@ -148,7 +158,8 @@ void WaterPond(gfx::MeshConstants &constants, const float model[4][4], const Ren
         std::fprintf(stderr, "water: pond at %.0f %.0f %.0f, tint %d %d %d\n", model[3][0], model[3][1], model[3][2], tint[0], tint[1], tint[2]);
     }
     // The sheet is clear in the game and shows the river's own texture under it, so it takes that water's look.
-    const Kind    &kind = PlaceKind();
+    const bool     on_sea = g_sea.kind != nullptr && g_sea.map == dc::game::MapNo && std::abs(g_sea.height - model[3][1]) < 4.0f;
+    const Kind    &kind = on_sea ? *g_sea.kind : PlaceKind();
     gfx::WaterLook look;
     for (int i = 0; i < 3; i++) {
         look.shallow[i] = static_cast<uint8_t>(std::min(kind.shallow[i] * tint[i] / 128.0f, 255.0f));
