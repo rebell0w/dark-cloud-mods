@@ -1,6 +1,7 @@
 // Waving Cloth mod: cloth that is part of a town's models (Norune's hanging banner, Gaffer's Buggy's covers, the
-// sails of the ships at Queens) waves in the wind like Toan's poncho. When a model's mesh is built, the cloth's triangles are taken out of it (left as empty triangles) and
-// kept, cut finer; each draw puts them back bent by the wind, still along the edge they hang from.
+// sails of the ships at Queens) waves in the wind like Toan's poncho, and the towns' trees sway. When a model's mesh
+// is built, the cloth's triangles are taken out of what is drawn (left as empty triangles, still whole for walking)
+// and kept, cut finer; each draw puts them back bent by the wind, still along the edge they hang from.
 // KZ_CLOTH=0 turns it off; KZ_CLOTH_LOG=1 says which cloths were found.
 
 #include <algorithm>
@@ -26,6 +27,11 @@ namespace {
 
 enum class Along { U, V, Height };
 
+// Cloth bulges along its normal from a pinned edge. A tree leans as a whole in one wind across the town: a trunk
+// more the higher up it is, its crown as much as the trunk's top, and the crown's fronds flutter at their tips.
+// Fruit hanging under a crown rides along with it, whole.
+enum class Motion { Cloth, Trunk, Crown, Fruit };
+
 // A cloth on a texture sheet: where on the sheet it lies, and which way along it the cloth hangs (the pinned edge
 // at `pin_from`, the free edge at `pin_to`, along u, v or the model's height).
 struct ClothKind {
@@ -36,6 +42,7 @@ struct ClothKind {
     float            amplitude; // object units the free edge swings
     float            size;      // times a house cloth's size: longer, slower waves
     int              cuts;      // each triangle becomes cuts * cuts
+    Motion           motion = Motion::Cloth;
 };
 
 constexpr ClothKind kKinds[] = {
@@ -45,13 +52,27 @@ constexpr ClothKind kKinds[] = {
     {"e01t09_0", 0.0f, 0.0f, 0.24f, 0.495f, Along::V, 0.49f, 0.0f, 2.2f, 1.0f, 6},
     // Queens' harbour: the two ships' sails (the picture is mirrored down the sail, so it hangs by height: yard .. hem).
     {"s0909", -0.001f, -0.001f, 1.001f, 1.001f, Along::Height, 331.5f, 59.0f, 28.0f, 5.0f, 2},
+    // Trees (amplitude = how far a crown leans). Norune: trunks, and the two leaf sheets.
+    {"e01t20", 0.0f, 0.36f, 0.5f, 0.49f, Along::Height, 0.0f, 0.0f, 1.4f, 1.0f, 2, Motion::Trunk},
+    {"e01t20", 0.0f, 0.0f, 0.26f, 0.25f, Along::Height, 0.0f, 0.0f, 1.4f, 1.0f, 1, Motion::Crown},
+    {"e01t20", 0.5f, 0.0f, 1.0f, 0.5f, Along::Height, 0.0f, 0.0f, 1.4f, 1.0f, 1, Motion::Crown},
+    // Queens' palms, in town and at the harbour (one picture layout: fronds left, trunk right).
+    {"e03b04", 0.0f, 0.0f, 0.49f, 1.0f, Along::Height, 0.0f, 0.0f, 2.0f, 1.0f, 1, Motion::Crown},
+    {"e03b04", 0.74f, 0.0f, 1.0f, 1.0f, Along::Height, 0.0f, 0.0f, 2.0f, 1.0f, 2, Motion::Trunk},
+    {"s0904", 0.0f, 0.0f, 0.49f, 1.0f, Along::Height, 0.0f, 0.0f, 2.6f, 1.0f, 1, Motion::Crown},
+    {"s0904", 0.74f, 0.0f, 1.0f, 1.0f, Along::Height, 0.0f, 0.0f, 2.6f, 1.0f, 2, Motion::Trunk},
+    // Muska Lacka's palms.
+    {"e04b04", 0.5f, 0.0f, 1.0f, 1.0f, Along::Height, 0.0f, 0.0f, 3.0f, 1.0f, 2, Motion::Trunk},
+    {"e04b10", 0.0f, 0.0f, 1.0f, 1.0f, Along::Height, 0.0f, 0.0f, 3.0f, 1.0f, 1, Motion::Crown},
+    {"e04b07", 0.62f, 0.0f, 1.0f, 0.5f, Along::Height, 0.0f, 0.0f, 3.0f, 1.0f, 1, Motion::Fruit}, // coconuts
 };
 
 struct Piece {
     std::size_t                strip = 0; // the strip it was taken from
     const ClothKind           *kind = nullptr;
     std::vector<gfx::Vertex3D> rest;      // the cloth at rest, cut finer
-    std::vector<float>         weight;    // 0 on the pinned edge .. 1 on the free one
+    std::vector<float>         weight;    // 0 on the pinned edge .. 1 on the free one (a tree: how much it leans or flutters)
+    std::vector<std::array<float, 2>> root; // a tree's: where it stands (x, z), for its share of the wind
     std::vector<uint32_t>      indices;
 };
 
@@ -169,6 +190,96 @@ Piece Cut(std::size_t strip, const ClothKind &kind, std::span<const gfx::Vertex3
     return piece;
 }
 
+// The trees in one kind's pieces of a model (a trunk's segments may lie in several strips): their triangles joined
+// where they touch and where they stand over one another. A trunk leans by its height above its foot, a crown's
+// fronds flutter by their reach.
+void Plant(std::span<Piece *const> pieces) {
+    std::vector<std::pair<Piece *, std::size_t>> all; // every corner: its piece, its place there
+    for (Piece *piece : pieces) {
+        for (std::size_t i = 0; i < piece->rest.size(); i++) {
+            all.emplace_back(piece, i);
+        }
+    }
+    auto position = [&](std::size_t i) { return all[i].first->rest[all[i].second].position; };
+    const std::size_t        count = all.size();
+    std::vector<std::size_t> up(count);
+    for (std::size_t i = 0; i < count; i++) {
+        up[i] = i;
+    }
+    auto top = [&](std::size_t i) {
+        while (up[i] != i) {
+            i = up[i] = up[up[i]];
+        }
+        return i;
+    };
+    std::size_t first = 0;
+    for (Piece *piece : pieces) {
+        for (std::size_t t = 0; t + 2 < piece->indices.size(); t += 3) {
+            up[top(first + piece->indices[t + 1])] = top(first + piece->indices[t]);
+            up[top(first + piece->indices[t + 2])] = top(first + piece->indices[t]);
+        }
+        first += piece->rest.size();
+    }
+    std::unordered_map<int64_t, std::size_t> at; // corners at one place (to a tenth of a unit) are one
+    for (std::size_t i = 0; i < count; i++) {
+        const float  *p = position(i);
+        const int64_t key = (std::llround(p[0] * 10) & 0x1fffff) | ((std::llround(p[1] * 10) & 0x1fffff) << 21) |
+                            ((std::llround(p[2] * 10) & 0x1fffff) << 42);
+        const auto [it, fresh] = at.try_emplace(key, i);
+        if (!fresh) {
+            up[top(i)] = top(it->second);
+        }
+    }
+    struct Box {
+        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    };
+    std::unordered_map<std::size_t, Box> boxes;
+    for (std::size_t i = 0; i < count; i++) {
+        Box &box = boxes[top(i)];
+        for (int d = 0; d < 3; d++) {
+            box.lo[d] = std::fmin(box.lo[d], position(i)[d]);
+            box.hi[d] = std::fmax(box.hi[d], position(i)[d]);
+        }
+    }
+    // Pieces that stand over one another (seen from above, 2 units apart at most) are one tree.
+    for (bool joined = true; joined;) {
+        joined = false;
+        for (auto a = boxes.begin(); a != boxes.end() && !joined; ++a) {
+            for (auto b = std::next(a); b != boxes.end(); ++b) {
+                if (a->second.lo[0] - 2 > b->second.hi[0] || b->second.lo[0] - 2 > a->second.hi[0] || a->second.lo[2] - 2 > b->second.hi[2] ||
+                    b->second.lo[2] - 2 > a->second.hi[2]) {
+                    continue;
+                }
+                for (int d = 0; d < 3; d++) {
+                    a->second.lo[d] = std::fmin(a->second.lo[d], b->second.lo[d]);
+                    a->second.hi[d] = std::fmax(a->second.hi[d], b->second.hi[d]);
+                }
+                up[b->first] = a->first;
+                boxes.erase(b);
+                joined = true;
+                break;
+            }
+        }
+    }
+    for (Piece *piece : pieces) {
+        piece->root.resize(piece->rest.size());
+    }
+    for (std::size_t i = 0; i < count; i++) {
+        const Box   &box = boxes[top(i)];
+        const float *p = position(i);
+        Piece       &piece = *all[i].first;
+        const float  x = 0.5f * (box.lo[0] + box.hi[0]), z = 0.5f * (box.lo[2] + box.hi[2]);
+        piece.root[all[i].second] = {x, z};
+        if (piece.kind->motion == Motion::Trunk) {
+            const float h = (p[1] - box.lo[1]) / std::fmax(box.hi[1] - box.lo[1], 1.0f);
+            piece.weight[all[i].second] = h * h;
+        } else {
+            const float reach = std::fmax(0.5f * std::fmax(box.hi[0] - box.lo[0], box.hi[2] - box.lo[2]), 1.0f);
+            piece.weight[all[i].second] = std::fmin(std::hypot(p[0] - x, p[2] - z) / reach, 1.0f);
+        }
+    }
+}
+
 // How far the cloth stands out from its rest shape at `p` (object space), `w` of the way to its free edge: a slow
 // gusting push plus waves that run across and down it, none on the pinned edge.
 float Bulge(const float at[3], float w, float time, const ClothKind &kind) {
@@ -221,10 +332,47 @@ void Bend(const Piece &piece, float time, std::vector<gfx::Vertex3D> &out) {
     }
 }
 
+// A tree piece in the wind. `model` is the draw's object-to-world matrix: the wind blows one way across the town, so
+// each tree's lean is turned into its own object space, and each tree takes the gust where it stands.
+void Sway(const Piece &piece, float time, const float model[16], std::vector<gfx::Vertex3D> &out) {
+    out = piece.rest;
+    const float *m = model;
+    const float  scale = std::fmax(m[0] * m[0] + m[1] * m[1] + m[2] * m[2], 1e-6f);
+    auto local = [&](float wx, float wz, float l[3]) {
+        l[0] = (m[0] * wx + m[2] * wz) / scale;
+        l[1] = (m[4] * wx + m[6] * wz) / scale;
+        l[2] = (m[8] * wx + m[10] * wz) / scale;
+    };
+    float with[3], across[3];
+    local(0.8f, 0.6f, with);
+    local(-0.6f, 0.8f, across);
+    const ClothKind &kind = *piece.kind;
+    const float      t = time / std::sqrt(kind.size);
+    for (std::size_t k = 0; k < out.size(); k++) {
+        const float x = piece.root[k][0], z = piece.root[k][1];
+        // Downwind distance in the world: gusts sweep across the trees.
+        const float along = 0.8f * (m[0] * x + m[8] * z + m[12]) + 0.6f * (m[2] * x + m[10] * z + m[14]);
+        const float gust = 0.55f + 0.45f * std::sin(0.23f * t - 0.002f * along) * std::sin(0.37f * t + 1.1f - 0.003f * along);
+        const float lean = kind.amplitude * (0.45f * gust + 0.35f * std::sin(1.3f * t - 0.004f * along) +
+                                             0.2f * std::sin(2.7f * t + 1.7f - 0.006f * along));
+        const float side = kind.amplitude * 0.25f * std::sin(1.1f * t + 0.5f - 0.005f * along);
+        const float w = piece.weight[k];
+        const float share = kind.motion == Motion::Trunk ? w : 1.0f;
+        const float *p = piece.rest[k].position, *n = piece.rest[k].normal;
+        const float  flutter = kind.motion == Motion::Crown
+                                   ? kind.amplitude * 0.3f * w * gust * std::sin(4.3f * t + 0.35f * (p[0] + p[2]) - 0.6f * p[1] + 0.01f * along)
+                                   : 0.0f;
+        for (int i = 0; i < 3; i++) {
+            out[k].position[i] = p[i] + share * (lean * with[i] + side * across[i]) + flutter * n[i];
+        }
+    }
+}
+
 } // namespace
 
-// Draw3DFinishVisual, before the mesh is made: takes the cloth out of the visual's triangle list.
-void ClothSwayCapture(Draw3DVisual &visual) {
+// Draw3DFinishVisual, before the mesh is made: takes the cloth out of the visual's triangle list, and keeps the
+// list as it was in `whole` (put back after the mesh is made: walking, ladders and seats still find the trees).
+void ClothSwayCapture(Draw3DVisual &visual, std::vector<uint32_t> &whole) {
     std::lock_guard lock(g_mutex);
     g_cloths.erase(&visual);
     if (!Enabled()) {
@@ -264,6 +412,9 @@ void ClothSwayCapture(Draw3DVisual &visual) {
                 for (int c = 0; c < 3; c++) {
                     corners.push_back(visual.vertices[tri[c]]);
                 }
+                if (whole.empty()) {
+                    whole = visual.indices;
+                }
                 tri[1] = tri[2] = tri[0]; // an empty triangle: the strip keeps its length
             }
             if (corners.size() > first) {
@@ -280,8 +431,21 @@ void ClothSwayCapture(Draw3DVisual &visual) {
     for (const Taken &t : taken) {
         cloth.pieces.push_back(Cut(t.strip, *t.kind, std::span(corners).subspan(t.first, t.count), std::span(normals).subspan(t.first, t.count)));
     }
+    for (const ClothKind &kind : kKinds) {
+        std::vector<Piece *> trees;
+        for (Piece &piece : cloth.pieces) {
+            if (piece.kind == &kind && kind.motion != Motion::Cloth) {
+                trees.push_back(&piece);
+            }
+        }
+        if (!trees.empty()) {
+            Plant(trees);
+        }
+    }
     if (!cloth.pieces.empty()) {
         g_cloths[&visual] = std::move(cloth);
+    } else {
+        whole.clear();
     }
 }
 
@@ -309,7 +473,11 @@ void ClothSwayDraw(const Draw3DVisual &visual, std::size_t first_strip, std::siz
                              m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]);
             }
         }
-        Bend(piece, time, bent);
+        if (piece.kind->motion == Motion::Cloth) {
+            Bend(piece, time, bent);
+        } else {
+            Sway(piece, time, transform.model, bent);
+        }
         // Its own key, its vertices blended between ticks like the characters' cloth.
         Draw3DIdentityScope scope(&piece, 50.0f, true);
         gfx::DrawMeshImmediate(bent, piece.indices, constants, texture, state, &transform);

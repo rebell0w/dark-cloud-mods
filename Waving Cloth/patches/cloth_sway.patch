@@ -1,13 +1,17 @@
 --- a/port/src/render/draw3d_visual.cpp
 +++ b/port/src/render/draw3d_visual.cpp
-@@ -131,4 +131,6 @@
+@@ -131,4 +131,10 @@
      if (visual.vertices.empty() || visual.indices.empty()) {
          return;
      }
-+    void ClothSwayCapture(Draw3DVisual &visual); // Waving Cloth mod, render/cloth_sway.cpp
-+    ClothSwayCapture(visual);                    // takes the cloth out of the triangles before the mesh is made
++    std::vector<uint32_t> whole;                                        // Waving Cloth mod, render/cloth_sway.cpp:
++    void ClothSwayCapture(Draw3DVisual &visual, std::vector<uint32_t> &whole);
++    ClothSwayCapture(visual, whole);                                    // the cloth and trees are drawn on their own
      visual.mesh = gfx::CreateMesh(visual.vertices, visual.indices);
-@@ -271,4 +273,8 @@
++    if (!whole.empty()) {
++        visual.indices = std::move(whole); // the rest of the game still sees every triangle
++    }
+@@ -271,4 +277,8 @@
              strip_state.depth_write = false;
          }
  
