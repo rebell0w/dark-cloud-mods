@@ -122,7 +122,7 @@
      }
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1262 @@
+@@ -0,0 +1,1259 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -200,8 +200,8 @@
 +};
 +constexpr TownWater kTownWaters[] = {
 +    {2, {{-699.0f, -50.0f}, {1262.0f, 50.0f}, 31.0f, true, 48.0f, 1.7f}},
-+    {19, {{-1600.0f, -1100.0f}, {-985.0f, 825.0f}, 0.0f, true, 24.0f, 1.1f}},
-+    {19, {{-1600.0f, 825.0f}, {-1362.0f, 1300.0f}, 0.0f, true, 24.0f, 1.1f}},
++    {19, {{-1700.0f, -1300.0f}, {-985.0f, 1300.0f}, 0.0f, true, 24.0f, 1.1f}}, // the whole harbour, piers and ships in it
++    {19, {{-1700.0f, 1300.0f}, {-850.0f, 1900.0f}, 0.0f, true, 24.0f, 1.1f}},  // and south of the long pier
 +};
 +bool town_water = false; // the map has one of those
 +
@@ -1238,9 +1238,6 @@
 +            }
 +            if (here.level - next[1] < 7.0f && tick % 4 == 0) {
 +                Splash(at, 2, 0.35f); // wading kicks up a little
-+            }
-+            if (tick % 22 == 0) {
-+                SndSePlay(SE_FISHING_SPLASH, at, -1.0f, -1.0f);
 +            }
 +        } else if (tick % 50 == 0) {
 +            Rings(at, {9.0f});
