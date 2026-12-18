@@ -35,6 +35,9 @@ constexpr Kind kHair{"hair", 3.0f, 0.35f, 6.0f};
 constexpr Kind kBeard{"beard", 2.8f, 0.30f, 10.0f};
 constexpr Kind kCape{"cape", 1.8f, 0.40f, 10.0f};
 constexpr Kind kTrinket{"trinket", 2.5f, 0.18f, 16.0f};
+// Kept subtle on purpose: a few degrees, quick and well damped.
+constexpr Kind kChest{"chest", 3.5f, 0.45f, 3.0f, 0.8f};
+constexpr Kind kHip{"hip", 3.0f, 0.50f, 2.5f, 0.8f};
 
 struct Part {
     std::string_view stem; // the bone's name without its number and (unless the row has it) its l_ / r_
@@ -120,8 +123,15 @@ bool Logs() {
 
 void Find(Model &model, CFrameVu1 *frames, int count) {
     model.springs.clear();
+    // Chest (mune) and hip (sokei) bones only on a model with chest bones: in the game data that is Ruby alone. The Dark
+    // Genie has hip bones too and his stay stiff.
+    const bool woman = std::any_of(frames, frames + count, [](const CFrame &f) { return FrameName(f) == "l_mune"; });
     for (int i = 1; i < count; i++) { // the root is the whole model
-        const Kind *kind = KindOf(frames[i]);
+        const std::string_view name = FrameName(frames[i]);
+        const Kind *kind = !woman                                ? KindOf(frames[i])
+                         : name == "l_mune" || name == "r_mune"   ? &kChest
+                         : name == "l_sokei" || name == "r_sokei" ? &kHip
+                                                                  : KindOf(frames[i]);
         if (kind == nullptr || frames[i].parent == nullptr) {
             continue;
         }
