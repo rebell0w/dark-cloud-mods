@@ -109,6 +109,13 @@ double WrapD(double a, double m) {
     return a - m * std::floor(a / m);
 }
 
+// A falling particle's height in a box of `span` from `bottom` that follows the camera. The particle keeps its world
+// height (`fallen` below its start) and only wraps at the box's ends, so a camera that rises or a jump doesn't lift
+// all of them with it.
+float BoxHeight(double fallen, float bottom, float span) {
+    return bottom + static_cast<float>(WrapD(-fallen - bottom, span));
+}
+
 float Smooth(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -1511,7 +1518,7 @@ void DrawRain(const View &view, const Weather &w, float amount, const float ligh
             const float   drift = 0.8f + 0.4f * Unit(s);       // each drop takes the wind a little differently
             const double  fall = y0 + speed * tick;
             const double  ax = x0 + speed * drift * g_motion.rain[0] - (centre[0] - half), az = z0 + speed * drift * g_motion.rain[1] - (centre[1] - half);
-            const float   a[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), top - static_cast<float>(WrapD(fall, span)),
+            const float   a[3] = {centre[0] - half + static_cast<float>(WrapD(ax, 2.0f * half)), BoxHeight(fall, top - span, span),
                                   centre[1] - half + static_cast<float>(WrapD(az, 2.0f * half))};
             const float dx = a[0] - view.cam[0], dy = a[1] - view.cam[1], dz = a[2] - view.cam[2];
             if (!InView(view, dx, dy, dz, 12.0f)) {
@@ -1657,11 +1664,14 @@ void DrawSnow(const View &view, const Weather &w, float amount, const float ligh
             const double  fall = y0 + fall_speed * tick;
             const double  sx = x0 + carry * g_motion.snow[0] + sway * std::sin(tick * rate + phase) - (centre[0] - half);
             const double  sz = z0 + carry * g_motion.snow[1] + sway * std::cos(tick * rate * 0.8 + phase * 1.3) - (centre[1] - half);
-            const float   p[3] = {centre[0] - half + static_cast<float>(WrapD(sx, 2.0f * half)), top - static_cast<float>(WrapD(fall, span)),
-                                  centre[1] - half + static_cast<float>(WrapD(sz, 2.0f * half))};
+            const float   ex = static_cast<float>(WrapD(sx, 2.0f * half)), ez = static_cast<float>(WrapD(sz, 2.0f * half));
+            const float   p[3] = {centre[0] - half + ex, BoxHeight(fall, top - span, span), centre[1] - half + ez};
             const float   dx = p[0] - view.cam[0], dy = p[1] - view.cam[1], dz = p[2] - view.cam[2];
             const float   dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const float   fade = Smooth(near0, near1, dist) * (1.0f - Smooth(far0, far1, dist));
+            // Flakes are slow: fade them out at the box's sides, top and bottom, so none pop as the box follows Toan.
+            const float   edge = std::min({ex, 2.0f * half - ex, ez, 2.0f * half - ez});
+            const float   fade = Smooth(near0, near1, dist) * (1.0f - Smooth(far0, far1, dist)) * Smooth(0.0f, 10.0f, edge) *
+                               Smooth(0.0f, 6.0f, p[1] - (top - span)) * Smooth(0.0f, 6.0f, top - p[1]);
             if (fade <= 0.0f) {
                 continue;
             }
