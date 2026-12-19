@@ -25,6 +25,12 @@ struct GrassField;
 void GrassCapture(Draw3DVisual &visual);
 
 /**
+ * While on, visuals finished are drawn bare at first, and their plants grow on threads of their own (the Open World mod,
+ * going over to a town still far off). Off, they are grown as they are finished.
+ */
+void GrassLater(bool on);
+
+/**
  * A visual was remade from its model data `ground` (its vertices `moved` in place, or not): its plants grow again if
  * the shape changed. The town's ground is one such grid; a river or a pond squashes the cells it digs, so no plants
  * stand in the water. Nothing if it grows none. (Roads, rugs and yards lying on it hide the plants under their solid

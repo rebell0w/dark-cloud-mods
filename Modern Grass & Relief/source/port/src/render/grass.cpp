@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <thread>
+#include <deque>
+#include <condition_variable>
+#include <functional>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -674,16 +678,30 @@ struct GroundPicture {
     int                       width = 0, height = 0;
     std::vector<std::uint8_t> rgba;
     float                     typical = 0.0f; // median brightness of its solid texels
+    bool                      dim = false;    // nearly all of it dark (DimPicture)
 };
 
 float Brightness(const std::uint8_t *p) {
     return 0.30f * p[0] + 0.59f * p[1] + 0.11f * p[2];
 }
 
+// Nearly all of it dark: a pool of light added onto the ground (black adds nothing; Gaffer's lantern glow e01t37) or a
+// shadow laid on it. Neither hides the grass; a board, a rug or a road has lighter parts.
+bool DimPicture(const GroundPicture &picture) {
+    std::size_t light = 0;
+    for (std::size_t i = 0; i + 3 < picture.rgba.size(); i += 4) {
+        light += Brightness(&picture.rgba[i]) >= 64.0f;
+    }
+    return light * 100 < picture.rgba.size() / 4;
+}
+
 std::shared_ptr<const GroundPicture> Picture(const std::string &name) {
-    static std::map<std::string, std::shared_ptr<const GroundPicture>> cache;
-    static std::uint64_t                                         generation = ~0ull;
-    static std::vector<std::string>                              documents;
+    // Never freed: the game may quit while plants still grow on a thread of their own (GrassLater).
+    static std::mutex                                                  &mutex = *new std::mutex;
+    static std::map<std::string, std::shared_ptr<const GroundPicture>> &cache = *new std::map<std::string, std::shared_ptr<const GroundPicture>>;
+    static std::vector<std::string>                                    &documents = *new std::vector<std::string>;
+    static std::uint64_t                                                generation = ~0ull;
+    std::lock_guard                                                     lock(mutex);
     if (generation != dc::data::DataReadGeneration()) {
         generation = dc::data::DataReadGeneration();
         cache.clear();
@@ -734,6 +752,7 @@ std::shared_ptr<const GroundPicture> Picture(const std::string &name) {
                 if (!solid.empty()) {
                     std::nth_element(solid.begin(), solid.begin() + solid.size() / 2, solid.end());
                     picture->typical = solid[solid.size() / 2];
+                    picture->dim = DimPicture(*picture);
                     out = std::move(picture);
                 }
             }
@@ -824,6 +843,11 @@ struct GrassField {
     mutable std::uint64_t cover_epoch = 0; // the covers its plants were last checked against
     mutable std::size_t   cover_seen = 0;
     std::string             motes_name; // the town's main ground texture (its flocks outlive a remake of the ground)
+    bool                                      pending = false; // GrassLater: `later` is what grew, once it has `come` (null: nothing)
+    bool                                      awaited = false; // what draws it first waits for it, so it is never seen bare
+    std::shared_ptr<const GrassField>         before; // what grew on this ground till now, on show meanwhile
+    mutable std::atomic<bool>                 come = false;
+    mutable std::shared_ptr<const GrassField> later;
     ~GrassField();
 };
 
@@ -1246,16 +1270,6 @@ void ApplyCovers(const GrassField &field, const float *m, const float *inverse) 
 
 namespace {
 
-// Nearly all of it dark: a pool of light added onto the ground (black adds nothing; Gaffer's lantern glow e01t37) or a
-// shadow laid on it. Neither hides the grass; a board, a rug or a road has lighter parts.
-bool DimPicture(const GroundPicture &picture) {
-    std::size_t light = 0;
-    for (std::size_t i = 0; i + 3 < picture.rgba.size(); i += 4) {
-        light += Brightness(&picture.rgba[i]) >= 64.0f;
-    }
-    return light * 100 < picture.rgba.size() / 4;
-}
-
 // The towns' water: Norune's river, Queens' sea and canal, Muska Lacka's pond by name (the shader packs' list), and
 // anything the town's texture animation moves (texanime.cfg: Matataki's waterfall and streams, Norune's river).
 bool WaterTexture(const std::string &name) {
@@ -1280,15 +1294,9 @@ bool WaterTexture(const std::string &name) {
 }
 
 // A strip's faces lying flat facing up (in the visual's own space), added to `out`.
-void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, std::vector<FlatFace> &out) {
-    std::shared_ptr<const GroundPicture> picture = Picture(Lower(strip.texture_name));
-    if (picture && DimPicture(*picture)) {
-        if (std::getenv("KZ_GRASS_LOG") != nullptr) {
-            std::fprintf(stderr, "grass: %s is a light or a shadow laid on the ground: covers nothing\n", strip.texture_name.c_str());
-        }
-        return;
-    }
-    const bool water = WaterTexture(strip.texture_name);
+void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, bool water, std::vector<FlatFace> &out) {
+    std::shared_ptr<const GroundPicture> picture;
+    bool                                 read = false; // at its first such face: a sky has none, and large pictures
     if (water && std::getenv("KZ_GRASS_LOG") != nullptr) {
         std::fprintf(stderr, "grass: %s is water: no bird lands on it\n", strip.texture_name.c_str());
     }
@@ -1309,16 +1317,25 @@ void FlatFaces(const Draw3DVisual &visual, const Draw3DStrip &strip, std::vector
         if (twice < 1.0f || std::fabs(n[1]) < 0.85f * twice || (known > 0.9f && up < 1.5f)) {
             continue;
         }
+        if (!read) {
+            read = true;
+            picture = Picture(Lower(strip.texture_name));
+            if (picture && picture->dim) {
+                if (std::getenv("KZ_GRASS_LOG") != nullptr) {
+                    std::fprintf(stderr, "grass: %s is a light or a shadow laid on the ground: covers nothing\n", strip.texture_name.c_str());
+                }
+                return;
+            }
+        }
         f.picture = picture;
         f.water = water;
         out.push_back(std::move(f));
     }
 }
 
-void Capture(Draw3DVisual &visual) {
-    std::lock_guard lock(g_mutex);
+// `water`: which strips are water, when that was seen before (the game's textures are the main thread's to look at).
+void Grow(Draw3DVisual &visual, const Settings &settings, const std::vector<bool> *water) {
     visual.grass.reset();
-    const Settings &settings = Current();
     const bool      log = std::getenv("KZ_GRASS_LOG") != nullptr;
     if ((!settings.enabled && !log) || visual.indices.empty()) {
         return;
@@ -1567,7 +1584,7 @@ void Capture(Draw3DVisual &visual) {
             continue;
         }
         const std::size_t before = field->flat.size();
-        FlatFaces(visual, strip, field->flat);
+        FlatFaces(visual, strip, water != nullptr ? (*water)[i] : WaterTexture(strip.texture_name), field->flat);
         if (field->flat.size() > before && field->cover_strip > i) {
             field->cover_strip = i;
         }
@@ -1577,7 +1594,115 @@ void Capture(Draw3DVisual &visual) {
     }
 }
 
+// Plants to grow on a thread of their own: a copy of the ground, and where they go.
+struct Seedbed {
+    Draw3DVisual                    ground;
+    std::vector<bool>               water;
+    std::shared_ptr<const Settings> settings;
+    std::shared_ptr<GrassField>     field;
+};
+struct Nursery {
+    std::mutex              mutex;
+    std::condition_variable more, grown;
+    std::deque<Seedbed>     beds;
+    int                     hands = 0;
+};
+Nursery                        &g_nursery = *new Nursery; // never freed, as Picture's
+std::shared_ptr<const Settings> g_later;                  // set: plants grow later, with these
+
+void Raise(Seedbed &bed) {
+    Grow(bed.ground, *bed.settings, &bed.water);
+    bed.field->later = std::move(bed.ground.grass);
+    std::lock_guard lock(g_nursery.mutex);
+    bed.field->come.store(true, std::memory_order_release);
+    g_nursery.grown.notify_all();
+}
+
+// It is to be drawn now: grown here if no hand has begun on it, else waited for.
+void Await(const GrassField &field) {
+    std::unique_lock lock(g_nursery.mutex);
+    const auto waiting = std::ranges::find(g_nursery.beds, &field, [](const Seedbed &bed) { return bed.field.get(); });
+    if (waiting == g_nursery.beds.end()) {
+        g_nursery.grown.wait(lock, [&] { return field.come.load(std::memory_order_acquire); });
+        return;
+    }
+    Seedbed bed = std::move(*waiting);
+    g_nursery.beds.erase(waiting);
+    lock.unlock();
+    Raise(bed);
+}
+
+void GrowLater(Seedbed bed) {
+    std::lock_guard lock(g_nursery.mutex);
+    g_nursery.beds.push_back(std::move(bed));
+    g_nursery.more.notify_one();
+    if (g_nursery.hands < 4) {
+        g_nursery.hands++;
+        std::thread([] {
+            for (;;) {
+                Seedbed bed;
+                {
+                    std::unique_lock lock(g_nursery.mutex);
+                    g_nursery.more.wait(lock, [] { return !g_nursery.beds.empty(); });
+                    bed = std::move(g_nursery.beds.front());
+                    g_nursery.beds.pop_front();
+                }
+                if (bed.field.use_count() > 1) { // else the ground is gone already
+                    Raise(bed);
+                }
+            }
+        }).detach();
+    }
+}
+
+void Capture(Draw3DVisual &visual) {
+    std::lock_guard lock(g_mutex);
+    const Settings &settings = Current();
+    // Growing ground always grows on the threads: a town has seconds of it. Nothing else does: it takes no time.
+    const bool ground = settings.enabled && std::getenv("KZ_GRASS_LOG") == nullptr &&
+                        std::ranges::any_of(visual.strips, [&](const Draw3DStrip &strip) {
+                            return !strip.ground_transition && settings.kinds.contains(Lower(strip.texture_name));
+                        });
+    if ((g_later == nullptr && !ground) || visual.indices.empty()) {
+        Grow(visual, settings, nullptr);
+        return;
+    }
+    const auto figure = [](const Draw3DStrip &strip) { return !strip.texture_name.empty() && PortTextureIsFigure(strip.texture_name); };
+    if (g_later != nullptr && std::any_of(visual.strips.begin(), visual.strips.end(), figure)) { // someone: remade every frame, and nothing grows there
+        visual.grass.reset();
+        return;
+    }
+    static std::shared_ptr<const Settings> current;
+    static std::uint64_t                   generation = ~0ull;
+    if (generation != g_settings_generation) {
+        generation = g_settings_generation;
+        current = std::make_shared<const Settings>(settings);
+    }
+    Seedbed bed{.settings = g_later != nullptr ? g_later : current, .field = std::make_shared<GrassField>()};
+    bed.field->awaited = g_later == nullptr;
+    if (const auto &old = visual.grass) {
+        bed.field->before = !old->pending ? old : old->come.load(std::memory_order_acquire) ? old->later : old->before;
+    }
+    bed.ground.vertices = visual.vertices;
+    bed.ground.indices = visual.indices;
+    bed.ground.strips = visual.strips;
+    bed.ground.vertex_colour = visual.vertex_colour;
+    for (const Draw3DStrip &strip : visual.strips) {
+        bed.water.push_back(WaterTexture(strip.texture_name));
+    }
+    bed.field->pending = true;
+    bed.field->indices = visual.indices;
+    visual.grass = bed.field;
+    GrowLater(std::move(bed));
+}
+
 } // namespace
+
+void GrassLater(bool on) {
+    std::lock_guard lock(g_mutex);
+    const Settings &settings = Current();
+    g_later = on && settings.enabled && std::getenv("KZ_GRASS_LOG") == nullptr ? std::make_shared<const Settings>(settings) : nullptr;
+}
 
 void GrassCapture(Draw3DVisual &visual) {
     Capture(visual);
@@ -1589,6 +1714,7 @@ void GrassRecapture(Draw3DVisual &visual, const void *ground, bool moved) {
         return;
     }
     visual.indices = visual.grass->indices;
+    visual.grass.reset(); // it lies elsewhere now: the old plants would float
     Capture(visual);
     visual.indices = {};
     if (std::getenv("KZ_GRASS_LOG") != nullptr) {
@@ -2570,10 +2696,80 @@ void GrassSetPlayer(const float world[3]) {
     g_player_time = Now();
 }
 
+namespace {
+
+constexpr int kHands = 4; // that build a square of plants: the one that draws it, and three more
+
+// What one hand grew of a square: its blades, and where in them the small squares it came to begin.
+struct Bundle {
+    std::vector<gfx::Vertex3D>                 vertices;
+    std::vector<std::uint32_t>                 indices;
+    std::vector<std::pair<int, std::uint32_t>> starts;
+};
+
+// `work`(0) to `work`(kHands - 1) at once; back when all are done. The drawing thread's own.
+void Together(const std::function<void(int)> &work) {
+    struct Crew {
+        std::mutex                      mutex;
+        std::condition_variable         more, done;
+        const std::function<void(int)> *work = nullptr;
+        int                             next = kHands, left = 0;
+    };
+    static Crew &crew = *new Crew; // never freed: the hands may outlive the game
+    [[maybe_unused]] static const bool begun = [] {
+        for (int hand = 1; hand < kHands; hand++) {
+            std::thread([] {
+                std::unique_lock lock(crew.mutex);
+                for (;;) {
+                    crew.more.wait(lock, [] { return crew.next < kHands; });
+                    const int part = crew.next++;
+                    lock.unlock();
+                    (*crew.work)(part);
+                    lock.lock();
+                    if (--crew.left == 0) {
+                        crew.done.notify_all();
+                    }
+                }
+            }).detach();
+        }
+        return true;
+    }();
+    std::unique_lock lock(crew.mutex);
+    crew.work = &work;
+    crew.left = kHands;
+    crew.next = 0;
+    crew.more.notify_all();
+    while (crew.next < kHands) {
+        const int part = crew.next++;
+        lock.unlock();
+        work(part);
+        lock.lock();
+        crew.left--;
+    }
+    crew.done.wait(lock, [] { return crew.left == 0; });
+}
+
+} // namespace
+
 void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t strip_count,
                const gfx::MeshConstants &constants, const gfx::TextureBinding &texture, const gfx::DrawState &state,
                const gfx::MeshTransform &transform) {
-    if (!visual.grass) {
+    std::shared_ptr<const GrassField> shown = visual.grass;
+    if (shown && shown->pending) {
+        if (!shown->come.load(std::memory_order_acquire) && shown->before) {
+            shown = shown->before;
+        } else {
+            if (!shown->come.load(std::memory_order_acquire)) {
+                if (!shown->awaited) {
+                    return;
+                }
+                Await(*shown);
+            }
+            shown = shown->later; // grown: its own from here on
+            const_cast<Draw3DVisual &>(visual).grass = shown;
+        }
+    }
+    if (!shown) {
         return;
     }
     const double started = Now();
@@ -2586,7 +2782,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         std::memcpy(player_world, g_player, sizeof(player_world));
         player_known = started - g_player_time < 1.0;
     }
-    const GrassField &self = *visual.grass;
+    const GrassField &self = *shown;
     if (self.strips.empty() && self.motes.empty()) { // grows nothing: may lie on growing ground
         // Once a draw, when the piece with the faces is in it (the game may draw a visual's pieces apart).
         if (!self.flat.empty() && self.cover_strip >= first_strip && self.cover_strip < first_strip + strip_count) {
@@ -2710,16 +2906,47 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                     build_indices.clear();
                     if (g < halves) {
                         int sq = 0;
-                        for (std::uint32_t at = cell.begin; at < cell.begin + kept; at++) {
-                            while (!picks && sq < kSubs && cell.sub[sq] <= at) { // a small square starts
-                                cell.sub_index[g][sq++] = static_cast<uint32_t>(build_indices.size());
+                        static std::array<Bundle, kHands> bundles;
+                        const auto grow = [&](int part) {
+                            Bundle             &bundle = bundles[part];
+                            const std::uint32_t from = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * part / kHands);
+                            const std::uint32_t to = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * (part + 1) / kHands);
+                            bundle.vertices.clear();
+                            bundle.indices.clear();
+                            bundle.starts.clear();
+                            int sub = 0;
+                            while (!picks && part > 0 && sub < kSubs && cell.sub[sub] < from) { // begun by the hands before
+                                sub++;
                             }
-                            const std::uint32_t clump = picks ? picks[at] : at;
-                            if (!grass.hidden.empty() && grass.hidden[clump]) {
-                                continue; // under a road's dirt, a rug, a yard
+                            for (std::uint32_t at = from; at < to; at++) {
+                                while (!picks && sub < kSubs && cell.sub[sub] <= at) { // a small square starts
+                                    bundle.starts.emplace_back(sub++, static_cast<std::uint32_t>(bundle.indices.size()));
+                                }
+                                const std::uint32_t clump = picks ? picks[at] : at;
+                                if (!grass.hidden.empty() && grass.hidden[clump]) {
+                                    continue; // under a road's dirt, a rug, a yard
+                                }
+                                AddClump(grass.clumps[clump], k, rest, halves == 2 ? g : -1, lv.detail, lv.widen, 1.0f,
+                                         bundle.vertices, bundle.indices);
                             }
-                            AddClump(grass.clumps[clump], k, rest, halves == 2 ? g : -1, lv.detail, lv.widen, 1.0f,
-                                     build_vertices, build_indices);
+                        };
+                        if (kept < 64) { // sooner done than handed out
+                            for (int part = 0; part < kHands; part++) {
+                                grow(part);
+                            }
+                        } else {
+                            Together(grow);
+                        }
+                        for (const Bundle &bundle : bundles) {
+                            const auto vertex = static_cast<std::uint32_t>(build_vertices.size()), index = static_cast<std::uint32_t>(build_indices.size());
+                            for (const auto &[sub, start] : bundle.starts) {
+                                cell.sub_index[g][sub] = index + start;
+                                sq = sub + 1;
+                            }
+                            build_vertices.insert(build_vertices.end(), bundle.vertices.begin(), bundle.vertices.end());
+                            for (const std::uint32_t i : bundle.indices) {
+                                build_indices.push_back(vertex + i);
+                            }
                         }
                         while (sq <= kSubs) {
                             cell.sub_index[g][sq++] = static_cast<uint32_t>(build_indices.size());
@@ -2802,7 +3029,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
             }
         }
     };
-    for (const StripGrass &grass : visual.grass->strips) {
+    for (const StripGrass &grass : self.strips) {
         if (grass.strip < first_strip || grass.strip >= first_strip + strip_count) {
             continue;
         }
@@ -3053,7 +3280,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         sweep(grass.far.cells, grass.far.sweep);
     }
     // The town's air, once a frame: with the strip of its main ground.
-    const GrassField &field = *visual.grass;
+    const GrassField &field = self;
     if (!field.motes.empty() && field.motes_strip >= first_strip && field.motes_strip < first_strip + strip_count) {
         float right[3], up[3];
         for (int r = 0; r < 3; r++) { // the camera's axes, as directions in object space
