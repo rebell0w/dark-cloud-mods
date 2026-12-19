@@ -1,15 +1,15 @@
 --- a/port/src/render/grass.cpp
 +++ b/port/src/render/grass.cpp
-@@ -24,6 +24,8 @@
+@@ -38,6 +38,8 @@
+ }
  
  namespace dc::render {
- 
-+int SeasonNow(); // Seasons mod, seasons.cpp: 0 spring .. 3 winter
 +
++int SeasonNow(); // Seasons mod, seasons.cpp: 0 spring .. 3 winter
+ 
  namespace {
  
- using Json = nlohmann::json;
-@@ -206,6 +208,9 @@
+@@ -227,6 +229,9 @@
  };
  
  std::mutex       g_mutex;
@@ -19,7 +19,7 @@
  Settings         g_settings;
  std::uint64_t    g_settings_generation = ~0ull;
  float            g_player[3] = {};
-@@ -1082,8 +1087,12 @@
+@@ -1807,8 +1812,12 @@
      // A clump's own colour: the ground's (through its texture), or the kind's; heads one of the kind's.
      std::uint32_t pick = c.seed ^ 0xa511e9b3u;
      // (Untextured, a vertex's colour is 255 for full, not 128 as under a texture: the kind's colours count double.)
@@ -34,7 +34,7 @@
      Rgb           head = k.heads.empty() ? own : k.heads[static_cast<std::size_t>(Unit(pick) * k.heads.size()) % k.heads.size()];
      if (!k.heads.empty()) {
          head = {head[0] * unit, head[1] * unit, head[2] * unit};
-@@ -1096,7 +1105,7 @@
+@@ -1821,7 +1830,7 @@
          const float angle = Unit(state_seed) * 6.2831853f;
          const float radius = std::sqrt(Unit(state_seed)) * k.spread / scale;
          const float tall = Unit(state_seed);
@@ -43,7 +43,7 @@
          const float width = k.width * (0.7f + 0.6f * Unit(state_seed)) / scale * (simple ? 1.6f : 1.0f) * widen;
          const float facing = Unit(state_seed) * 6.2831853f;
          const float lean_amount = (0.15f + 0.35f * Unit(state_seed)) * k.lean;
-@@ -1180,9 +1189,16 @@
+@@ -1905,9 +1914,16 @@
          auto add = [&](const float p[3], float s) {
              const float f = (k.base + (k.tip - k.base) * s) * shade * (1.0f + 0.10f * dry * s) * sheen;
              // A little greener and less yellow than the ground, more so at the tip: living blades.
@@ -63,15 +63,15 @@
              vertices.push_back(Vert(p, lit, c, rgb, f));
          };
          const uint32_t first = static_cast<uint32_t>(vertices.size());
-@@ -1363,6 +1379,7 @@
-     if (!visual.grass) {
+@@ -2767,6 +2783,7 @@
+     if (!shown) {
          return;
      }
 +    g_winter = SeasonNow() == 3;
      const double started = Now();
      float        distance = 0.0f;
      float        player_world[3];
-@@ -1465,7 +1482,8 @@
+@@ -2882,7 +2899,8 @@
          const Kind &k = grass.kind;
          const int   halves = level == 0 ? 2 : 1;
          cell.used = started;
@@ -81,7 +81,17 @@
              return true;
          }
          if (Now() - started > 0.0025 && (built > 0 || !must)) {
-@@ -1504,7 +1522,7 @@
+@@ -2902,7 +2920,8 @@
+                     if (g < halves) {
+                         int sq = 0;
+                         static std::array<Bundle, kHands> bundles;
+-                        const auto grow = [&](int part) {
++                        const auto grow = [&, winter = g_winter](int part) {
++                            g_winter = winter; // Seasons mod: each thread has its own
+                             Bundle             &bundle = bundles[part];
+                             const std::uint32_t from = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * part / kHands);
+                             const std::uint32_t to = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * (part + 1) / kHands);
+@@ -2956,7 +2975,7 @@
                          cell.mesh[g] = gfx::CreateMesh(build_vertices, build_indices);
                      }
                  }
@@ -90,7 +100,7 @@
              }
          }
          return cell.mesh[0] != gfx::kNullMesh;
-@@ -1577,10 +1595,13 @@
+@@ -3029,10 +3048,13 @@
              continue;
          }
          const Kind &k = grass.kind;
@@ -106,10 +116,10 @@
              grass_constants.flags &= ~gfx::kMeshWorldUv;
          }
          if (k.glow) {
-@@ -1821,7 +1842,7 @@
+@@ -3276,7 +3298,7 @@
      }
      // The town's air, once a frame: with the strip of its main ground.
-     const GrassField &field = *visual.grass;
+     const GrassField &field = self;
 -    if (!field.motes.empty() && field.motes_strip >= first_strip && field.motes_strip < first_strip + strip_count) {
 +    if (!g_winter && !field.motes.empty() && field.motes_strip >= first_strip && field.motes_strip < first_strip + strip_count) {
          float right[3], up[3];

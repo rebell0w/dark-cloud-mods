@@ -26,7 +26,7 @@
  #include "tim2.hpp"
  
 +namespace dc::render {
-+void SeasonSource(std::string_view texture_name, std::string_view document); // Seasons mod, seasons.cpp
++void SeasonLoaded(std::string_view texture_name, std::string_view document); // Seasons mod, seasons.cpp
 +}
 +
  namespace coop {
@@ -37,7 +37,7 @@
              std::println(stderr, "texture: using source decoder for non-indexed {}: {}", name, resolution_error);
          }
 +        if (baked) {
-+            dc::render::SeasonSource(name, *document); // Seasons mod: which place's picture this is
++            dc::render::SeasonLoaded(name, *document); // Seasons mod: which place's picture this is
 +        }
      }
      if (image == nullptr) {

@@ -7,14 +7,21 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "data/data_read.hpp"
@@ -67,6 +74,8 @@ std::string Lower(std::string_view text) {
     return out;
 }
 
+void ForgetJobs();
+
 void Forget() {
     for (auto &[name, made] : g_made) {
         if (made.texture != gfx::kNullTexture) {
@@ -75,6 +84,14 @@ void Forget() {
     }
     g_made.clear();
     g_pictures.clear();
+    ForgetJobs();
+}
+
+void Refresh() {
+    if (g_generation != dc::data::DataReadGeneration()) { // first use, or a live reload changed the data
+        g_generation = dc::data::DataReadGeneration();
+        Forget();
+    }
 }
 
 const Levels *PictureLevels(const std::string &document, const std::string &name) {
@@ -271,42 +288,162 @@ void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool groun
     }
 }
 
-gfx::TextureHandle Make(const std::string &name, const std::string &document, const Levels &source, int season,
-                        bool dead, const gfx::TextureInfo &original) {
-    const std::string                      folder = document.substr(0, document.rfind('/') + 1);
+// A picture being repainted. Its files are read on the game's own thread, as all files are; hands unpack and paint it
+// while the place still loads, so the frame that first draws it only uploads it.
+struct Level {
+    std::vector<std::uint8_t> png, rgba; // the file, or the picture already painted
+    int                       w = 0, h = 0;
+};
+
+struct Job {
+    int                                    season = 0;
+    std::string                            name, document;
+    bool                                   dead = false;
+    std::size_t                            bytes = 0; // about what it holds
+    std::vector<Level>                     files;
     std::vector<std::vector<std::uint8_t>> levels;
     int                                    width = 0, height = 0;
-    for (const std::string &level : source) {
-        std::vector<std::uint8_t> png, rgba;
-        int                       w = 0, h = 0;
-        if (!dc::data::DataReadReadFile(folder + level, png) || !dc::platform::PngDecodeRgba(png, w, h, rgba)) {
+    bool                                   done = false; // under Work::mutex
+};
+
+struct Work {
+    std::mutex                       mutex;
+    std::condition_variable          more, finished;
+    std::deque<std::shared_ptr<Job>> jobs;
+    int                              hands = 0;
+};
+Work &g_work = *new Work; // never freed: the game may quit while they paint
+
+std::unordered_map<std::string, std::shared_ptr<Job>> g_jobs; // by picture name, until drawn
+std::deque<std::shared_ptr<Job>>                      g_order; // the same, oldest first
+std::size_t                                           g_held = 0;
+constexpr std::size_t                                 kHeldBytes = std::size_t{512} << 20; // a place's pictures, painted
+
+void Run(Job &job) {
+    for (auto &[png, rgba, w, h] : job.files) {
+        const bool painted = !rgba.empty();
+        if (!painted && !dc::platform::PngDecodeRgba(png, w, h, rgba)) {
             break;
         }
-        if (levels.empty()) {
-            width = w;
-            height = h;
-        } else if (w != std::max(1, width >> levels.size()) || h != std::max(1, height >> levels.size())) {
+        if (job.levels.empty()) {
+            job.width = w;
+            job.height = h;
+        } else if (w != std::max(1, job.width >> job.levels.size()) || h != std::max(1, job.height >> job.levels.size())) {
             break; // an HD level 0 over old-size mips: the HD levels are enough
         }
-        Paint(rgba, w, h, season, name[3] == 'b', name.starts_with("e04"), name == "e01t03", dead);
-        levels.push_back(std::move(rgba));
+        if (!painted) {
+            Paint(rgba, w, h, job.season, job.name[3] == 'b', job.name.starts_with("e04"), job.name == "e01t03", job.dead);
+        }
+        job.levels.push_back(std::move(rgba));
     }
-    if (levels.empty()) {
+    job.files.clear();
+}
+
+void Hand() {
+    for (;;) {
+        std::shared_ptr<Job> job;
+        {
+            std::unique_lock lock(g_work.mutex);
+            g_work.more.wait(lock, [] { return !g_work.jobs.empty(); });
+            job = std::move(g_work.jobs.front());
+            g_work.jobs.pop_front();
+        }
+        Run(*job);
+        const std::lock_guard lock(g_work.mutex);
+        job->done = true;
+        g_work.finished.notify_all();
+    }
+}
+
+void Drop(const std::shared_ptr<Job> job) { // a copy: the lists below hold the caller's
+    g_held -= job->bytes;
+    std::erase(g_order, job);
+    g_jobs.erase(job->name);
+    const std::lock_guard lock(g_work.mutex);
+    std::erase(g_work.jobs, job);
+}
+
+void ForgetJobs() {
+    while (!g_order.empty()) {
+        Drop(g_order.front());
+    }
+}
+
+// The job that paints this picture for the season, started now if none is.
+std::shared_ptr<Job> Start(const std::string &name, const std::string &document, int season, bool dead) {
+    if (const auto found = g_jobs.find(name); found != g_jobs.end()) {
+        if (found->second->season == season && found->second->document == document) {
+            return found->second;
+        }
+        Drop(found->second);
+    }
+    const Levels *levels = PictureLevels(document, name);
+    if (levels == nullptr) {
+        return nullptr;
+    }
+    auto job = std::make_shared<Job>();
+    job->season = season;
+    job->name = name;
+    job->document = document;
+    job->dead = dead;
+    const std::string folder = document.substr(0, document.rfind('/') + 1);
+    for (const std::string &level : *levels) {
+        Level file;
+        if (!dc::data::DataReadReadFile(folder + level, file.png)) {
+            break;
+        }
+        if (file.png.size() > 24) { // width and height, from the PNG's header
+            const auto word = [&](int at) { return std::size_t{file.png[at + 2]} << 8 | file.png[at + 3]; };
+            job->bytes += word(16) * word(20) * 4;
+        }
+        job->files.push_back(std::move(file));
+    }
+    while (!g_order.empty() && g_held + job->bytes > kHeldBytes) {
+        Drop(g_order.front()); // loaded but not drawn: painted again if it ever is
+    }
+    g_held += job->bytes;
+    g_order.push_back(job);
+    g_jobs[name] = job;
+    const std::lock_guard lock(g_work.mutex);
+    g_work.jobs.push_back(job);
+    if (g_work.hands < 6) {
+        g_work.hands++;
+        std::thread(Hand).detach();
+    }
+    g_work.more.notify_one();
+    return job;
+}
+
+bool Finished(const Job &job) {
+    const std::lock_guard lock(g_work.mutex);
+    return job.done;
+}
+
+gfx::TextureHandle Make(const std::shared_ptr<Job> &job, const gfx::TextureInfo &original) {
+    {
+        std::unique_lock lock(g_work.mutex);
+        if (const auto waiting = std::ranges::find(g_work.jobs, job); waiting != g_work.jobs.end()) {
+            g_work.jobs.erase(waiting); // wanted now: next in line
+            g_work.jobs.push_front(job);
+        }
+        g_work.finished.wait(lock, [&] { return job->done; });
+    }
+    if (job->levels.empty()) {
         return gfx::kNullTexture;
     }
     gfx::TextureDesc desc;
-    desc.width = static_cast<std::uint32_t>(width);
-    desc.height = static_cast<std::uint32_t>(height);
-    desc.mip_levels = static_cast<std::uint32_t>(levels.size());
+    desc.width = static_cast<std::uint32_t>(job->width);
+    desc.height = static_cast<std::uint32_t>(job->height);
+    desc.mip_levels = static_cast<std::uint32_t>(job->levels.size());
     desc.has_alpha = original.has_alpha;
     if (original.width != desc.width || original.height != desc.height) {
         desc.logical_width = original.width;
         desc.logical_height = original.height;
     }
     const gfx::TextureHandle texture = gfx::CreateTexture(desc);
-    for (std::size_t i = 0; texture != gfx::kNullTexture && i < levels.size(); i++) {
-        gfx::UpdateTextureNow(texture, static_cast<std::uint32_t>(i), 0, 0, std::max(1, width >> i),
-                              std::max(1, height >> i), levels[i].data());
+    for (std::size_t i = 0; texture != gfx::kNullTexture && i < job->levels.size(); i++) {
+        gfx::UpdateTextureNow(texture, static_cast<std::uint32_t>(i), 0, 0, std::max(1, job->width >> i),
+                              std::max(1, job->height >> i), job->levels[i].data());
     }
     return texture;
 }
@@ -332,12 +469,19 @@ bool Animated(std::string_view texture_name) {
 } // namespace
 
 int SeasonNow() {
-    // KZ_SEASON=spring|summer|autumn|winter (or 0-3) holds one season, to look at it.
-    if (const char *forced = std::getenv("KZ_SEASON"); forced != nullptr && *forced != '\0') {
-        const std::string_view s(forced);
-        return s == "summer" || s == "1" ? kSummer : s == "autumn" || s == "fall" || s == "2" ? kAutumn
-                                                   : s == "winter" || s == "3"                 ? kWinter
-                                                                                               : kSpring;
+    // KZ_SEASON=spring|summer|autumn|winter (or 0-3) holds one season, to look at it. This is asked for every part drawn and reading
+    // the environment is slow, so it is read again ten times a second (Dev Tools' season command changes it in play).
+    using Clock = std::chrono::steady_clock;
+    thread_local Clock::time_point read;
+    thread_local int               held = -1;
+    if (const auto now = Clock::now(); read == Clock::time_point() || now - read > std::chrono::milliseconds(100)) {
+        const char            *forced = std::getenv("KZ_SEASON");
+        const std::string_view s(forced != nullptr ? forced : "");
+        read = now;
+        held = s.empty() ? -1 : s == "summer" || s == "1" ? kSummer : s == "autumn" || s == "fall" || s == "2" ? kAutumn : s == "winter" || s == "3" ? kWinter : kSpring;
+    }
+    if (held >= 0) {
+        return held;
     }
     if (dc::game::SaveData == nullptr) {
         return kSpring;
@@ -345,9 +489,26 @@ int SeasonNow() {
     return dc::game::SaveData->GetDay() / kDaysPerSeason % 4;
 }
 
-// texture.cpp: the picture of `texture_name` was just loaded from `document` (textures/gedit/s23/s2302_img-....json).
+// The picture of `texture_name` is the one `document` describes (textures/gedit/s23/s2302_img-....json).
 void SeasonSource(std::string_view texture_name, std::string_view document) {
     g_document[Lower(texture_name)] = std::string(document);
+}
+
+// texture.cpp: it was just loaded for the place coming up. Its painting starts now, on threads.
+void SeasonLoaded(std::string_view texture_name, std::string_view document) {
+    SeasonSource(texture_name, document);
+    const int season = SeasonNow();
+    if (season == kSpring) {
+        return;
+    }
+    Refresh();
+    const std::string from(document);
+    std::string       key;
+    const Turn        turn = TurnsNow(texture_name, key);
+    const auto        made = g_made.find(key);
+    if (turn != kStays && (made == g_made.end() || made->second.season != season || made->second.document != from)) {
+        Start(key, from, season, turn == kDeadTurns);
+    }
 }
 
 void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) {
@@ -371,23 +532,24 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
             return;
         }
     }
-    if (g_generation != dc::data::DataReadGeneration()) { // first use, or a live reload changed the data
-        g_generation = dc::data::DataReadGeneration();
-        Forget();
-    }
+    Refresh();
     const std::string &document = g_document[name];
     Made              &made = g_made[name];
     if (made.season != season || made.document != document) {
-        if (made.texture != gfx::kNullTexture) {
-            gfx::DestroyTexture(made.texture);
+        const auto original = gfx::GetTextureInfo(binding.texture);
+        const auto job = original && !Animated(texture_name) ? Start(name, document, season, turn == kDeadTurns) : nullptr;
+        // The season turned while he stands here: the old look stays until the new one is painted.
+        if (job == nullptr || made.season < 0 || made.document != document || Finished(*job)) {
+            if (made.texture != gfx::kNullTexture) {
+                gfx::DestroyTexture(made.texture);
+            }
+            made.texture = job != nullptr ? Make(job, *original) : gfx::kNullTexture;
+            made.season = season;
+            made.document = document;
+            if (job != nullptr) {
+                Drop(job);
+            }
         }
-        const auto    original = gfx::GetTextureInfo(binding.texture);
-        const Levels *levels = PictureLevels(document, name);
-        made.texture = original && levels && !Animated(texture_name)
-                           ? Make(name, document, *levels, season, turn == kDeadTurns, *original)
-                           : gfx::kNullTexture;
-        made.season = season;
-        made.document = document;
     }
     if (made.texture != gfx::kNullTexture) {
         binding.texture = made.texture;
