@@ -1,0 +1,12 @@
+--- a/port/src/render/modern_sky.cpp
++++ b/port/src/render/modern_sky.cpp
+@@ -33,1 +33,2 @@
+-#include "render/draw3d.hpp"
++#include "render/draw3d.hpp"
++#include "open_world.hpp" // Open World
+@@ -417,2 +418,3 @@
+-        for (int s = 0; s <= kSegments; s++) {
+-            const float az = 6.2831853f * static_cast<float>(s) / kSegments;
++        openworld::Settle(10 + r + kBelow, ring); // Open World: the last town's sky becomes this one's
++        for (int s = 0; s <= kSegments; s++) {
++            const float az = 6.2831853f * static_cast<float>(s) / kSegments;

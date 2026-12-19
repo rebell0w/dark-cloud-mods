@@ -1,0 +1,9 @@
+--- a/port/src/render/backdrop.cpp
++++ b/port/src/render/backdrop.cpp
+@@ -32,1 +32,2 @@
+-#include "render/draw3d.hpp"
++#include "render/draw3d.hpp"
++#include "open_world.hpp" // Open World
+@@ -867,1 +868,1 @@
+-    const Style *style = StyleOf(town);
++    const Style *style = game::openworld::Here() != nullptr ? nullptr : StyleOf(town); // Open World: the land itself is out there

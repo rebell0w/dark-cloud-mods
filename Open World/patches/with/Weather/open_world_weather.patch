@@ -1,0 +1,12 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -46,1 +46,5 @@
+-#include "render/draw3d.hpp"
++#include "render/draw3d.hpp"
++
++namespace dc::render {
++void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants, const float model[4][4]); // Weather mod, weather.cpp
++}
+@@ -2322,1 +2326,1 @@
+-void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { (void)name, (void)model, (void)constants; }
++void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { render::WeatherWet(name, constants, model); }

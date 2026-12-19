@@ -1,0 +1,15 @@
+--- a/port/src/render/backdrop.cpp
++++ b/port/src/render/backdrop.cpp
+@@ -31,4 +31,5 @@
+ #include "platform/png_image.hpp"
+ #include "render/draw3d.hpp"
++#include "open_world.hpp" // Open World
+ 
+ namespace dc::render {
+@@ -864,5 +865,5 @@ Ring *Ready(int town) {
+         return v != nullptr && v[0] == '0';
+     }();
+-    const Style *style = StyleOf(town);
++    const Style *style = game::openworld::Here() != nullptr ? nullptr : StyleOf(town); // Open World: the land itself is out there
+     if (off || style == nullptr) {
+         return nullptr;

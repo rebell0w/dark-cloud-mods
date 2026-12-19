@@ -1,0 +1,7 @@
+--- a/tools/kazarov/src/cpp/gfx/shaderpack.cpp
++++ b/tools/kazarov/src/cpp/gfx/shaderpack.cpp
+@@ -696,1 +696,4 @@
++        if ((mesh.constants->flags & 1u << 26) != 0) { // Open World: Water Remaster's water; its open sea is far too wide for the bent map and threw a dark bow
++            continue;
++        }
+         double mvp[16], to_shadow[16];

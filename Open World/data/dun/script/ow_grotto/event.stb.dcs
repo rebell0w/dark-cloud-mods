@@ -1,0 +1,1024 @@
+// Open World: the Windmill Grotto. Written by tools/make_caves.py from the game's d01 script.
+script event;
+main = main;
+program 90 = program_90;
+program 350 = program_350;
+program 351 = program_351;
+program 250 = program_250;
+program 5 = program_5;
+program 15 = program_15;
+program 16 = program_16;
+program 150 = program_150;
+program 160 = program_160;
+program 161 = program_161;
+program 100 = program_100;
+
+func sub_0() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        wait;
+        LOAD_SYNC(&v0);
+    }
+    return 0;
+}
+
+func sub_1() {
+    int v0;
+    v0 = 1;
+    while (v0) {
+        LOAD_SYNC(&v0);
+    }
+    return 0;
+}
+
+func sub_5(int a0) {
+    int v1;
+    int v2;
+    int v3;
+    int v4;
+    GET_PADDOWN(&v1);
+    if (a0 < 0) {
+        return 1;
+    }
+    CHECK_MES(a0, &v4);
+    CHECK_MES_COMPLETE(a0, &v2);
+    CHECK_MES_WAIT(a0, &v3);
+    if (v1 & 32) {
+        if (v3) {
+            MES_NEXTPAGE(a0);
+        }
+        if (v2) {
+            MES_CLOSE(a0);
+            return 1;
+        }
+        if (!v3 && !v2) {
+            SET_MES_DRAWSPEED(a0, 0.0);
+        }
+    }
+    return 0;
+    return 0;
+}
+
+func sub_6() {
+    int v0;
+    v0 = 0;
+    wait;
+    while (!v0) {
+        wait;
+        CHECK_FADE(&v0);
+    }
+    return 0;
+}
+
+func sub_7(int a0) {
+    while (a0 >= 0) {
+        a0 = a0 - 1;
+        wait;
+    }
+    return 0;
+}
+
+func sub_9(int a0) {
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    float v8;
+    float v9;
+    float v10;
+    int v11;
+    SET_NPC_MOTION(-1, a0, -1.0, 2);
+    GET_CAMERA_POS(&v1, &v2, &v3);
+    GET_CAMERA_REF(&v4, &v5, &v6);
+    GET_NPC_ROT(-1, &v7, &v10, &v9);
+    GET_NPC_POS(-1, &v7, &v8, &v9);
+    v7 = v7 + sin(v10);
+    v9 = v9 + cos(v10);
+    v11 = 100;
+    while (v11 > 0) {
+        v11 = v11 - 1;
+        TURN_CHARA(v1, v2, v3, 0.2);
+        wait;
+        if (v11 == 40) {
+            PLAY_SE(21);
+        }
+    }
+    v4 = v4 + (v4 - v1);
+    v6 = v6 + (v6 - v3);
+    v11 = 60;
+    SET_NPC_MOTION(-1, 0);
+    while (v11 > 0) {
+        v11 = v11 - 1;
+        TURN_CHARA(v7, v2, v9, 0.12);
+        wait;
+    }
+    return 0;
+}
+
+func sub_13() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    GET_APAD(&v0, &v1, &v2, &v3);
+    if (v1 < -0.5) {
+        return -1;
+    }
+    if (0.5 < v1) {
+        return 1;
+    }
+    return 0;
+    return 0;
+}
+
+func sub_14(int a0, int a1) {
+    int v2;
+    int v3;
+    int v4;
+    int v5;
+    int v6;
+    SET_MES_DRAWSPEED(a0, 0.0);
+    v6 = 0;
+    v5 = 0;
+    v4 = 0;
+    v2 = 0;
+    SET_MES_CURSOR(a0, v2);
+    wait;
+    while (1) {
+        v6 = 0;
+        v5 = sub_13();
+        if (v4 == 0 && v5 == -1) {
+            v6 = -1;
+        }
+        if (v4 == 0 && v5 == 1) {
+            v6 = 1;
+        }
+        v4 = v5;
+        GET_PADDOWN(&v3);
+        if (v3 & 4096) {
+            v6 = -1;
+        }
+        if (v3 & 16384) {
+            v6 = 1;
+        }
+        if (v3 & 32) {
+            wait;
+            break;
+        }
+        if (v6 == 1) {
+            if (v2 < a1 - 1) {
+                v2 = v2 + 1;
+            } else {
+                v2 = a1 - 1;
+            }
+        }
+        if (v6 == -1) {
+            if (0 < v2) {
+                v2 = v2 - 1;
+            } else {
+                v2 = 0;
+            }
+        }
+        SET_MES_CURSOR(a0, v2);
+        wait;
+    }
+    SET_MES_CURSOR(a0, -1);
+    MES_CLOSE(a0);
+    return v2;
+    return 0;
+}
+
+func sub_16(int a0, int a1, int a2, int a3, int a4, int a5) {
+    int v6;
+    MES_MAKE(a0, a1);
+    SET_MES_POS(a0, a2);
+    SET_MES_AUTOSET(a0, a3, a4, a3, a4);
+    v6 = sub_14(a0, a5);
+    SET_MES_POS(a0, 0);
+    return v6;
+    return 0;
+}
+
+func sub_17(int a0) {
+    int v1;
+    int v2;
+    v2 = 0;
+    while (1) {
+        v1 = sub_5(a0);
+        if (v1) {
+            wait;
+            v2 = v2 + 1;
+            break;
+        }
+        wait;
+        v2 = v2 + 1;
+    }
+    return v2;
+    return 0;
+}
+
+func sub_18(int a0, int a1, int a2, int a3, int a4) {
+    int v5;
+    MES_MAKE(a0, a1);
+    SET_MES_POS(a0, a2);
+    SET_MES_AUTOSET(a0, a3, a4, a3, a4);
+    v5 = sub_17(a0);
+    SET_MES_POS(a0, 0);
+    return v5;
+    return 0;
+}
+
+func sub_30() {
+    ALL_DRAW_FLAG(0);
+    wait;
+    wait;
+    wait;
+    LOAD_DUNGEON_MAP2();
+    wait;
+    wait;
+    wait;
+    ALL_DRAW_FLAG(1);
+    return 0;
+}
+
+func program_90() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    sub_30();
+    SET_RANDOM_MAP();
+    LOAD_MONSTOR();
+    GET_OBJHDL(0, -1, "in_door");
+    GET_OBJHDL_POS(0, &v0, &v1, &v2);
+    GET_OBJHDL_ROT(0, &v3, &v4, &v5);
+    SET_WORLD_COORD(v0, v1, v2, v3, v4, v5);
+    SET_NPC_POS(-1, 0.0, 0.0, 40.0);
+    SET_NPC_MOTION(-1, 0);
+    RESET_CAMERA_ANGLE(3.14);
+    GO_DUNGEON();
+    return 0;
+}
+
+func sub_42(int a0, int a1, int a2, int a3, int a4, int a5) {
+    int v6;
+    int v7;
+    int v8;
+    int v9;
+    INITIALIZE();
+    wait;
+    CLEAR_VILLAGER_BUFF();
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("gedit/s87/chara/");
+    LOAD_CHR_FILE("c04bjump.chr");
+    wait;
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(-1, "c04bjump.cfg");
+    LOAD_SCENE(0, "c04bjcam.cfg");
+    SET_CAMERA_SPEED(0);
+    SYNC_SCENE_CAMERA(0);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, -1);
+    ASQ_SET_POS(0, 0.0, 0.0, 0.0);
+    ASQ_SET_ROT(0, 0.0);
+    ASQ_MOTION_STOP(0, 300, -1.0, 4);
+    ASQ_MOTION_TRG(0);
+    SET_SCENE_POS(0, 0.0, 0.0, 0.0);
+    SET_SCENE_ROT(0, 0.0, 0.0, 0.0);
+    sub_7(15);
+    PLAY_SE(420);
+    sub_7(60);
+    PLAY_SE(421);
+    sub_7(75);
+    sub_7(15);
+    PLAY_SE(440);
+    sub_7(186 - 15 - 60 - 75 - 15);
+    RELEASE_SCENE_CAMERA(0);
+    FINISH();
+    SET_RETURN_CODE(1);
+    return 0;
+}
+
+func program_350() {
+    int v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    GET_NOW_USER_ID(&v0);
+    if (v0 == 1) {
+        INITIALIZE();
+        GET_OBJHDL(0, -1, "chr1_3");
+        GET_OBJHDL_POS(0, &v1, &v2, &v3);
+        GET_OBJHDL_ROT(0, &v4, &v5, &v6);
+        SET_WORLD_COORD(v1, v2, v3, v4, v5, v6);
+        sub_42(v1, v2, v3, v4, v5, v6);
+        SET_NPC_POS(-1, 0.0, 0.0, 120.0);
+        RESET_CAMERA_ANGLE(3.14);
+    } else {
+        SET_MES_SHIPPO(1, 0);
+        sub_18(1, 1900 + v0, 8, 0, 0);
+    }
+    return 0;
+}
+
+func program_351() {
+    int v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    GET_NOW_USER_ID(&v0);
+    if (v0 == 1) {
+        INITIALIZE();
+        GET_OBJHDL(0, -1, "chr1_4");
+        GET_OBJHDL_POS(0, &v1, &v2, &v3);
+        GET_OBJHDL_ROT(0, &v4, &v5, &v6);
+        SET_WORLD_COORD(v1, v2, v3, v4, v5, v6);
+        sub_42(v1, v2, v3, v4, v5, v6);
+        SET_NPC_POS(-1, 0.0, 0.0, 120.0);
+        RESET_CAMERA_ANGLE(3.14);
+    } else {
+        SET_MES_SHIPPO(1, 0);
+        sub_18(1, 1900 + v0, 8, 0, 0);
+    }
+    return 0;
+}
+
+func sub_45() {
+    GET_OBJHDL(0, -1, "ndoor_r");
+    GET_OBJHDL(1, -1, "ndoor_ar");
+    GET_OBJHDL(3, -1, "ndoor_l");
+    GET_OBJHDL(4, -1, "ndoor_al");
+    SET_OBJHDL_POS(3, 0.0, 0.0, 0.0);
+    SET_OBJHDL_POS(4, 0.0, 0.0, 0.0);
+    SET_OBJHDL_POS(0, 0.0, 0.0, 0.0);
+    SET_OBJHDL_POS(1, 0.0, 0.0, 0.0);
+    GET_OBJHDL(6, -1, "ndoor_on");
+    GET_OBJHDL(7, -1, "ndoor_off");
+    SET_OBJHDL_DRAW_FLAG(6, 1);
+    SET_OBJHDL_DRAW_FLAG(7, 0);
+    return 0;
+}
+
+func sub_46() {
+    int v0;
+    int v1;
+    float v2;
+    GET_ACTION_MODE(&v0);
+    if (v0 == 1) {
+        SET_MES_SHIPPO(1, 0);
+        sub_18(1, 250, 8, 0, 0);
+        return 0;
+    }
+    wait;
+    v1 = -1;
+    if (v0 == 2) {
+        ITEM_USE_WINDOW(&v1, 216);
+        wait;
+        if (v1 == 216) {
+            GET_OBJHDL(0, -1, "ndoor_r");
+            GET_OBJHDL(1, -1, "ndoor_ar");
+            GET_OBJHDL(3, -1, "ndoor_l");
+            GET_OBJHDL(4, -1, "ndoor_al");
+            v2 = 0.0;
+            PLAY_SE(233);
+            while (v2 <= 20.0) {
+                v2 = v2 + 0.4;
+                SET_OBJHDL_POS(3, -v2, 0.0, 0.0);
+                SET_OBJHDL_POS(4, -v2, 0.0, 0.0);
+                SET_OBJHDL_POS(0, v2, 0.0, 0.0);
+                SET_OBJHDL_POS(1, v2, 0.0, 0.0);
+                wait;
+            }
+            GET_OBJHDL(6, -1, "ndoor_on");
+            GET_OBJHDL(7, -1, "ndoor_off");
+            SET_OBJHDL_DRAW_FLAG(6, 0);
+            SET_OBJHDL_DRAW_FLAG(7, 1);
+            SET_EVENT_SW(250, 0);
+        } else {
+            if (v1 >= 0) {
+                sub_9(31);
+            }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+func program_250() {
+    sub_46();
+    return 0;
+}
+
+func program_5() {
+    float v0;
+    float v1;
+    float v2;
+    int v3;
+    int v4;
+    float v5;
+    int v6;
+    INITIALIZE();
+    CLEAR_VILLAGER_BUFF();
+    wait;
+    v0 = -327.0;
+    v1 = 1.0;
+    v2 = -720.0;
+    SET_WORLD_COORD(v0, v1, v2, 0.0, 0.0, 0.0);
+    SET_NPC_MOTION(-1, 32);
+    SET_NPC_POS(-1, v0, v1 - 30.0, v2);
+    SET_CAMERA_SPEED(0.0);
+    SET_CAMERA_POS(v0 + 1.0, v1, v2 + 1.0);
+    SET_CAMERA_REF(v0, -60.0, v2);
+    CAMERA_STEP();
+    v3 = 0;
+    while (v3 < 10) {
+        CAMERA_STEP();
+        v3 = v3 + 1;
+    }
+    FADE_IN(1);
+    sub_6();
+    wait;
+    GET_NOW_USER_ID(&v4);
+    v4 = v4 + 1739;
+    PLAY_SE(v4);
+    print("userid = ", v4, "\n");
+    v6 = 60 * 1.5;
+    v5 = 0.0;
+    while (v6 > 0) {
+        v1 = v1 - 0.3;
+        SET_NPC_POS(-1, v0, v1 - 40.0, v2);
+        SET_NPC_ROT(-1, -0.3, v5, 0.0);
+        v6 = v6 - 1;
+        v5 = v5 + 0.04;
+        wait;
+    }
+    FADE_OUT(60 * 1);
+    v6 = 60 * 1;
+    while (v6 > 0) {
+        v1 = v1 - 0.3;
+        SET_NPC_POS(-1, v0, v1 - 40.0, v2);
+        SET_NPC_ROT(-1, -0.3, v5, 0.0);
+        v6 = v6 - 1;
+        v5 = v5 + 0.04;
+        wait;
+    }
+    sub_6();
+    SET_WORLD_COORD(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    SET_NPC_POS(-1, 0.0, 0.0, -309.0);
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
+    SET_NPC_MOTION(-1, 0);
+    RESET_CAMERA_ANGLE(3.14);
+    FADE_IN(30);
+    sub_6();
+    return 0;
+}
+
+func program_15() {
+    int v0;
+    int v1;
+    int v2;
+    int v3;
+    int v4;
+    GET_ACTION_MODE(&v0);
+    if (v0 == 1) {
+        SET_MES_SHIPPO(1, 0);
+        sub_18(1, 30, 8, 0, 0);
+        v1 = sub_16(1, 31, 8, 0, 0, 3);
+        if (v1 == 0) {
+            return 0;
+        }
+        if (v1 == 1) {
+            SITEM_CHECK(181, &v2);
+            if (v2 == -1) {
+                sub_18(1, 33, 8, 0, 0);
+                return 0;
+            } else {
+                sub_18(1, 35, 8, 0, 0);
+                RESET_ITEM_TRAP();
+                SITEM_LOST(181);
+                return 0;
+            }
+        }
+        GET_ITEM_TRAPID(&v3);
+        CHECK_MARDAN(&v4);
+        print("mardan = ", v4, "\n");
+        if (v4) {
+            SET_MES_SHIPPO(1, 0);
+            sub_18(1, 39, 8, 0, 0);
+            if (v3 == 1) {
+                sub_18(1, 43, 8, 0, 0);
+                RESET_ITEM_TRAP();
+                return 0;
+            }
+            if (v3 == 2) {
+                v1 = sub_16(1, 40, 8, 0, 0, 4);
+            }
+            if (v3 == 3) {
+                v1 = sub_16(1, 41, 8, 0, 0, 4);
+            }
+            if (v3 == 4) {
+                v1 = sub_16(1, 42, 8, 0, 0, 4);
+            }
+        } else {
+            SET_MES_SHIPPO(1, 0);
+            v1 = sub_16(1, 32, 8, 0, 0, 4);
+        }
+        if (v1 == 0) {
+            return 0;
+        }
+        if (v3 == 1 || v3 == v1 + 1) {
+            sub_18(1, 34, 8, 0, 0);
+            RESET_ITEM_TRAP();
+            return 0;
+        }
+        if (v3 == 2) {
+            sub_18(1, 36, 8, 0, 0);
+            SET_STATUS_ERR(16);
+            return 0;
+        }
+        if (v3 == 3) {
+            sub_18(1, 37, 8, 0, 0);
+            BOM_SET();
+            return 0;
+        }
+        if (v3 == 4) {
+            sub_18(1, 38, 8, 0, 0);
+            SET_STATUS_ERR(32);
+            return 0;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+func sub_54(int a0, int a1) {
+    int v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    float v8;
+    float v9;
+    float v10;
+    int v11;
+    LOAD_ITEM_FILE(a0);
+    sub_0();
+    LOAD_ITEM(0);
+    HOBJ_ITEM(2, 0);
+    SYNC_OBJ_OBJ(a1, 2);
+    OBJ_DRAW(0, a1);
+    SET_CAMERA(-13.0, 30.0, 18.0, 0.0, 20.49, -10.0, 1.0);
+    GET_ITEM_UNIT_NO(a0, &v2);
+    v4 = 0.0;
+    v5 = 0.0;
+    v6 = 5.0;
+    v7 = 0.0;
+    v8 = 0.0;
+    v9 = 0.0;
+    v3 = 1.0;
+    if (v2 == 0 || v2 == 2 || v2 == 4) {
+        v4 = v4 - 5.0;
+        v9 = 1.57;
+        v7 = 1.57;
+    }
+    if (v2 == 5) {
+        v7 = -1.57;
+        v8 = 3.14;
+    }
+    if (v2 == 1) {
+        v8 = 1.57;
+        v9 = 1.57;
+        v3 = 1.5;
+    }
+    if (v2 == 3) {
+        v3 = 2.5;
+    }
+    SET_OBJ_POS(2, v4, v5, v6);
+    SET_OBJ_ROT(2, v7, v8, v9);
+    SET_OBJ_SCALE(2, 0.01, 0.01, 0.01);
+    sub_7(10);
+    PLAY_SE(211);
+    v10 = 0.5;
+    while (v10 < v3) {
+        SET_OBJ_SCALE(2, v10, v10, v10);
+        v10 = v10 + 0.02 * v3;
+        wait;
+    }
+    ITEM_GET_MES(a0);
+    while (1) {
+        GET_PADON(&v11);
+        if (v11 & 32) {
+            break;
+        }
+        wait;
+    }
+    INIT_SYS_MES();
+    return 0;
+}
+
+func program_16() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    int v4;
+    int v5;
+    int v6;
+    int v7;
+    INITIALIZE();
+    CLEAR_VILLAGER_BUFF();
+    wait;
+    CLEAR_EVENT_BUFF();
+    GET_EVENT_POS(&v0, &v1, &v2);
+    SET_WORLD_COORD(v0, v1, v2, 0, 0, 0);
+    SET_CURRENT_DIR("dun/ex/");
+    LOAD_CHR_FILE("c20a.chr", "c20a_ex.chr");
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(0, "info.cfg");
+    wait;
+    ACTIVE_FILE_BUFFER(1, 0);
+    LOAD_CHARA(1, "c20a_ex.cfg");
+    LOAD_SCENE(2, "c20a_excam.cfg");
+    wait;
+    HOBJ_CHARA(0, 0, "spre");
+    HOBJ_CHARA(1, 0, "bpre");
+    OBJ_DRAW(0, 0);
+    OBJ_DRAW(0, 1);
+    SET_NPC_POS(-1, 0.0, 0.0, 2.0);
+    SET_NPC_ROT(-1, 0.0, 3.14, 0.0);
+    SET_NPC_POS(0, 0.0, 5.0, -13.0);
+    SET_NPC_POS(1, 0.0, 5.0, -13.0);
+    SET_NPC_ROT(1, 0.0, 0.0, 0.0);
+    SET_SCENE_POS(2, 0.0, 5.0, -13.0);
+    SET_SCENE_ROT(2, 0.0, 0.0, 0.0);
+    SET_CAMERA_SPEED(0);
+    SYNC_SCENE_CAMERA(2);
+    SET_NPC_MOTION(0, 0, -1.0, 4);
+    SET_NPC_MOTION(1, 0, -1.0, 4);
+    ASQ_INIT(0);
+    ASQ_SYNC_CHARA(0, 0);
+    ASQ_MOTION_NEXT(0, 0);
+    ASQ_MOTION_PLAY(0, 1);
+    ASQ_INIT(1);
+    ASQ_SYNC_CHARA(1, 1);
+    ASQ_MOTION_NEXT(1, 0);
+    ASQ_MOTION_STOP(1, 1);
+    ASQ_MOTION_TRG(0);
+    ASQ_MOTION_TRG(1);
+    v3 = 0.0;
+    SET_IBOX_ANGLE(v3);
+    PLAY_SE(210);
+    v4 = 0;
+    while (v4 < 170) {
+        if (v4 == 75) {
+            OBJ_DRAW(1, 0);
+            OBJ_DRAW(1, 1);
+        }
+        if (v3 >= -160.0) {
+            v3 = v3 - 8.0;
+        }
+        SET_IBOX_ANGLE(v3);
+        v4 = v4 + 1;
+        wait;
+    }
+    RELEASE_SCENE_CAMERA(2);
+    SET_CAMERA(-22.0, 18.0, 36.0, 0.0, 20.49, -10.0, 1.0);
+    SET_PROJECTION(800.0);
+    SET_MES_SHIPPO(1, 0);
+    sub_18(1, 50, 8, 0, 0);
+    ASQ_MOTION_PLAY(0, 2, -1.0, 4);
+    ASQ_MOTION_TRG(0);
+    GET_PIERO_ITEM(&v5, &v6);
+    v7 = sub_16(1, 51, 8, 0, 0, 2);
+    if (v7 == 0) {
+        ASQ_MOTION_NEXT(0, 5);
+        ASQ_MOTION_STOP(0, 6);
+        ASQ_MOTION_TRG(0);
+        v4 = 0;
+        while (v4 < 77) {
+            if (v4 == 35) {
+                OBJ_DRAW(0, 0);
+            }
+            v4 = v4 + 1;
+            wait;
+        }
+        sub_54(v5, 1);
+        SITEM_GET(v5);
+    }
+    if (v7 == 1) {
+        ASQ_MOTION_NEXT(0, 3);
+        ASQ_MOTION_STOP(0, 4);
+        ASQ_MOTION_TRG(0);
+        v4 = 0;
+        while (v4 < 77) {
+            if (v4 == 35) {
+                OBJ_DRAW(0, 1);
+            }
+            v4 = v4 + 1;
+            wait;
+        }
+        sub_54(v6, 0);
+        SITEM_GET(v6);
+    }
+    SET_IBOX_FINISH();
+    return 0;
+}
+
+func main() {
+    return 0;
+}
+
+func program_150() {
+    int v0;
+    int v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    float v6;
+    float v7;
+    int v8;
+    float v9;
+    float v10;
+    float v11;
+    FADE_IN(100);
+    INITIALIZE();
+    CLEAR_VILLAGER_BUFF();
+    wait;
+    GET_FLOOR_LEVEL(&v0);
+    SGET_GAME_FLAG(102, &v1);
+    if (v0 == 3 && v1) {
+        SET_EVENT_SW(102, 0);
+        GET_OBJHDL(0, -1, "out_door_r_a");
+        SET_OBJHDL_POS(0, 15.0, 0.0, 0.0);
+        GET_OBJHDL(0, -1, "out_door_r");
+        SET_OBJHDL_POS(0, 15.0, 0.0, 0.0);
+        GET_OBJHDL(0, -1, "out_door_l_a");
+        SET_OBJHDL_POS(0, -15.0, 0.0, 0.0);
+        GET_OBJHDL(0, -1, "outdoor_on");
+        SET_OBJHDL_DRAW_FLAG(0, 1);
+        GET_OBJHDL(0, -1, "outdoor_off");
+        SET_OBJHDL_DRAW_FLAG(0, 0);
+        GET_OBJHDL(0, -1, "out_door_l");
+        SET_OBJHDL_POS(0, -15.0, 0.0, 0.0);
+        SET_EVENT_SW(160 + 1, 0);
+        SET_EVENT_SW(160, 1);
+    } else {
+        GET_OBJHDL(2, -1, "out_door_r");
+        GET_OBJHDL(3, -1, "out_door_r_a");
+        GET_OBJHDL(5, -1, "out_door_l");
+        GET_OBJHDL(6, -1, "out_door_l_a");
+        GET_OBJHDL(4, -1, "outdoor_on");
+        GET_OBJHDL(7, -1, "outdoor_off");
+        SET_OBJHDL_DRAW_FLAG(4, 1);
+        SET_OBJHDL_DRAW_FLAG(7, 0);
+        SET_OBJHDL_POS(2, 0.0, 0.0, 0.0);
+        SET_OBJHDL_POS(3, 0.0, 0.0, 0.0);
+        SET_OBJHDL_POS(5, 0.0, 0.0, 0.0);
+        SET_OBJHDL_POS(6, 0.0, 0.0, 0.0);
+    }
+    GET_OBJHDL(0, -1, "in_2");
+    GET_OBJHDL(1, -1, "in_door");
+    GET_OBJHDL_POS(0, &v2, &v3, &v4);
+    GET_OBJHDL_ROT(0, &v5, &v6, &v7);
+    SET_WORLD_COORD(v2, v3, v4, v5, v6, v7);
+    SET_OBJHDL_POS(1, 0.0, 0.0, 0.0);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("dun/d01/stair_mos/");
+    LOAD_CHR_FILE("in01.chr");
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(1, "in01.cfg");
+    SYNC_CHARA_CHARA(1, "chara01a", -1);
+    HOBJ_CHARA(0, 1, "cone1");
+    OBJ_DRAW(0, 0);
+    HOBJ_CHARA(1, 1, "cam01");
+    HOBJ_CHARA(2, 1, "chara01a");
+    SET_CAMERA_POS(0.0, 15.0, 60);
+    SYNC_CAMERA_REF_OBJ(2, 0.0, 13.5, 0.0);
+    SET_CAMERA_SPEED(0.0);
+    SET_NPC_POS(1, 0.0, 0.0, 0.0);
+    SET_NPC_ROT(1, 0.0, 0.0, 0.0);
+    SET_NPC_POS(-1, 0.0, 0.0, 0.0);
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
+    SET_NPC_MOTION(1, 0, 0.3, 2);
+    SET_NPC_MOTION(-1, 1);
+    SET_NPC_FOOT_SOUND(2, -1);
+    SET_NPC_FLOOR_ID(-1, 2);
+    wait;
+    sub_7(172);
+    SET_NPC_FLOOR_ID(-1, 0);
+    sub_7(10);
+    SET_CAMERA_SPEED(8.0);
+    RELEASE_CAMERA_REF_OBJ();
+    RELEASE_CAMERA_POS_OBJ();
+    RELEASE_CHARA_CHARA(-1);
+    INITIALIZE();
+    SET_NPC_POS(-1, 0.0, 0.0, 2.0);
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
+    SET_NPC_MOTION(-1, 0);
+    v8 = 60;
+    v9 = -40.0 / (float)v8;
+    v10 = 40.0;
+    PLAY_SE(233);
+    while (v8 > 0) {
+        v10 = v10 + v9;
+        SET_OBJHDL_POS(1, 0.0, v10 - 40.0, 0.0);
+        wait;
+        v8 = v8 - 1;
+    }
+    SET_OBJHDL_POS(1, 0.0, -40.0, 0.0);
+    v8 = 40;
+    v9 = 0.4;
+    v11 = 2.0;
+    SET_NPC_MOTION(-1, 2, 0.3);
+    while (v8 > 0) {
+        v11 = v11 + v9;
+        SET_NPC_POS(-1, 0.0, 0.0, v11);
+        wait;
+        v8 = v8 - 1;
+    }
+    SET_NPC_MOTION(-1, 0);
+    return 0;
+}
+
+func sub_58() {
+    int v0;
+    float v1;
+    float v2;
+    GET_OBJHDL(0, -1, "out_door_r_a");
+    SET_OBJHDL_POS(0, 15.0, 0.0, 0.0);
+    GET_OBJHDL(0, -1, "out_door_l_a");
+    SET_OBJHDL_POS(0, -15.0, 0.0, 0.0);
+    GET_OBJHDL(0, -1, "outdoor_on");
+    SET_OBJHDL_DRAW_FLAG(0, 0);
+    GET_OBJHDL(0, -1, "outdoor_off");
+    SET_OBJHDL_DRAW_FLAG(0, 1);
+    GET_OBJHDL(2, -1, "out_door_r");
+    GET_OBJHDL(5, -1, "out_door_l");
+    SET_OBJHDL_POS(2, 0.0, 0.0, 0.0);
+    SET_OBJHDL_POS(5, 0.0, 0.0, 0.0);
+    v0 = 60;
+    v1 = 0.0;
+    v2 = 15.0 / (float)v0;
+    PLAY_SE(233);
+    while (v0 >= 0) {
+        SET_OBJHDL_POS(2, v1, 0.0, 0.0);
+        SET_OBJHDL_POS(5, -v1, 0.0, 0.0);
+        v1 = v1 + v2;
+        wait;
+        v0 = v0 - 1;
+    }
+    return 0;
+}
+
+func program_160() {
+    float v0;
+    float v1;
+    float v2;
+    float v3;
+    float v4;
+    float v5;
+    int v6;
+    int v7;
+    INITIALIZE();
+    CLEAR_VILLAGER_BUFF();
+    wait;
+    FADE_IN(30);
+    GET_OBJHDL(0, -1, "out_2");
+    GET_OBJHDL_POS(0, &v0, &v1, &v2);
+    GET_OBJHDL_ROT(0, &v3, &v4, &v5);
+    SET_WORLD_COORD(v0, v1, v2, v3, v4, v5);
+    CLEAR_EVENT_BUFF();
+    SET_CURRENT_DIR("dun/d01/stair_mos/");
+    LOAD_CHR_FILE("out01.chr");
+    sub_1();
+    ACTIVE_FILE_BUFFER(0, 0);
+    LOAD_CHARA(1, "out01.cfg");
+    SYNC_CHARA_CHARA(1, "chara02", -1);
+    HOBJ_CHARA(0, 1, "cone2");
+    OBJ_DRAW(0, 0);
+    HOBJ_CHARA(0, 1, "chara02");
+    HOBJ_CHARA(1, 1, "cam02");
+    SYNC_CAMERA_POS_OBJ(1);
+    SYNC_CAMERA_REF_OBJ(0, 0.0, 13.5, 0.0);
+    SET_CAMERA_SPEED(0.0);
+    SET_NPC_POS(1, 0.0, 0.0, 10.0);
+    SET_NPC_ROT(1, 0.0, 0.0, 0.0);
+    SET_NPC_POS(-1, 0.0, 0.0, 0.0);
+    SET_NPC_ROT(-1, 0.0, 0.0, 0.0);
+    SET_NPC_MOTION(1, 0, 0.3, 2);
+    SET_NPC_MOTION(-1, 1);
+    SET_NPC_FOOT_SOUND(2, -1);
+    SET_NPC_FLOOR_ID(-1, 2);
+    wait;
+    sub_7(82);
+    FADE_OUT(60);
+    sub_7(100);
+    wait;
+    GET_FLOOR_LEVEL(&v6);
+    if (v6 >= 6) {
+        v6 = 2;
+    } else {
+        OPEN_ESCAPE_WINDOW(&v6);
+    }
+    wait;
+    if (v6 == 2) {
+        GET_FLOOR_LEVEL(&v7);
+        v7 = v7 + 1;
+        SET_FLOOR_LEVEL(v7);
+        MAP_JUMP(1);
+    } else {
+        RUN_SCRIPT_NO(100);
+    }
+    return 0;
+}
+
+func program_161() {
+    int v0;
+    int v1;
+    GET_ACTION_MODE(&v0);
+    if (v0 == 1) {
+        SET_MES_SHIPPO(1, 0);
+        sub_18(1, 200, 8, 0, 0);
+        return 0;
+    }
+    wait;
+    v1 = -1;
+    if (v0 == 2) {
+        ITEM_USE_WINDOW(&v1, 195);
+        wait;
+        if (v1 == 195) {
+            wait;
+            sub_58();
+            SET_EVENT_SW(160 + 1, 0);
+            SET_EVENT_SW(160, 1);
+            wait;
+        } else {
+            if (v1 > 0) {
+                sub_9(31);
+            }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+func program_100() {
+    int v0;
+    int v1;
+    float v2;
+    float v3;
+    float v4;
+    GET_FLOOR_LEVEL(&v0);
+    GET_OLD_FLOOR_LEVEL(&v1);
+    if (v1 == -1) {
+        wait;
+        OPEN_ENTRANCE_WINDOW(&v0);
+        wait;
+    } else {
+        v0 = v0 + 1;
+    }
+    if (v0 < 4) {
+        v0 = 4;
+    }
+    if (v0 > 6) {
+        v0 = 6;
+    }
+    SET_FLOOR_LEVEL(v0);
+    SET_DUNGEON_MAP("d01main_a", 1);
+    sub_30();
+    SET_RANDOM_MAP();
+    LOAD_MONSTOR();
+    sub_45();
+    if (v0 == 6) {
+        SGET_GAME_FLAG(8140, &v1);
+        if (!v1) {
+            GET_OBJHDL(0, -1, "out_2");
+            GET_OBJHDL_POS(0, &v2, &v3, &v4);
+            SET_IBOX(v2 + 14.0, v3 + 0.0, v4 - 75.0, 181);
+        }
+    }
+    program_150();
+    SET_NPC_POS(-1, 0.0, 0.0, 40.0);
+    SET_NPC_MOTION(-1, 0);
+    RESET_CAMERA_ANGLE(3.14);
+    GO_DUNGEON();
+    wait;
+    return 0;
+}

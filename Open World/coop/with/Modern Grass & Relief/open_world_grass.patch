@@ -1,0 +1,21 @@
+--- a/port/src/game/open_world.cpp
++++ b/port/src/game/open_world.cpp
+@@ -39,4 +39,5 @@
+ #include "mglib.hpp"
+ #include "render/draw3d.hpp"
++#include "render/grass.hpp"
+ #include "render/texture_registry.hpp"
+ #include "savedata.hpp"
+@@ -163,6 +164,10 @@ const char *NameOf(int map) {
+ 
+ // The Modern Grass & Relief mod's grass on a model cut anew; patches/with fills it in.
+-void Regrow(render::Draw3DVisual &built) { (void)built; }
+-void GrowLater(bool on) { (void)on; } // its plants on threads of their own while the town is far off
++void Regrow(render::Draw3DVisual &built) {
++    built.indices = built.solid_indices;
++    render::GrassCapture(built);
++    built.indices = {};
++}
++void GrowLater(bool on) { render::GrassLater(on); } // its plants on threads of their own while the town is far off
+ 
+ // Cuts one model where a road goes through, as CutTown does the same town seen from outside, and closes the Demon Shaft's back.

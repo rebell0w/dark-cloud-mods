@@ -1,0 +1,52 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -45,4 +45,8 @@
+ #include "platform/png_image.hpp"
+ #include "render/draw3d.hpp"
++
++namespace dc::render {
++bool WaterOpenSea(gfx::MeshConstants &constants, const float model[4][4], const dc::game::RenderInfo &info); // Water Remaster mod, water_remaster.cpp
++}
+ #include "savedata.hpp"
+ #include "georama_plus.hpp"
+@@ -2339,5 +2343,5 @@ void SeasonLook(const std::string &name, const float model[4][4], gfx::MeshConst
+ void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { (void)name, (void)model, (void)constants; }
+ // The sea as the Water Remaster mod draws water: whether it does.
+-bool SeaLook(const float model[4][4], gfx::MeshConstants &constants) { return (void)model, (void)constants, false; }
++bool SeaLook(const float model[4][4], gfx::MeshConstants &constants) { return render::WaterOpenSea(constants, model, mgRenderInfo); }
+ 
+ struct View { // the sides of what is seen, in the world's coordinates
+--- a/port/src/render/water_remaster.cpp
++++ b/port/src/render/water_remaster.cpp
+@@ -157,4 +157,21 @@ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const f
+ }
+ 
++// Open World: the sea round the land, as Queens has it. False: the game's own water is wanted.
++bool WaterOpenSea(gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info) {
++    if (!WaterRemastered()) {
++        return false;
++    }
++    const Kind    &kind = *std::ranges::find(kKinds, std::string_view("e03b07"), &Kind::texture);
++    gfx::WaterLook look;
++    std::ranges::copy(kind.shallow, look.shallow);
++    std::ranges::copy(kind.deep, look.deep);
++    look.clarity = kind.clarity;
++    look.waves = kind.waves;
++    look.kind = gfx::WaterLook::Sheet; // over Queens' own sea, which lies as high
++    Sky(look, info);
++    gfx::SetWater(constants, model, look);
++    return true;
++}
++
+ // A rippling pond (game/water.cpp): the game's teal, tinted as the place tints it (0x80 plain).
+ void WaterPond(gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info, const unsigned char tint[4]) {
+--- a/tools/kazarov/src/cpp/gfx/shaders/water_remaster.frag
++++ b/tools/kazarov/src/cpp/gfx/shaders/water_remaster.frag
+@@ -210,5 +210,6 @@ void main() {
+     // Far off, an open sea's waves are too small to show but still tilt: it mirrors higher sky than a flat sheet, and less.
+     float choppy = smoothstep(0.5, 4.0, pixel) * smoothstep(1.0, 1.4, W.deep.w);
+-    float gust = mix(0.5, smoothstep(0.25, 0.75, Noise(v_world.xz / 90.0 + time * 0.04).x), 1.0 - smoothstep(0.2, 0.6, pixel / 90.0));
++    // Open World: two layers turned against each other, or the gusts show as squares from the air.
++    float gust = mix(0.5, smoothstep(0.3, 0.7, 0.5 * (Noise(mat2(0.8, 0.6, -0.6, 0.8) * v_world.xz / 90.0 + time * 0.04).x + Noise(mat2(0.28, -0.96, 0.96, 0.28) * v_world.xz / 61.0 - time * 0.03).x)), 1.0 - smoothstep(0.2, 0.6, pixel / 90.0));
+     float facing = clamp(dot(-view, normal), 0.0, 1.0);
+     float fresnel = (0.035 + 0.8 * pow(1.0 - facing, 4.0)) * (1.0 - choppy * mix(0.85, 0.35, gust));

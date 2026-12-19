@@ -1,0 +1,6 @@
+{
+  "name": "Hollow of the Old Owl",
+  "base": 1,
+  "script": "dun/script/ow_hollow/event.stb",
+  "town": 1
+}

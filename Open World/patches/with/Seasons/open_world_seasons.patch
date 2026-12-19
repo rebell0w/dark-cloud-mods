@@ -1,0 +1,106 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -49,1 +49,8 @@
+-namespace dc::game::openworld {
++namespace dc::render { // Seasons mod, seasons.cpp
++void SeasonSource(std::string_view texture_name, std::string_view document);
++void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::MeshConstants &constants);
++int  SeasonShown(std::string_view texture_name, std::string_view document); // open_world_seasons.patch
++void SeasonPainted(std::string_view texture_name, int season, std::vector<std::uint8_t> &rgba, int w, int h);
++} // namespace dc::render
++
++namespace dc::game::openworld {
+@@ -2165,1 +2172,1 @@
+-int  SeasonOf(int picture) { return (void)picture, 0; }
++int  SeasonOf(int picture) { return b.name[picture].empty() ? 0 : render::SeasonShown(b.name[picture], Document(b.uri[picture])); }
+@@ -2166,1 +2173,1 @@
+-void SeasonPaint(int picture, int season, Picture &p) { (void)picture, (void)season, (void)p; }
++void SeasonPaint(int picture, int season, Picture &p) { render::SeasonPainted(b.name[picture], season, p.rgba, p.w, p.h); }
+@@ -2320,1 +2327,7 @@
+-void SeasonStart() {}
++void SeasonStart() {
++    for (std::size_t i = 0; i < b.uri.size(); i++) {
++        if (!b.name[i].empty()) {
++            render::SeasonSource(b.name[i], Document(b.uri[i]));
++        }
++    }
++}
+@@ -2321,1 +2334,1 @@
+-void SeasonLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { (void)name, (void)model, (void)constants; }
++void SeasonLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { render::SeasonSnow(name, model, constants); }
+--- a/port/src/game/open_world_ahead.cpp
++++ b/port/src/game/open_world_ahead.cpp
+@@ -26,1 +26,7 @@
+-namespace dc::data::model_gltf {
++namespace dc::render { // Seasons mod, seasons.cpp (open_world_seasons.patch)
++int  SeasonShown(std::string_view texture_name, std::string_view document);
++void SeasonPaintAhead(const std::string &path, std::string_view texture_name, int season, std::vector<std::uint8_t> &&rgba, int w, int h);
++void SeasonForgetAhead();
++}
++
++namespace dc::data::model_gltf {
+@@ -49,1 +55,1 @@
+-int  SeasonAhead(const std::string &name, const std::string &document) { return (void)name, (void)document, 0; }
++int  SeasonAhead(const std::string &name, const std::string &document) { return name.empty() ? 0 : render::SeasonShown(name, document); }
+@@ -50,1 +56,1 @@
+-void SeasonReady(const Parcel &parcel, std::vector<std::uint8_t> &&rgba, int w, int h) { (void)parcel, (void)rgba, (void)w, (void)h; }
++void SeasonReady(const Parcel &parcel, std::vector<std::uint8_t> &&rgba, int w, int h) { render::SeasonPaintAhead(parcel.path, parcel.name, parcel.season, std::move(rgba), w, h); }
+@@ -51,1 +57,1 @@
+-void SeasonForget() {}
++void SeasonForget() { render::SeasonForgetAhead(); }
+--- a/port/src/render/seasons.cpp
++++ b/port/src/render/seasons.cpp
+@@ -371,2 +371,21 @@
+ 
++// Open World: pictures of the next town painted ahead, on threads of its own: by path, with their season.
++struct Ahead {
++    int                       season = 0, w = 0, h = 0;
++    std::vector<std::uint8_t> rgba;
++};
++std::mutex                             &g_ahead_mutex = *new std::mutex; // never freed: the game may quit while they paint
++std::unordered_map<std::string, Ahead> &g_ahead = *new std::unordered_map<std::string, Ahead>;
++
++bool TakeAhead(const std::string &path, int season, std::vector<std::uint8_t> &rgba, int &w, int &h) {
++    const std::lock_guard lock(g_ahead_mutex);
++    const auto            it = g_ahead.find(path);
++    if (it == g_ahead.end() || it->second.season != season) {
++        return false;
++    }
++    rgba = std::move(it->second.rgba), w = it->second.w, h = it->second.h;
++    g_ahead.erase(it);
++    return true;
++}
++
+ // The job that paints this picture for the season, started now if none is.
+@@ -391,3 +410,5 @@
+         Level file;
+-        if (!dc::data::DataReadReadFile(folder + level, file.png)) {
++        if (!dead && TakeAhead(folder + level, season, file.rgba, file.w, file.h)) { // Open World
++            job->bytes += file.rgba.size();
++        } else if (!dc::data::DataReadReadFile(folder + level, file.png)) {
+             break;
+@@ -489,2 +510,24 @@
+     return dc::game::SaveData->GetDay() / kDaysPerSeason % 4;
++}
++
++// Open World: the season a town's picture shows now (0: as the game has it), and that painted on one, on any thread.
++int SeasonShown(std::string_view texture_name, std::string_view document) {
++    const std::string name = Lower(texture_name);
++    const int         season = SeasonNow();
++    const float       hour = dc::game::EdGetClock();
++    const bool        bare = season == kWinter && name.starts_with("e04") && hour >= 6.0f && hour < 19.0f; // as SeasonBinding
++    return bare || Turns(name, std::string(document)) != kTurns ? kSpring : season;
++}
++void SeasonPainted(std::string_view texture_name, int season, std::vector<std::uint8_t> &rgba, int w, int h) {
++    const std::string name = Lower(texture_name);
++    Paint(rgba, w, h, season, name[3] == 'b', name.starts_with("e04"), name == "e01t03", false);
++}
++void SeasonPaintAhead(const std::string &path, std::string_view texture_name, int season, std::vector<std::uint8_t> &&rgba, int w, int h) {
++    SeasonPainted(texture_name, season, rgba, w, h);
++    const std::lock_guard lock(g_ahead_mutex);
++    g_ahead[path] = {season, w, h, std::move(rgba)};
++}
++void SeasonForgetAhead() {
++    const std::lock_guard lock(g_ahead_mutex);
++    g_ahead.clear();
+ }

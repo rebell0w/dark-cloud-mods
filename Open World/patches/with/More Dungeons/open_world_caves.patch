@@ -1,0 +1,43 @@
+--- a/port/src/game/open_world_caves.cpp
++++ b/port/src/game/open_world_caves.cpp
+@@ -21,1 +21,2 @@
+-#include "editmapscript.hpp"
++#include "editmapscript.hpp"
++#include "extra_dungeons.hpp"
+@@ -31,1 +32,5 @@
+-namespace dc::game::openworld {
++namespace dc::game {
++int ExtraDungeonReached(const std::string &id); // open_world_caves.patch
++}
++
++namespace dc::game::openworld {
+@@ -36,1 +41,1 @@
+-bool CaveThere(const char *id) { return (void)id, false; }
++bool CaveThere(const char *id) { return ExtraDungeonFind(id) != nullptr; }
+@@ -37,1 +42,3 @@
+-int  CaveEnter(const char *id, bool on) { return (void)id, (void)on, -1; } // on: as deep as he has been, else from the top
++int  CaveEnter(const char *id, bool on) { // on: as deep as he has been, else from the top
++    return ExtraDungeonEnter(id, on ? ExtraDungeonReached(id) : 0) ? DUNGEON_MAP_BASE + ExtraDungeonFind(id)->base : -1;
++}
+--- a/port/src/game/extra_dungeons.cpp
++++ b/port/src/game/extra_dungeons.cpp
+@@ -22,1 +22,2 @@
+-#include "dungeon.h"
++#include "dungeon.h"
++#include "open_world.hpp" // Open World
+@@ -185,1 +186,4 @@
+-const ExtraDungeon *ExtraDungeonActive() {
++// Open World: the deepest floor the party has been on, from 0.
++int ExtraDungeonReached(const std::string &id) { return g_progress[id].floor_reached; }
++
++const ExtraDungeon *ExtraDungeonActive() {
+@@ -244,1 +248,2 @@
+-    std::println("more dungeons: left {}", g_active->id);
++    std::println("more dungeons: left {}", g_active->id);
++    openworld::CaveLeft(g_active->id); // Open World: out of a cave in the land he comes before its mouth
+@@ -338,1 +343,4 @@
+-void ExtraDungeonsOverlayDraw() {
++void ExtraDungeonsOverlayDraw() {
++    if (g_active != nullptr) {
++        openworld::CaveWatch(g_active->id); // Open World
++    }

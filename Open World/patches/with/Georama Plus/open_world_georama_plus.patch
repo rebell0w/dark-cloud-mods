@@ -1,0 +1,12 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -47,1 +47,2 @@
+-#include "savedata.hpp"
++#include "savedata.hpp"
++#include "georama_plus.hpp"
+@@ -701,1 +702,4 @@
+-void PlacedBesides(int town, std::vector<SV_GRD_PART> &placed) { (void)town, (void)placed; }
++void PlacedBesides(int town, std::vector<SV_GRD_PART> &placed) {
++    const auto more = GeoramaPlusExtraPlaced(town);
++    placed.insert(placed.end(), more.begin(), more.end());
++}

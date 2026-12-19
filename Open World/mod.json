@@ -1,0 +1,20 @@
+{
+  "name": "Open World",
+  "version": "1.0",
+  "author": "rebel",
+  "description": "Code mod. One land that every town stands in, laid out as the game's own world map has it. Walk out of Norune's gate to Matataki, Queens, Muska Lacka or the Demon Shaft with no world map and no loading card, or fly there on Dran. Brownboo, the Wise Owl Forest, the Shipwreck, the Sun and Moon Temple, the Dark Heaven Castle and the moon are out there too, and the Moon Ship sails between the temple and the moon. On the way: chests, people of the road, shores to fish from, and caves with monsters. Villages you rebuild light lanterns along their roads. A place opens when the world map would offer it. Works in co-op. Needs Modern Movement, Ride Dran and a rebuild (Build & Play); the caves need More Dungeons, fishing needs Fishing Overhaul, the lanterns need Georama Plus. See README.md.",
+  "requires": [
+    "Modern Movement",
+    "Ride Dran"
+  ],
+  "load_after": [
+    "Distant Hills",
+    "Seasons",
+    "Weather",
+    "Modern Grass & Relief",
+    "Norune Farmyard",
+    "Dev Tools",
+    "Modern Camera"
+  ],
+  "incompatible": []
+}

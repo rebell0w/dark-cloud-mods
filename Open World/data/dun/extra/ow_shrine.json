@@ -1,0 +1,6 @@
+{
+  "name": "Buried Shrine",
+  "base": 3,
+  "script": "dun/script/ow_shrine/event.stb",
+  "town": 3
+}

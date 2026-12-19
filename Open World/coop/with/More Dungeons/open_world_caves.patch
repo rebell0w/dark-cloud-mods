@@ -1,0 +1,58 @@
+--- a/port/src/game/extra_dungeons.cpp
++++ b/port/src/game/extra_dungeons.cpp
+@@ -21,4 +21,5 @@
+ #include "dun/gameloop.hpp"
+ #include "dungeon.h"
++#include "open_world.hpp" // Open World
+ #include "gamemode.hpp"
+ #include "localize/localize.hpp"
+@@ -184,4 +185,7 @@ const ExtraDungeon *ExtraDungeonFind(std::string_view id) {
+ }
+ 
++// Open World: the deepest floor the party has been on, from 0.
++int ExtraDungeonReached(const std::string &id) { return g_progress[id].floor_reached; }
++
+ const ExtraDungeon *ExtraDungeonActive() {
+     return g_active;
+@@ -244,4 +248,5 @@ void ExtraDungeonsLeave() {
+     PutBack(*g_active, status);
+     std::println("more dungeons: left {}", g_active->id);
++    openworld::CaveLeft(g_active->id); // Open World: out of a cave in the land he comes before its mouth
+     g_active = nullptr;
+ }
+@@ -338,4 +343,7 @@ void ExtraDungeonEscapeRefused() {
+ 
+ void ExtraDungeonsOverlayDraw() {
++    if (g_active != nullptr) {
++        openworld::CaveWatch(g_active->id); // Open World
++    }
+     if (g_refused_frames <= 0) {
+         return;
+--- a/port/src/game/open_world_caves.cpp
++++ b/port/src/game/open_world_caves.cpp
+@@ -20,4 +20,5 @@
+ #include "editloop3.hpp"
+ #include "editmapscript.hpp"
++#include "extra_dungeons.hpp"
+ #include "gamepad.hpp"
+ #include "gameutil.hpp"
+@@ -29,4 +30,8 @@
+ #include "userstatus.hpp"
+ 
++namespace dc::game {
++int ExtraDungeonReached(const std::string &id); // open_world_caves.patch
++}
++
+ namespace dc::game::openworld {
+ 
+@@ -34,6 +39,8 @@ namespace {
+ 
+ // The More Dungeons mod (patches/with): whether it has the dungeon, and the way in; returns the map to go to.
+-bool CaveThere(const char *id) { return (void)id, false; }
+-int  CaveEnter(const char *id, bool on) { return (void)id, (void)on, -1; } // on: as deep as he has been, else from the top
++bool CaveThere(const char *id) { return ExtraDungeonFind(id) != nullptr; }
++int  CaveEnter(const char *id, bool on) { // on: as deep as he has been, else from the top
++    return ExtraDungeonEnter(id, on ? ExtraDungeonReached(id) : 0) ? DUNGEON_MAP_BASE + ExtraDungeonFind(id)->base : -1;
++}
+ 
+ char left[24]; // the one he is on the way out of

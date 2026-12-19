@@ -1,0 +1,38 @@
+--- a/port/src/render/water_remaster.cpp
++++ b/port/src/render/water_remaster.cpp
+@@ -224,1 +224,18 @@
++// Open World: the sea round the land, as Queens has it. False: the game's own water is wanted.
++bool WaterOpenSea(gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info) {
++    if (!WaterRemastered()) {
++        return false;
++    }
++    const Kind    &kind = *std::ranges::find(kKinds, std::string_view("e03b07"), &Kind::texture);
++    gfx::WaterLook look;
++    std::ranges::copy(kind.shallow, look.shallow);
++    std::ranges::copy(kind.deep, look.deep);
++    look.clarity = kind.clarity;
++    look.waves = kind.waves;
++    look.kind = gfx::WaterLook::Sheet; // over Queens' own sea, which lies as high
++    Sky(look, info);
++    gfx::SetWater(constants, model, look);
++    return true;
++}
++
+ // A rippling pond (game/water.cpp): the game's teal, tinted as the place tints it (0x80 plain).
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -46,1 +46,5 @@
+ #include "render/draw3d.hpp"
++
++namespace dc::render {
++bool WaterOpenSea(gfx::MeshConstants &constants, const float model[4][4], const dc::game::RenderInfo &info); // Water Remaster mod, water_remaster.cpp
++}
+@@ -2324,1 +2328,1 @@
+-bool SeaLook(const float model[4][4], gfx::MeshConstants &constants) { return (void)model, (void)constants, false; }
++bool SeaLook(const float model[4][4], gfx::MeshConstants &constants) { return render::WaterOpenSea(constants, model, mgRenderInfo); }
+--- a/tools/kazarov/src/cpp/gfx/shaders/water_remaster.frag
++++ b/tools/kazarov/src/cpp/gfx/shaders/water_remaster.frag
+@@ -212,1 +212,2 @@
+-    float gust = mix(0.5, smoothstep(0.25, 0.75, Noise(v_world.xz / 90.0 + time * 0.04).x), 1.0 - smoothstep(0.2, 0.6, pixel / 90.0));
++    // Open World: two layers turned against each other, or the gusts show as squares from the air.
++    float gust = mix(0.5, smoothstep(0.3, 0.7, 0.5 * (Noise(mat2(0.8, 0.6, -0.6, 0.8) * v_world.xz / 90.0 + time * 0.04).x + Noise(mat2(0.28, -0.96, 0.96, 0.28) * v_world.xz / 61.0 - time * 0.03).x)), 1.0 - smoothstep(0.2, 0.6, pixel / 90.0));

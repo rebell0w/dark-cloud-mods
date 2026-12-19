@@ -1,0 +1,6 @@
+{
+  "name": "Windmill Grotto",
+  "base": 0,
+  "script": "dun/script/ow_grotto/event.stb",
+  "town": 0
+}

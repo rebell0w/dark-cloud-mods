@@ -1,0 +1,62 @@
+--- a/port/src/game/fishing_overhaul.cpp
++++ b/port/src/game/fishing_overhaul.cpp
+@@ -65,2 +65,3 @@
+-#include "main.hpp"
+-#include "editmapscript.hpp"
++#include "main.hpp"
++#include "open_world.hpp" // Open World
++#include "editmapscript.hpp"
+@@ -1349,2 +1350,18 @@
+-const Data &FishData() {
+-    static Data data;
++// Open World: the coasts out there, after the spots of fishing.json: no place of their own (no town has this number).
++constexpr int kLandTown = 98;
++
++void LandSpots(Data &d) {
++    const auto coast = [&](const char *name, std::vector<Spawn> fish) {
++        d.spots.push_back({name, 4, 1, std::move(fish)});
++        d.spots.back().place.town = kLandTown;
++        d.spots.back().place.shore = true;
++    };
++    constexpr std::array<float, 4> kNight = {0, .5f, 1.5f, 0};
++    coast("Green Coast", {Sp(11, 25), Sp(12, 25), Sp(39, 20), Sp(3, 12), Sp(36, 10), Sp(10, 8, {.5f, 1, 1.5f, 1}), Sp(21, 1, kNight)});
++    coast("Coast of Queens", {Sp(36, 25), Sp(39, 20), Sp(13, 20), Sp(37, 15), Sp(38, 8, {.5f, 1, 1.5f, 1}), Sp(40, 5, kNight), Sp(50, 0.7f, kNight)});
++    coast("Desert Coast", {Sp(13, 25), Sp(16, 20), Sp(37, 18), Sp(44, 15, {1.5f, 1, 0, 1}), Sp(42, 12), Sp(41, 8, {.5f, 1, 1.5f, 1}), Sp(22, 1, {1, 0, 0, 0})});
++    coast("Storm Coast", {Sp(38, 22), Sp(41, 22), Sp(40, 18), Sp(37, 15), Sp(3, 15), Sp(9, 3), Sp(54, 0.7f, kNight)});
++}
++
++const Data &FishData() {
++    static Data data;
+@@ -1408,2 +1425,3 @@
+-    // A fish with no model of its own (a new number never given "looks_like") cannot swim.
+-    for (Spot &spot : data.spots) {
++    LandSpots(data); // Open World
++    // A fish with no model of its own (a new number never given "looks_like") cannot swim.
++    for (Spot &spot : data.spots) {
+@@ -4700,6 +4718,20 @@
+-        return -1;
+-    }
+-    float pos[4] = {};
+-    Chara->GetPosition(pos);
+-    for (int s = 0; s < static_cast<int>(d.spots.size()); s++) {
+-        const Place &p = d.spots[s].place;
++        return -1;
++    }
++    float swim[2], water[2];
++    if (openworld::FishFrom(g_near_place.angler.data(), swim, water)) { // Open World: from any shore out there
++        constexpr float kSwim = 30.0f;
++        const int       map = openworld::CoastOf(), coast = map == TOWN_QUEENS ? 1 : map == 3 ? 2 : map == 60 ? 3 : 0;
++        const std::array<float, 4> angler = g_near_place.angler;
++        g_near_place = d.spots[d.spots.size() - 4 + coast].place;
++        g_near_place.angler = angler;
++        g_near_place.fish_area = {swim[0] - kSwim, swim[1] - kSwim, swim[0] + kSwim, swim[1] + kSwim};
++        g_near_place.water = {water[0], water[1]};
++        return static_cast<int>(d.spots.size()) - 4 + coast;
++    }
++    if (openworld::Outside()) {
++        return -1;
++    }
++    float pos[4] = {};
++    Chara->GetPosition(pos);
++    for (int s = 0; s < static_cast<int>(d.spots.size()); s++) {
++        const Place &p = d.spots[s].place;

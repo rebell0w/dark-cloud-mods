@@ -1,0 +1,14 @@
+--- a/port/src/render/modern_sky.cpp
++++ b/port/src/render/modern_sky.cpp
+@@ -32,4 +32,5 @@
+ #include "platform/png_image.hpp"
+ #include "render/draw3d.hpp"
++#include "open_world.hpp" // Open World
+ 
+ namespace dc::game {
+@@ -415,4 +416,5 @@ bool ModernSkyDraw(int town) {
+             }
+         }
++        openworld::Settle(10 + r + kBelow, ring); // Open World: the last town's sky becomes this one's
+         for (int s = 0; s <= kSegments; s++) {
+             const float az = 6.2831853f * static_cast<float>(s) / kSegments;

@@ -1,0 +1,18 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -46,4 +46,5 @@
+ #include "render/draw3d.hpp"
+ #include "savedata.hpp"
++#include "georama_plus.hpp"
+ 
+ namespace dc::game::openworld {
+@@ -699,5 +700,8 @@ void Gather(Mesh &mesh, std::vector<Triangle> &triangles) { // one range a textu
+ 
+ // What the Georama Plus mod keeps beside the save; patches/with fills this in.
+-void PlacedBesides(int town, std::vector<SV_GRD_PART> &placed) { (void)town, (void)placed; }
++void PlacedBesides(int town, std::vector<SV_GRD_PART> &placed) {
++    const auto more = GeoramaPlusExtraPlaced(town);
++    placed.insert(placed.end(), more.begin(), more.end());
++}
+ 
+ // As the town itself puts it up from the save (CEditGround::Load): the roads' and rivers' pieces by what lies beside them.

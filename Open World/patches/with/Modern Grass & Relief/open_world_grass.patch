@@ -1,0 +1,16 @@
+--- a/port/src/game/open_world.cpp
++++ b/port/src/game/open_world.cpp
+@@ -40,1 +40,2 @@
+-#include "render/draw3d.hpp"
++#include "render/draw3d.hpp"
++#include "render/grass.hpp"
+@@ -161,1 +162,5 @@
+-void Regrow(render::Draw3DVisual &built) { (void)built; }
++void Regrow(render::Draw3DVisual &built) {
++    built.indices = built.solid_indices;
++    render::GrassCapture(built);
++    built.indices = {};
++}
+@@ -162,1 +168,1 @@
+-void GrowLater(bool on) { (void)on; } // its plants on threads of their own while the town is far off
++void GrowLater(bool on) { render::GrassLater(on); } // its plants on threads of their own while the town is far off

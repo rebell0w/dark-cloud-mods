@@ -1,0 +1,6 @@
+{
+  "name": "Smugglers' Cave",
+  "base": 0,
+  "script": "dun/script/ow_smugglers/event.stb",
+  "town": 2
+}

@@ -1,0 +1,30 @@
+# Open World in co-op: out of the state the players' games compare. Every copy makes the land, the road people and the
+# ship for itself from the same files and save; what is here is that (heap memory), what only a draw moves, and scratch lists.
+# The land, its pictures and the threads that make them:
+!ps2:dc::game::openworld::(anonymous_namespace)::b
+!ps2:dc::game::openworld::(anonymous_namespace)::g_painters
+!ps2:dc::game::openworld::(anonymous_namespace)::read
+!ps2:dc::game::openworld::(anonymous_namespace)::ahead
+!ps2:dc::game::openworld::(anonymous_namespace)::files
+!ps2:dc::game::openworld::(anonymous_namespace)::lists
+!ps2:dc::game::openworld::(anonymous_namespace)::called
+!ps2:dc::game::openworld::(anonymous_namespace)::work
+!ps2:*openworld::SeasonsFollow()::next
+!ps2:*openworld::LandDraw(*)::frame
+# Models: the people of the roads and the Moon Ship
+!ps2:dc::game::openworld::(anonymous_namespace)::folk
+!ps2:dc::game::openworld::(anonymous_namespace)::looked
+!ps2:dc::game::openworld::(anonymous_namespace)::retail
+!ps2:dc::game::openworld::(anonymous_namespace)::up
+!ps2:dc::game::openworld::(anonymous_namespace)::shown
+!ps2:dc::game::openworld::(anonymous_namespace)::bubble
+!ps2:dc::game::openworld::(anonymous_namespace)::model
+# The picture's own, and clocks of the log
+!ps2:dc::game::openworld::(anonymous_namespace)::look
+!ps2:dc::game::openworld::(anonymous_namespace)::g_left
+!ps2:*openworld::Settle(*)::past
+# Filled each call
+!ps2:*openworld::*::trees
+!ps2:*openworld::*Heights*::at
+!ps2:*openworld::Caves()::caves
+!ps2:*openworld::*Log()::on

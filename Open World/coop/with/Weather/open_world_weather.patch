@@ -1,0 +1,18 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -46,4 +46,8 @@
+ #include "render/draw3d.hpp"
+ 
++namespace dc::render {
++void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants, const float model[4][4]); // Weather mod, weather.cpp
++}
++
+ namespace dc::render {
+ bool WaterOpenSea(gfx::MeshConstants &constants, const float model[4][4], const dc::game::RenderInfo &info); // Water Remaster mod, water_remaster.cpp
+@@ -2341,5 +2345,5 @@ void SeasonStart() {
+ }
+ void SeasonLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { render::SeasonSnow(name, model, constants); }
+-void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { (void)name, (void)model, (void)constants; }
++void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { render::WeatherWet(name, constants, model); }
+ // The sea as the Water Remaster mod draws water: whether it does.
+ bool SeaLook(const float model[4][4], gfx::MeshConstants &constants) { return render::WaterOpenSea(constants, model, mgRenderInfo); }
