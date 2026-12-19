@@ -1,0 +1,8 @@
+# Ride Dran in co-op: his model and what he does with himself at rest, each copy's own; the town's height map and
+# scratch lists, made anew by each copy from the same models.
+!ps2:dc::game::dranride::(anonymous_namespace)::body
+!ps2:dc::game::dranride::(anonymous_namespace)::s_town
+!ps2:*dranride::*SitMotions(*)::arena
+!ps2:*dranride::*Floor(*)::polys
+!ps2:*dranride::*ReadTown()::next
+!ps2:*dranride::*Log()::on

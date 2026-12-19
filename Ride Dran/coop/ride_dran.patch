@@ -1,0 +1,159 @@
+--- a/port/src/coop/coop_town.cpp
++++ b/port/src/coop/coop_town.cpp
+@@ -147,4 +147,8 @@ bool  ModernOverNothing(CEditGround *ground, const float *pos, const float *next
+ void  ModernKeepSafe(int slot, CEditGround *ground, const float *velocity, float *next, float *fall_y, bool landed, bool leaping, const CCPoly *polys, int poly_count);
+ int   ModernLadderPolys(CEditGround *ground, CCPoly *polys, int count, int capacity, const float *pos);
++namespace dranride {
++bool Seat(int player, float pos[3], float rot[3]); // Ride Dran
++void Watch(CCameraFollow *camera, float rx, float ry, int &rest);
++}
+ void  ModernLadderWalker(int slot);
+ int   ModernLadderWalkerStep(CEditGround *ground, CCharacter *body, bool *landed, const float *pos, const float *velocity, float ly, bool let_go,
+@@ -187,4 +191,5 @@ struct Town {
+     int            airborne = 0;     // ticks without a floor under it
+     bool           jump_held = false; // Modern Movement: Circle was down at its last step (a jump takes a fresh press)
++    bool           riding = false;    // Ride Dran: behind Toan on him
+     bool           jumped = false;    // Modern Movement: in the air from a jump (Circle does not swing its camera)
+     bool           let_go = false;    // Modern Movement: Circle pressed this step (lets go of a ladder)
+@@ -1630,4 +1635,5 @@ struct TownCam {
+     float          swing = 0.0f;   // coop-housecam: what is left of her turn round from a wall (radians)
+     int            behind = 0;     // coop-herswing: her Circle's swing round behind her, steps left (EdMoveChara's rot_count, hers)
++    int            rest = 0;       // Ride Dran: frames since she turned it
+     CCameraFollow *eye = nullptr;  // coop-townlook: its first-person view's camera (retail's ViewCamera), its own copy's draw only
+ };
+@@ -1978,4 +1984,10 @@ void TownCamStep(const InputPadState &pad) {
+     // DC_COOP_MUTATE=towncam_turn_snap (twin): her turn at once, as Toan's.
+     // DC_COOP_MUTATE=towncam_wall_from_eye (t-p2-wall-cam~twin): her old wall ray to the stepped eye (coop-campulse's twin).
++    if (CurTown().riding) { // Ride Dran
++        dranride::Watch(camera, Stick(pad.right_x), std::clamp(Stick(pad.right_y) + TownCamMouse(0.04f, true), -1.0f, 1.0f), g_town_cam.rest);
++        sceVu0CopyVector(g_town_cam.last, CurTown().pos);
++        camera->Step(1);
++        return;
++    }
+     TownCamTurn(pad, CurTown().high_camera ? 1 : 0, 0);
+     TownCamFollow();
+@@ -4667,4 +4679,15 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
+     }
+ 
++    float dran_rot[3];
++    const bool on_dran = outdoors && dranride::Seat(coop::CurSlot(), moved, dran_rot); // Ride Dran: behind Toan
++    CurTown().riding = on_dran;
++    if (on_dran) {
++        info.landed = 0;
++        lx = ly = CurTown().velocity[0] = CurTown().velocity[1] = CurTown().velocity[2] = 0.0f;
++        CurTown().airborne = 0;
++        CurTown().has_ground = CurTown().jumped = false;
++        body->frame->SetRotation(dran_rot[0], dran_rot[1], dran_rot[2]);
++    }
++
+     sceVu0CopyVector(CurTown().pos, moved);
+ 
+--- a/port/src/game/dran_ride.cpp
++++ b/port/src/game/dran_ride.cpp
+@@ -40,4 +40,7 @@
+ #include "mapparts.hpp"
+ #include "mglib.hpp"
++#include "coop/coop_camera.hpp"
++#include "coop/netplay.hpp"
++#include "coop/player_no.hpp"
+ #include "render/draw3d.hpp"
+ #include "savedata.hpp"
+@@ -83,5 +86,5 @@ enum Posture { kSitting, kStanding, kAsleep };
+ enum Mode { kRest, kMount, kLift, kFly, kDescend, kDismount };
+ 
+-constexpr bool kCoop = false; // true in co-op (coop/): every copy must do the same on the same tick
++constexpr bool kCoop = true;  // true in co-op (coop/): every copy must do the same on the same tick
+ 
+ struct Dran {
+@@ -321,7 +324,5 @@ bool CanLand(float x, float z, float yaw, float &ground, float step[3]) {
+         return false;
+     }
+-    sceVu0FVECTOR eye{};
+-    EdMoveCharaInfo.camera->GetPos(eye);
+-    const float seen = (eye[0] - x) * std::cos(yaw) - (eye[2] - z) * std::sin(yaw) >= 0.0f ? 1.0f : -1.0f; // the side the player sees
++    const float seen = 1.0f; // each copy has its own camera
+     for (const float side : {seen, -seen}) {
+         const float sx = x + side * 36.0f * std::cos(yaw), sz = z - side * 36.0f * std::sin(yaw);
+@@ -432,5 +433,5 @@ void Fly() {
+     const float    lx = locked ? 0.0f : EdGetLXf(1), ly = locked ? 0.0f : EdGetLYf(1);
+     const float    stick = std::min(1.0f, std::hypot(lx, ly));
+-    const float    look = camera->GetAngleH();
++    const float    look = coop::SteerAngle(0, camera->GetAngleH()); // the yaw player 1 saw, the same on every copy
+     float          turn = 0.0f;
+     if (stick > 0.1f) {
+@@ -565,5 +566,5 @@ bool LoadBody() {
+ bool Riding() { return s.mode != kRest; }
+ 
+-bool Mine() { return true; } // co-op (coop/): whether this screen is the rider's: the hints are his
++bool Mine() { return !NetplayLinkUp() || coop::OwnPlayer().or_host().n() == 1; } // co-op (coop/): whether this screen is the rider's: the hints are his
+ 
+ void Watch(CCameraFollow *camera, float rx, float ry, int &rest) {
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -57,4 +57,5 @@
+ #include "effectmacro.hpp"
+ #include "fishing.hpp"
++#include "dran_ride.hpp" // Ride Dran
+ #include "farmyard.hpp" // Norune Farmyard
+ #include "harbour_queens.hpp" // Game Fixes
+@@ -1614,4 +1615,5 @@ int EditInit(void * /*param*/) {
+     EdInitVillagerTable(NowTime, EditMapInfo);
+     EdLoadMainChara("chara/c01d.chr", "info.cfg", &CharaBuffer);
++    dranride::TownLoad(); // Ride Dran
+     void GreenCloudTownLoad(); // Green Cloud mod, game/green_cloud.cpp: Sage and the garden
+     GreenCloudTownLoad();
+@@ -1819,4 +1821,5 @@ int EditLoop() {
+     EdExchangeInfo.event_marker = TreasureCursor;
+     EdExchangeInfo.system_effect = SystemEffect;
++    dranride::TownStep(); // Ride Dran
+     farmyard::TownStep(); // Norune Farmyard
+     const bool companion_can_act = EdInteriorFlag == 0 && GameMode == ED_MODE_WALK && loop_counter > 90 &&
+@@ -2784,5 +2787,5 @@ town_frame: // coop-menuflash
+     }
+ 
+-    if ((EdDebugMoveFlag > 0 || MapNo < TOWN_COUNT) && EdPadDown(0x100, 2) != 0 && EdCheckViewMode() == 0 && change_time_event == 0 &&
++    if ((EdDebugMoveFlag > 0 || MapNo < TOWN_COUNT) && !dranride::Riding() && EdPadDown(0x100, 2) != 0 && EdCheckViewMode() == 0 && change_time_event == 0 &&
+         !CoopGeoramaHolds(ED_MENU_NONE) && !CoopTalkHoldsWalker()) { // opt8: no Georama through his talk // coop-town: each has an editor of their own
+         sceVu0FVECTOR at;
+@@ -3002,5 +3005,6 @@ town_frame: // coop-menuflash
+     }
+ 
+-    if (change_time_event != 0 && move_count <= 0 && CoopDayTransTakes()) {
++    if (dranride::Riding()) { // Ride Dran: the hour's change waits till he lands
++    } else if (change_time_event != 0 && move_count <= 0 && CoopDayTransTakes()) {
+         // coop-daytrans (Jep 11-11): together, the time of day's event runs at once in a world slot of its own, every copy, whatever anyone
+         // is doing; its scene shows for the players who were free as it began, the others skip it (their own state goes on). One asked
+@@ -3666,4 +3670,5 @@ void EditMainDraw() {
+                 companions::TownDraw(); // Companions of Terra
+                 farmyard::TownDraw(); // Norune Farmyard
++                dranride::TownDraw(); // Ride Dran
+                 CoopTownCharactersDrawn(); // coop-warplight: the game's characters (the event's among them) drawn
+                 if (!skin_first) {
+@@ -3818,4 +3823,5 @@ void EditMainDraw() {
+             const bool hud_hidden = CoopTalkHudHiddenBegin(); // opt8: none on a talker's own screen (drawn, out of sight: the draw steps)
+             DrawSysGra();
++            dranride::HintDraw(); // Ride Dran
+             CoopTalkHudHiddenEnd(hud_hidden);
+         }
+@@ -4663,5 +4669,5 @@ void MainEditMode() {
+     }
+ 
+-    if (change_time_event != 0 && !CoopTownDayChangeHeld()) { // coop-pt1109c: a talk's clock runs on
++    if (change_time_event != 0 && !dranride::Riding() && !CoopTownDayChangeHeld()) { // Ride Dran: the day goes on in the air; // coop-pt1109c: a talk's clock runs on
+         time_step = 0.0f;
+     }
+@@ -5145,5 +5151,6 @@ void MoveChara() {
+     const bool  walks = !CoopTalkHoldsWalker() && !CoopEventSlotParked(0); // coop-eventslots: nor through his own event in his parked slot
+ 
+-    if (walks) {
++    const bool carried = walks && dranride::Ride(); // Ride Dran: in the saddle, the town does not walk him
++    if (walks && !carried) {
+         CoopFishingWalkIn(); // coop-eventslots: his fishing's own set live around his walk's step
+         EdMoveChara();
+@@ -5151,5 +5158,5 @@ void MoveChara() {
+     }
+ 
+-    if (!walks) {
++    if (!walks || carried) {
+     } else if (!CoopTownWalkQueues()) {
+         // coop-pt1111a: beside another player's own town event his walk queues nothing (its RunEvent would take the event's camera)

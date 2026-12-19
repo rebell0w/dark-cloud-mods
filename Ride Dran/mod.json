@@ -1,0 +1,11 @@
+{
+  "name": "Ride Dran",
+  "version": "1.0",
+  "author": "rebel",
+  "description": "Code mod. Once you have freed Dran in Divine Beast Cave, he rests in Norune. Walk up to him and press X to climb on, then fly him over the village: the left stick steers, X climbs, Circle descends, R1 boosts, and Square lands wherever there is level ground with room for both of you. Houses, trees and hills never stop him: he rises over them by himself. With the Open World mod he carries you to every other town as well. In co-op your friends sit behind you. Needs Modern Movement and a rebuild (Build & Play).",
+  "requires": [
+    "Modern Movement"
+  ],
+  "load_after": [],
+  "incompatible": []
+}
