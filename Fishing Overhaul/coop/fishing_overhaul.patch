@@ -581,15 +581,9 @@
          held_logged = PauseZoneHeld();
 --- a/port/src/coop/coop_party.cpp
 +++ b/port/src/coop/coop_party.cpp
-@@ -3704,7 +3704,7 @@
-         sceVu0FMATRIX fresh; // (its frames' world matrices made again from the view's hand, not left from this draw's)
- 
-         CurBody().weapon->frame->GetLWMatrix(fresh);
+@@ -3704,1 +3704,1 @@
 -    } else if (CurBody().weapon_loaded) {
 +    } else if (CurBody().weapon_loaded && !CoopFloorFishing(BodyPlayerNo().n())) { // (Fishing Overhaul mod: put away to fish)
-         PauseStepBodyModel(CurBody().weapon); // coop-pausedraw: as player 1's weapon stands with the world's hold
-         TexManager.ReloadTexture(Vif1Packet, PartnerWeaponBlock());
-         CurBody().weapon->Draw();
 --- a/port/src/coop/coop_town.cpp
 +++ b/port/src/coop/coop_town.cpp
 @@ -104,6 +104,7 @@
@@ -684,14 +678,9 @@
          g_game_pad_player = s; // coop-scriptmenus
 --- a/port/src/game/dun/gameloop.cpp
 +++ b/port/src/game/dun/gameloop.cpp
-@@ -34,6 +34,7 @@
- #include "coop/coop.hpp"
- #include "coop/coop_camera.hpp" // coop-wave3: SteerAngle (the steer row)
- #include "coop/coop_combat.hpp" // coop: combat
+@@ -34,1 +34,2 @@
 +#include "coop/coop_player.hpp" // Fishing Overhaul mod: ResidentPlayer
  #include "coop/netplay.hpp"
- #include "coop/coop_worlds.hpp" // coop-localfix: player 2's Toan unseen until her member plays
- #include "coop/coop_inventory.hpp" // coop-inventory
 @@ -2432,6 +2433,7 @@
      switch (BtGameModeFlag) {
          case BT_GAME_MODE_PLAY:
@@ -700,15 +689,9 @@
              break;
          case BT_GAME_MODE_BATTLE_MENU:
              if (BattleMenuCursor() == 0) {
-@@ -2672,7 +2674,7 @@
-     coop::FacesDraw(&CharaMain, 0x11, -1, "player 1's dungeon body"); // coop-faces: player 1's dungeon body blinks (game.coop_faces; retail never does)
-     CharaMain.Draw();
- 
+@@ -2672,1 +2674,1 @@
 -    if (NowWeapon != nullptr && NowWeapon->frame != nullptr && BtActStatus.weapon_visible != 0) {
 +    if (NowWeapon != nullptr && NowWeapon->frame != nullptr && BtActStatus.weapon_visible != 0 && !CoopFloorFishing(coop::ResidentPlayer())) {
-         TexManager.ReloadTexture(Vif1Packet, 0x1D);
-         NowWeapon->Draw();
-     }
 @@ -2900,7 +2902,7 @@
              CharaHand.Draw();
          }
@@ -718,22 +701,12 @@
              TexManager.ReloadTexture(Vif1Packet, 0x1D);
              NowWeapon->Draw();
          }
-@@ -2920,6 +2922,7 @@
-         }
-     }
- 
+@@ -2920,1 +2922,2 @@
 +    CoopFloorFishingDraw(true); // Fishing Overhaul mod: the rod, line and float, rings, the fish held up
      NowDngMap->DrawNPCDraw();
-     CompanionDogDraw();
-     WildHareDraw();
-@@ -3251,6 +3254,7 @@
-         coop::MenuDraw(); // coop-menus: this copy's player's overlay
-         CoopStatusErrDraw(hud_y); // coop-p2hurt: her ailments on her copy
+@@ -3251,1 +3254,2 @@
          gfx::SetUiAnchor({});
 +        CoopFloorFishingDraw(false); // Fishing Overhaul mod: the hint by a floor's water, and fishing it
-         companions::DungeonNoticeDraw(); // Companions of Terra
- 
-         for (CHitValue &value : HitValue) {
 --- a/port/src/game/dun/movechara.cpp
 +++ b/port/src/game/dun/movechara.cpp
 @@ -122,6 +122,9 @@
@@ -870,24 +843,13 @@
                              SndBgmFadeIn(60, fishing_bgm_vol, 0);
                              chara->SetMotion(0, 0);
                              chara_fishing = ED_FISHING_FINISH;
-@@ -2887,6 +2931,7 @@
-     add(&fishing_bgm_vol, sizeof fishing_bgm_vol, "fishing_bgm_vol", context);
-     add(&fishing_st_cnt, sizeof fishing_st_cnt, "fishing_st_cnt", context);
+@@ -2887,1 +2931,2 @@
      add(&fishing_wait_cnt, sizeof fishing_wait_cnt, "fishing_wait_cnt", context);
 +    FishingOverhaulStateRanges(add, context); // Fishing Overhaul mod: each player's guide, fight and catch
- }
- 
- // Modern Movement water (modern_water.cpp): ponds and rivers you can go into.
-@@ -2934,7 +2979,8 @@
-     float ly = GetLYf();
-     CoopTownToanWalkIntoForTest(pos, angle, &lx, &ly); // coop-nopush test hook
- 
+@@ -2934,1 +2979,2 @@
 -    if (key_lock != 0 || chara_fishing > ED_FISHING_STAND) {
 +    bool FishingInBoat(); // Fishing Overhaul mod, game/fishing_overhaul.cpp: the stick rows the boat instead
 +    if (key_lock != 0 || chara_fishing > ED_FISHING_STAND || FishingInBoat()) {
-         lx = ly = 0.0f;
-     }
- 
 @@ -3162,6 +3208,12 @@
  
      chara->SetVelocity(fall);
@@ -1050,14 +1012,9 @@
  namespace {
  // How far from the player retail draws a villager (KeepNearVillagers, editloop3.cpp); the port
  // keeps those within video.detail_distance too.
-@@ -3572,6 +3605,7 @@
-                 }
- 
-                 draw_trace.Finish(GameDrawPhase::CharacterLights, lights_start);
+@@ -3572,1 +3605,2 @@
 +                FishingWorldDraw(); // Fishing Overhaul mod: the boat at Queens' pier
                  const auto draw_start = draw_trace.Start();
-                 // coop-worlds: player 2's copy apart draws her in Toan's place, so Toan himself is not drawn.
-                 // coop-warplight: and in his place in the order too: before the event's characters (an event's escape.chr light
 @@ -3796,6 +3830,8 @@
          }
          CoopEventSlotsDraw(); // coop-eventslots: each parked event's sprites, windows and fade, on its own player's copy
@@ -1547,7 +1504,7 @@
  // ebattle.cpp, ED_FISHING_STAND: triangle opens and closes the fish guide; true while it is open (the angler waits).
  namespace {
  // The tackle page's cross: buy or use a rod, put a lure on or take it off.
-@@ -5326,18 +5388,30 @@
+@@ -5326,14 +5388,26 @@
  void RowLine(const float *from, const float *to);
  
  void BoardBoat() {
@@ -1578,12 +1535,18 @@
 +        }
 +    }
      std::copy(to, to + 4, g_boat_at);
+@@ -5346,8 +5420,8 @@
+     for (float turn = 0.0f; turn < 3.2f; turn += 0.1f) {
+         if (lands(rot[1] + turn) || lands(rot[1] - turn)) {
+-            Chara->SetRotation(rot[0], rot[1] + (lands(rot[1] + turn) ? turn : -turn), rot[2]);
++            Angler()->SetRotation(rot[0], rot[1] + (lands(rot[1] + turn) ? turn : -turn), rot[2]);
+             break;
+         }
+     }
 -    Chara->SetPosition(const_cast<float *>(to));
 +    Angler()->SetPosition(to);
      RowLine(at, to); // the line from the rod where he is now
-     if (std::getenv("KZ_FISHING_LOG") != nullptr) {
-         std::fprintf(stderr, "fishing: into the boat at %.0f %.1f %.0f (fishing box x %.0f..%.0f z %.0f..%.0f)\n", to[0], to[1], to[2],
-@@ -5348,7 +5422,7 @@
+@@ -5359,7 +5433,7 @@
  // Between casts in the boat the left stick rows it: left/right turn it, up/down row on or back. It stays on the
  // spot's own water (the game's fishing box, where its fish swim), well clear of the pier it set out from.
  void RowLine(const float *from, const float *to) {
@@ -1592,7 +1555,7 @@
          alignas(16) sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f};
          alignas(16) sceVu0FVECTOR line{};
          rod->GetWorldPosition(line, origin);
-@@ -5360,7 +5434,7 @@
+@@ -5371,7 +5445,7 @@
  }
  
  void RowBoat() {
@@ -1601,7 +1564,7 @@
          return;
      }
      const float lx = GamePad.GetLXf(), ly = GamePad.GetLYf();
-@@ -5368,8 +5442,8 @@
+@@ -5379,8 +5453,8 @@
          return;
      }
      float at[4] = {}, rot[4] = {};
@@ -1612,7 +1575,7 @@
      rot[1] -= (std::abs(lx) < 0.2f ? 0.0f : lx) * 0.03f;
      const float pull = std::abs(ly) < 0.2f ? 0.0f : -ly * 0.9f; // up rows forward
      float       to[4] = {at[0] + std::sin(rot[1]) * pull, at[1], at[2] + std::cos(rot[1]) * pull, 1.0f};
-@@ -5383,8 +5457,8 @@
+@@ -5394,8 +5468,8 @@
          (from_start > kRowReach && from_start > std::hypot(at[0] - g_pier[0] - g_pier[2] * kRowOut, at[2] - g_pier[1] - g_pier[3] * kRowOut))) {
          to[0] = at[0], to[2] = at[2]; // no nearer the pier than he set out
      }
@@ -1623,7 +1586,7 @@
      std::copy(to, to + 4, g_boat_at);
      RowLine(at, to);
      if (g_frame % 40 == 0 && pull != 0.0f) {
-@@ -5427,37 +5501,36 @@
+@@ -5438,37 +5512,36 @@
      if (test) {
          return true;
      }
@@ -1667,7 +1630,7 @@
      const CMapParts   *part = test ? nullptr : QueensPart(kAquariumPlot);
      const ExtraRecord *x = part != nullptr ? Extra(false) : nullptr;
      if (x == nullptr && !test) {
-@@ -5479,7 +5552,7 @@
+@@ -5490,7 +5563,7 @@
      std::ranges::stable_sort(kept, [](const KeptFish *a, const KeptFish *b) { return a->cm > b->cm; });
      float at[4] = {};
      if (test) {
@@ -1676,7 +1639,7 @@
          at[1] -= 7.0f; // the tank's water starts 7 up from its feet
          at[2] += 20.0f;
      } else {
-@@ -5514,6 +5587,24 @@
+@@ -5525,6 +5598,24 @@
  }
  } // namespace
  
@@ -1701,7 +1664,7 @@
  // editloop.cpp, the town's 3D pass with the characters: the boat he fishes from (its model ends at the water line, as
  // the sea is drawn already), the fish in the aquarium.
  void FishingWorldDraw() {
-@@ -5526,20 +5617,15 @@
+@@ -5537,20 +5628,15 @@
          }
      }
      DrawAquarium();
@@ -1730,7 +1693,7 @@
      }
  }
  
-@@ -5551,15 +5637,14 @@
+@@ -5562,15 +5648,14 @@
  // ebattle.cpp, EdMoveChara, each frame once the town has moved him: the town knows no boat, only the sea bed under it, so
  // its fall is undone and he stands on the boards, riding the swell with them. The camera follows `next` and leads by
  // `move`, so the town's push (the edge of the fishing box) goes too: it left him out of the picture with his catch.
@@ -1749,7 +1712,7 @@
  }
  
  // editloop3.cpp, EXIT_FISHING (the screen is black): back on the pier he set out from, not left out at sea.
-@@ -5568,9 +5653,9 @@
+@@ -5579,9 +5664,9 @@
          return;
      }
      g_in_boat = false;
@@ -1762,7 +1725,7 @@
      }
  }
  
-@@ -5586,7 +5671,7 @@
+@@ -5597,7 +5682,7 @@
  constexpr std::array<int, 7> kDungeonSpot = {6, 7, 8, 9, 10, 5, 2};
  constexpr float kWaterReach = 45.0f;   // from the edge of a floor's water
  constexpr float kCastOut = 28.0f;     // the float lands this far on past the water's edge
@@ -1771,7 +1734,7 @@
  constexpr float kQuietReach = 220.0f;  // no monster nearer than this
  
  enum class Dive { kOff, kCast, kWait, kBite, kFight, kDone };
-@@ -5594,7 +5679,7 @@
+@@ -5605,7 +5690,7 @@
  int         g_dive_frames = 0;
  int         g_dive_wait = 0;
  float       g_dive_size = 0.0f; // the hooked fish's size (cm / 10)
@@ -1780,7 +1743,7 @@
  int         g_dive_can = 0;   // DungeonCanFish, looked at every eighth frame for the hint
  int         g_dive_look = 0;
  // What is seen (v0.8.1): where the float lands, the water's edge he casts from, where the hooked fish swims.
-@@ -5607,7 +5692,12 @@
+@@ -5618,7 +5703,12 @@
  int         g_dive_run = 0;     // its last run direction (a new run splashes)
  bool        g_dive_landed = false;
  int         g_dive_weapon = 1;  // BtActStatus.weapon_visible before (the sword is put away to fish)
@@ -1794,7 +1757,7 @@
  struct Ring {
      float c[4];
      float r;
-@@ -5635,7 +5725,7 @@
+@@ -5646,7 +5736,7 @@
  
  // The rod in his hands: its butt and its tip (bent towards the fish by the line's tension).
  void RodPoints(float *hand, float *tip) {
@@ -1803,7 +1766,7 @@
      const float  fx = std::sin(g_dive_yaw), fz = std::cos(g_dive_yaw); // forward; right is (fz, -fx)
      const float  bend = g_dive == Dive::kFight ? std::clamp(g_fight.tension, 0.0f, 1.0f) : g_dive == Dive::kBite ? 0.3f : 0.0f;
      const float  across = g_dive == Dive::kFight ? g_dive_side * 0.25f * bend : 0.0f;
-@@ -5729,13 +5819,13 @@
+@@ -5740,13 +5830,13 @@
  
  // Fishing can start here now: 1 yes, 0 no water here, -1 water but a monster too near.
  int DungeonCanFish() {
@@ -1820,7 +1783,7 @@
              return 0;
          }
          sceVu0FVECTOR rot; // (test) pretend water off to his right, a little below his feet (he turns to it)
-@@ -5749,20 +5839,20 @@
+@@ -5760,20 +5850,20 @@
              p[0] = at[0] + std::sin(rot[1]) * out, p[1] = g_dive_water, p[2] = at[2] + std::cos(rot[1]) * out, p[3] = 1.0f;
          }
      }
@@ -1844,7 +1807,7 @@
      float                     total = 0.0f;
      for (const Spawn &e : fish) {
          total += Odds(e);
-@@ -5810,9 +5900,10 @@
+@@ -5821,9 +5911,10 @@
      std::copy_n(g_dive_target, 4, g_dive_fish_at);
      Splash(g_dive_target); // it takes the float under
      if (const int model = d.fish[id].model; model >= 0 && model < static_cast<int>(kModelSize.size())) {
@@ -1857,7 +1820,7 @@
      }
  }
  
-@@ -5844,7 +5935,26 @@
+@@ -5855,7 +5946,26 @@
      DiveEnd(LocalizeFormat(LocalizeText("fishing.dungeon.landed", "Landed a %1, %2 cm! +%3 FP"),
                             {Title(id, g_catch_colour), std::to_string(cm), std::to_string(static_cast<int>(points))}));
      if (std::getenv("KZ_FISHING_LOG") != nullptr) {
@@ -1885,7 +1848,7 @@
      }
  }
  } // namespace
-@@ -5863,10 +5973,6 @@
+@@ -5874,10 +5984,6 @@
          return false;
      }
      g_spot = kDungeonSpot[selectMapNo];
@@ -1896,7 +1859,7 @@
      g_dive = Dive::kCast;
      g_dive_frames = 0;
      g_dive_landed = false;
-@@ -5874,11 +5980,13 @@
+@@ -5885,11 +5991,13 @@
      g_dive_run = 0;
      g_dive_yaw = std::atan2(g_dive_target[0] - CharaFrame->position[0], g_dive_target[2] - CharaFrame->position[2]);
      CharaFrame->SetRotation(0.0f, g_dive_yaw, 0.0f);
@@ -1913,7 +1876,7 @@
      }
      ComMenuSePlay(MENU_SOUND_CONFIRM);
      return true;
-@@ -5888,6 +5996,7 @@
+@@ -5899,6 +6007,7 @@
  void DungeonFishingStep() {
      const Data &d = FishData();
      g_dive_frames++;
@@ -1921,7 +1884,7 @@
      switch (g_dive) {
          case Dive::kCast:
              if (g_dive_frames == 30) { // the float lands
-@@ -5977,11 +6086,13 @@
+@@ -5988,11 +6097,13 @@
          case Dive::kDone:
              if (g_dive_frames > 150 || (g_dive_frames > 20 && GamePad.Down(PAD_CROSS | PAD_CIRCLE) != 0)) {
                  g_dive = Dive::kOff;
@@ -1940,7 +1903,7 @@
              }
              break;
          case Dive::kOff:
-@@ -5990,6 +6101,53 @@
+@@ -6001,6 +6112,53 @@
      }
  }
  
@@ -1994,7 +1957,7 @@
  namespace {
  // What one screen point from MGRotTransPers is, as fishing.cpp's line takes it (GS ints into the logical screen).
  gfx::Vertex2D ScreenVertex(const int *screen, u_char r, u_char g, u_char b, u_char a) {
-@@ -6017,11 +6175,8 @@
+@@ -6028,11 +6186,8 @@
  
  // dun/gameloop.cpp, the 3D pass with the characters: the rod, line and float, rings on the water, the fish held up.
  void DungeonFishingDraw3D() {
@@ -2008,7 +1971,7 @@
      }
      if (std::ranges::any_of(g_rings, [](const Ring &g) { return g.life > 0; })) {
          TexManager.ReloadTexture(Vif1Packet, 6);
-@@ -6109,24 +6264,25 @@
+@@ -6120,24 +6275,25 @@
          state.cull = gfx::CullMode::None;
          render::draw2d::DrawUntextured(gfx::Primitive::Quads, quads, state);
      }
@@ -2042,7 +2005,7 @@
              g_dive_can = DungeonCanFish();
          }
          if (gameTask == GAME_TASK_PLAY && g_dive_can != 0) {
-@@ -6154,7 +6310,7 @@
+@@ -6165,7 +6321,7 @@
              DrawFight();
              break;
          case Dive::kDone:
@@ -2051,7 +2014,7 @@
              break;
          case Dive::kOff:
              break;
-@@ -6163,6 +6319,7 @@
+@@ -6174,6 +6330,7 @@
  
  namespace {
  bool GuideStep();
@@ -2059,7 +2022,7 @@
  } // namespace
  
  bool FishingGuideStand() {
-@@ -6180,35 +6337,72 @@
+@@ -6191,35 +6348,72 @@
      return GuideStep();
  }
  
@@ -2151,7 +2114,7 @@
  }
  
  namespace {
-@@ -6275,8 +6469,7 @@
+@@ -6286,8 +6480,7 @@
      }
      if (start) {
          const CFish *fish = FishingGetBattleFish();
@@ -2161,7 +2124,7 @@
          if (g_fight_id < 0 && fish != nullptr) {
              g_fight_id = fish->fish_kind;
          }
-@@ -6404,7 +6597,7 @@
+@@ -6415,7 +6608,7 @@
          return true;
      }
      const int slot = SlotOf(AngleFish);
@@ -2170,7 +2133,7 @@
      FishCount *r = Count(id, true);
      if (r == nullptr) {
          return false;
-@@ -6512,27 +6705,73 @@
+@@ -6523,27 +6716,73 @@
  
  // editloop.cpp, each frame outside an event: a placed spot's script to run as an event, and its program, or null.
  // pending: the event the game is about to start (0x85 quit and 0x86 change bait at a placed spot are the mod's own).
@@ -2256,7 +2219,7 @@
  }
  
  // ebattle.cpp, ED_FISHING_MES_DONE: after the catch message, keep the fish or let it go. True while it asks.
-@@ -6622,7 +6861,7 @@
+@@ -6633,7 +6872,7 @@
  void FishingHelpMesDrawn(int mes_no) {
      g_help_mes = mes_no;
      g_help_frame = g_frame;
@@ -2265,7 +2228,7 @@
          ui::Label(LocalizeText("fishing.guide.hint", "{triangle} Fish Guide"), ui::ColorWhite, ui::Alignment::Left, false, 0.95f)
              .Draw(EditSystemMes.text_x, EditSystemMes.text_y + EditSystemMes.char_height * (EditSystemMes.text_rows - 1), 0x80);
      }
-@@ -6661,45 +6900,107 @@
+@@ -6672,45 +6911,107 @@
  }
  } // namespace
  
@@ -2404,7 +2367,7 @@
          g_guide = false;
          g_fighting = false;
          g_banner_frames = 0;
-@@ -6714,12 +7015,9 @@
+@@ -6725,12 +7026,9 @@
          g_mode = Mode::kList;
          return;
      }
@@ -2419,7 +2382,7 @@
      if (chara_fishing == ED_FISHING_HOOKED) {
          if (g_hook_frames++ == 0 && std::getenv("KZ_FISHING_LOG") != nullptr) {
              std::fprintf(stderr, "fishing: on the hook (frame %d)\n", g_frame); // tests: when to strike
-@@ -6727,6 +7025,75 @@
+@@ -6738,6 +7036,75 @@
      } else if (chara_fishing != ED_FISHING_BATTLE) {
          g_hook_frames = 0;
      }
@@ -2495,7 +2458,7 @@
      // A finer rod tells a nibble from a bite: wait through the one, strike at the other.
      const float feel = RodNow().sensitivity;
      if (chara_fishing == ED_FISHING_BITE_CHECK && feel >= 0.45f) {
-@@ -6786,7 +7153,7 @@
+@@ -6797,7 +7164,7 @@
                  24, 14, ui::ColorYellow, 0.6f, 0x78);
      }
      DrawToasts();
@@ -2504,7 +2467,7 @@
          ClsMes &mes = EditSystemMes;
          mes.stay_height = mes.char_height * (mes.text_rows + 1) + 0x1C;
          // The bait line goes down a row (the buttons stay together, Fish Guide under Quit); a line moved already is past it.
-@@ -6801,6 +7168,7 @@
+@@ -6812,6 +7179,7 @@
          }
      }
  }

@@ -5304,7 +5304,10 @@ bool LoadWorldModel(WorldModel &m, const char *path, int block = kWorldBlock) {
     SetDataBuffer(&m.buffer, 0x8000);
     m.chara.Initialize();
     char info[] = "info.cfg";
-    LoadFile(const_cast<char *>(path), read_buffer, nullptr);
+    if (!LoadFile2(const_cast<char *>(path), read_buffer, nullptr, 0)) {
+        std::fprintf(stderr, "fishing: no %s\n", path);
+        return false;
+    }
     m.chara.LoadPackData2(read_buffer, info, &m.buffer, block, &m.buffer, 0);
     if (m.chara.frame == nullptr) {
         std::fprintf(stderr, "fishing: %s failed to load\n", path);
@@ -5337,6 +5340,17 @@ void BoardBoat() {
     g_pier_floor = at[1];
     const float to[4] = {at[0] + std::sin(rot[1]) * kRowOut, FishingGetWaterLevel() + kBoatFloor, at[2] + std::cos(rot[1]) * kRowOut, 1.0f};
     std::copy(to, to + 4, g_boat_at);
+    // A cast lands 58 ahead; outside the spot's own water it is reeled straight back in, so he faces where it stays.
+    const auto lands = [&](float yaw) {
+        const float x = to[0] + std::sin(yaw) * 58.0f, z = to[2] + std::cos(yaw) * 58.0f;
+        return x > fishing_rect.min[0] + 8.0f && x < fishing_rect.max[0] - 8.0f && z > fishing_rect.min[2] + 8.0f && z < fishing_rect.max[2] - 8.0f;
+    };
+    for (float turn = 0.0f; turn < 3.2f; turn += 0.1f) {
+        if (lands(rot[1] + turn) || lands(rot[1] - turn)) {
+            Chara->SetRotation(rot[0], rot[1] + (lands(rot[1] + turn) ? turn : -turn), rot[2]);
+            break;
+        }
+    }
     Chara->SetPosition(const_cast<float *>(to));
     RowLine(at, to); // the line from the rod where he is now
     if (std::getenv("KZ_FISHING_LOG") != nullptr) {
