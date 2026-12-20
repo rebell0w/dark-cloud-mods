@@ -1,5 +1,3 @@
-diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
-index 66801fb..d14435b 100644
 --- a/port/src/app/gameloop.cpp
 +++ b/port/src/app/gameloop.cpp
 @@ -9,6 +9,9 @@
@@ -12,7 +10,7 @@ index 66801fb..d14435b 100644
  #include <memory>
  #include <print>
  #include <string_view>
-@@ -188,6 +191,7 @@ struct Jump {
+@@ -188,6 +191,7 @@
  };
  
  Jump g_jump;
@@ -20,7 +18,7 @@ index 66801fb..d14435b 100644
  int  g_jump_floor = -1; // debug start: the floor the first entrance window enters, 0 up, until taken
  bool g_fast_load;
  bool g_resync_load = false; // coop: netplay
-@@ -296,6 +300,7 @@ void StartNewGame() {
+@@ -296,6 +300,7 @@
          std::memcpy(g_save_data.GetCharaName(i), names[i].data(), names[i].size());
      }
      QuestHostNewGame();
@@ -28,7 +26,7 @@ index 66801fb..d14435b 100644
      CoopInventoryNewGame(); // coop-inventory: P2's bag empty, no gilda
      CoopPartyNewGame();     // coop-party: no pad 2 pick
      TrialStart();
-@@ -384,6 +389,16 @@ void ApplyJump() {
+@@ -384,6 +389,16 @@
              mode = GAME_MODE_EDIT;
              break;
          case GAME_MODE_DUNGEON:
@@ -45,7 +43,7 @@ index 66801fb..d14435b 100644
              selectMapNo = g_jump.map;
              main_select_menu_no = g_jump.map;
              g_jump_floor = g_jump.floor - 1; // debug start
-@@ -682,6 +697,12 @@ bool GameSetJump(const char *spec) {
+@@ -682,6 +697,12 @@
      std::string_view rest = name.size() < text.size() ? text.substr(name.size() + 1) : std::string_view();
      std::string_view number = rest.substr(0, rest.find(':'));
      std::string_view second = number.size() < rest.size() ? rest.substr(number.size() + 1) : std::string_view();
@@ -58,7 +56,7 @@ index 66801fb..d14435b 100644
      auto             parse = [](std::string_view digits, int &out) {
          auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), out);
          return error == std::errc{} && end == digits.data() + digits.size() && out >= 0;
-@@ -1140,6 +1161,9 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+@@ -1140,6 +1161,9 @@
          } else {
              g_resume_floor = -1;
          }
@@ -68,8 +66,6 @@ index 66801fb..d14435b 100644
          ModeInit(title_ran, exist_data, skip_title);
          if (resume) {
              std::ranges::copy(g_resume_event_flags, std::begin(UserStatus->event_flags));
-diff --git a/port/src/game/battlemenu.cpp b/port/src/game/battlemenu.cpp
-index 9135e57..82d7c60 100644
 --- a/port/src/game/battlemenu.cpp
 +++ b/port/src/game/battlemenu.cpp
 @@ -19,6 +19,7 @@
@@ -80,7 +76,7 @@ index 9135e57..82d7c60 100644
  #include "eastking.hpp"
  #include "gamepad.hpp"
  #include "itemdata.hpp"
-@@ -7735,6 +7736,12 @@ int MenuMoveKey() {
+@@ -7735,6 +7736,12 @@
                      if (GamePad.Down(PAD_CROSS) != 0) {
                          decided = 1;
  
@@ -93,8 +89,6 @@ index 9135e57..82d7c60 100644
                          if (MenuMove.cursor == 0) {
                              stay = 0;
  
-diff --git a/port/src/game/btsysscript.cpp b/port/src/game/btsysscript.cpp
-index ced9b07..31750bc 100644
 --- a/port/src/game/btsysscript.cpp
 +++ b/port/src/game/btsysscript.cpp
 @@ -25,6 +25,7 @@
@@ -105,7 +99,7 @@ index ced9b07..31750bc 100644
  #include "editground.hpp"
  #include "editloop.hpp"
  #include "editloop3.hpp"
-@@ -119,8 +120,8 @@ char *ScriptBufferTail() {
+@@ -119,8 +120,8 @@
  } // namespace
  
  void BtSystemScriptLoad(int floor) {
@@ -116,8 +110,6 @@ index ced9b07..31750bc 100644
      int         read_size = 0;
      int         mes_size = 0;
  
-diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
-index d382a0d..18ae423 100644
 --- a/port/src/game/dun/gameloop.cpp
 +++ b/port/src/game/dun/gameloop.cpp
 @@ -1,5 +1,6 @@
@@ -127,7 +119,7 @@ index d382a0d..18ae423 100644
  
  #include <libvu0.h>
  
-@@ -1330,6 +1331,7 @@ void GameInit() {
+@@ -1330,6 +1331,7 @@
      BtAllDrawFlag = 0;
      selectMapNo = main_select_menu_no;
      UserStatus = SaveData->GetDngStatus();
@@ -135,7 +127,7 @@ index d382a0d..18ae423 100644
      UserStatus->Init();
  
      if (BtEventInfo.no_status_recover != 1) {
-@@ -1942,6 +1944,7 @@ int GameLoop() {
+@@ -1942,6 +1944,7 @@
              break;
      }
  
@@ -143,8 +135,6 @@ index d382a0d..18ae423 100644
      if (existFlag != 0) {
          while (ReadBGSync() == 1) {
          }
-diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
-index 60bc486..5abc5fb 100644
 --- a/port/src/game/dun/movechara.cpp
 +++ b/port/src/game/dun/movechara.cpp
 @@ -2,6 +2,7 @@
@@ -155,7 +145,7 @@ index 60bc486..5abc5fb 100644
  
  #include <libvu0.h>
  
-@@ -1909,7 +1910,8 @@ void DunMoveChara() {
+@@ -1909,7 +1910,8 @@
                      {
                          const int resume_floor = app::GameTakeResumeFloor();
                          const int jump_floor = dc::app::GameTakeJumpFloor(); // debug start: a dungeon:<n>:<floor> jump's floor
@@ -165,7 +155,7 @@ index 60bc486..5abc5fb 100644
                      }
                      BtGameModeFlag = BT_GAME_MODE_ENTRANCE_MENU;
                      break;
-@@ -2270,7 +2272,7 @@ void DunMoveChara() {
+@@ -2270,7 +2272,7 @@
              autoCamTrial();
  
              if (DispFade__3.GetRate() >= 128.0f) {
@@ -174,8 +164,6 @@ index 60bc486..5abc5fb 100644
  
                  // coop-worlds: linked and apart from here, player 2's copy stays on the floor.
                  if (CoopWorldsTakeExit(map_no)) {
-diff --git a/port/src/game/dungeonmap.cpp b/port/src/game/dungeonmap.cpp
-index 7e72277..7c289ba 100644
 --- a/port/src/game/dungeonmap.cpp
 +++ b/port/src/game/dungeonmap.cpp
 @@ -19,6 +19,7 @@
@@ -186,7 +174,7 @@ index 7e72277..7c289ba 100644
  #include "frame.hpp"
  #include "frameattr.hpp"
  #include "framevu1.hpp"
-@@ -2620,7 +2621,7 @@ void CDungeonMap::buildEventData(int floor_no, int enabled, int place_atla) {
+@@ -2620,7 +2621,7 @@
          }
      }
  
@@ -195,8 +183,6 @@ index 7e72277..7c289ba 100644
          object_count = 0;
          int atra_count = BtAtraFloorCyoice(selectMapNo, floor_no, atra_no);
  
-diff --git a/port/src/game/extra_dungeons.cpp b/port/src/game/extra_dungeons.cpp
-index 6981896..7cf2e2a 100644
 --- a/port/src/game/extra_dungeons.cpp
 +++ b/port/src/game/extra_dungeons.cpp
 @@ -29,6 +29,7 @@
@@ -207,7 +193,7 @@ index 6981896..7cf2e2a 100644
  #include "userstatus.hpp"
  
  namespace dc::game {
-@@ -345,6 +346,50 @@ void ExtraDungeonsOverlayDraw() {
+@@ -345,6 +346,50 @@
                                         localize::LocalizeText("more_dungeons.no_escape", "Nothing happened..."));
  }
  
@@ -258,8 +244,6 @@ index 6981896..7cf2e2a 100644
  bool ExtraDungeonEscapeAllowed() {
      return g_active == nullptr || g_active->escape;
  }
-diff --git a/port/src/game/memorycardaccess.cpp b/port/src/game/memorycardaccess.cpp
-index 2a973fb..42c59cd 100644
 --- a/port/src/game/memorycardaccess.cpp
 +++ b/port/src/game/memorycardaccess.cpp
 @@ -15,6 +15,7 @@
@@ -270,15 +254,10 @@ index 2a973fb..42c59cd 100644
  #include "menu_draw.hpp"
  #include "menu_save.hpp"
  #include "options/menu_option.hpp"
-@@ -97,6 +98,7 @@ SaveState CurrentState() {
- void BuildImage(char *image, const char *version) {
-     auto *save = reinterpret_cast<CSaveData *>(image);
-     std::memcpy(save, SaveData, sizeof(CSaveData));
+@@ -100,1 +101,2 @@
 +    ExtraDungeonsPrepareImage(save); // More Dungeons
      CoopDebugLoanScrub(save); // Jep (co-op), coop-debugunlock: debug mode's lent members never in the save
-     GameOptionsClear(*save);
-     save->ConvertConfig(&sys_config);
-@@ -467,6 +469,7 @@ int CMemoryCardAccess::SaveToMc(int file_no) {
+@@ -467,6 +469,7 @@
      this->card[this->port].dir_exists = 1;
      // The quests' progress goes beside the save; a failure is reported, and the save stands.
      QuestHostSave(SaveSlotDirectory(file_no));
@@ -286,7 +265,7 @@ index 2a973fb..42c59cd 100644
      CoopInventorySave(SaveSlotDirectory(file_no)); // coop-inventory: P2's bag beside the save
      CoopPartySave(SaveSlotDirectory(file_no));     // coop-party: pad 2's pick beside the save
      return SaveStateWrite(SaveStatePath(), CurrentState()) ? 1 : -1;
-@@ -484,6 +487,7 @@ int CMemoryCardAccess::LoadFromMc(int file_no) {
+@@ -484,6 +487,7 @@
      std::memcpy(SaveData, g_image, sizeof(CSaveData));
      DebugStartAfterLoad(); // debug start: still no saves
      QuestHostLoad(SaveSlotDirectory(file_no));
@@ -294,7 +273,7 @@ index 2a973fb..42c59cd 100644
      CoopInventoryLoad(SaveSlotDirectory(file_no)); // coop-inventory
      CoopPartyLoad(SaveSlotDirectory(file_no));     // coop-party
  
-@@ -517,6 +521,7 @@ int CMemoryCardAccess::DeleteFile(int file_no) {
+@@ -517,6 +521,7 @@
      }
  
      QuestHostDelete(SaveSlotDirectory(file_no));
@@ -302,7 +281,7 @@ index 2a973fb..42c59cd 100644
      CoopInventoryDelete(SaveSlotDirectory(file_no)); // coop-inventory
      CoopPartyDelete(SaveSlotDirectory(file_no));     // coop-party
      fs::remove(SaveSlotDirectory(file_no), error);
-@@ -586,6 +591,7 @@ bool SaveSlotWriteAutosave() {
+@@ -586,6 +591,7 @@
          return false;
      }
      QuestHostSave(SaveSlotDirectory(kSaveSlotAutosave));
@@ -310,7 +289,7 @@ index 2a973fb..42c59cd 100644
      CoopInventorySave(SaveSlotDirectory(kSaveSlotAutosave)); // coop-inventory
      CoopPartySave(SaveSlotDirectory(kSaveSlotAutosave));     // coop-party
      return true;
-@@ -609,6 +615,7 @@ bool SaveSlotWriteNumbered(int file_no, std::vector<unsigned char> *written) {
+@@ -609,6 +615,7 @@
          written->assign(g_image, g_image + sizeof(CSaveData));
      }
      QuestHostSave(SaveSlotDirectory(file_no));
@@ -318,7 +297,7 @@ index 2a973fb..42c59cd 100644
      CoopInventorySave(SaveSlotDirectory(file_no)); // coop-inventory
      CoopPartySave(SaveSlotDirectory(file_no));     // coop-party
      return true;
-@@ -621,6 +628,7 @@ bool SaveSlotReadNumbered(int file_no) {
+@@ -621,6 +628,7 @@
      std::memcpy(SaveData, g_image, sizeof(CSaveData));
      DebugStartAfterLoad(); // debug start: still no saves
      QuestHostLoad(SaveSlotDirectory(file_no));
