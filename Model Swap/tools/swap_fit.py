@@ -62,7 +62,7 @@ def local(n):
 
 
 def worlds(g):
-    """Each node's bind matrix in the model's space (the published nodes hold the bind pose, .bbp)."""
+    """Each node's matrix in the model's space as the file has it at rest (the bind pose of a skinned model: bind_pose)."""
     parent = {c: i for i, n in enumerate(g['nodes']) for c in n.get('children', [])}
     out = {}
 
@@ -71,6 +71,59 @@ def worlds(g):
             out[i] = (w(parent[i]) if i in parent else np.eye(4)) @ local(g['nodes'][i])
         return out[i]
     return [w(i) for i in range(len(g['nodes']))], parent
+
+
+def bind_pose(data, rel, skin_node, joints, ibm, W, parent, model):
+    """W with this model's nodes as they stand in the bind pose, the one its skin was made in: the .bbp matrices, chained
+    from the skin's parent (MotionProc2). The published nodes may rest in another pose (most villagers: arms down, their
+    mesh in a T-pose). A piece hung on a joint (a hand, a face) has none there (identity or zeros): it goes along with its joint. W
+    itself when the file has no .bbp for the model."""
+    side = os.path.join(data, rel[:-len('.gltf')] + '.game.json')
+    if not os.path.exists(side):
+        return W
+    side = json.load(open(side, encoding='utf-8'))
+    # (a file with one model keeps these at the top)
+    models = side['models'] if isinstance(side.get('models'), list) else [{'node_offset': 0, 'frames': side.get('frames', [])}]
+    poses = side.get('resources', {}).get('bind_poses') or side.get('bind_poses', [])
+    m = next((m for m in models if m['node_offset'] <= skin_node < m['node_offset'] + len(m['frames'])), None)
+    if m is None:
+        return W
+    off, frames = m['node_offset'], m['frames']
+    skin, top = skin_node - off, frames[skin_node - off]['parent']
+    for pose in poses:
+        M = [np.array(x, float).reshape(4, 4).T for x in pose['matrices']]
+        if skin >= len(M) or any(not 0 <= j - off < len(M) for j in joints):
+            continue
+        chain = {}
+
+        def bind(i):
+            if i not in chain:
+                chain[i] = np.eye(4) if i == top or i < 0 else bind(frames[i]['parent']) @ (M[i] if i < len(M) else np.eye(4))
+            return chain[i]
+        # a file has one .bbp a model: this model's gives the published inverse binds, as the converter first wrote
+        # them (each matrix taken for a world one) or repaired (dev/fix_skin_binds.py)
+        try:
+            mine = any(max(np.abs(ibm[k] - np.linalg.inv(of(j - off)) @ of(skin)).max() for k, j in enumerate(joints)) < 2e-3
+                       for of in (lambda i: M[i], bind))
+        except np.linalg.LinAlgError:
+            continue
+        if mine:
+            break
+    else:
+        return W
+    out, done = list(W), {top + off} if top >= 0 else set()
+
+    def place(i):
+        if i in done or not 0 <= i - off < len(frames):
+            return out[i]
+        done.add(i)
+        up = place(parent[i]) if i in parent else np.eye(4)
+        own = i in joints or i == skin_node or i - off < len(M) and M[i - off][3, 3] and np.abs(M[i - off] - np.eye(4)).max() > 1e-5
+        out[i] = up @ (M[i - off] if own else np.linalg.inv(W[parent[i]]) @ W[i] if i in parent else W[i])
+        return out[i]
+    for i in model:
+        place(i)
+    return out
 
 
 def game_name(name):
@@ -128,6 +181,7 @@ class Target:
             self.joints = list(sk['joints'])
             self.ibm = self.acc(sk['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1) \
                 if 'inverseBindMatrices' in sk else np.array([np.eye(4)] * len(self.joints))
+            self.W = bind_pose(data, rel, self.skin_node, self.joints, self.ibm, self.W, self.parent, self.model)
         self.cloth = self.cloth_frames(data)
         self._samples()
         self.main_material = self._main_material()

@@ -1,7 +1,12 @@
 {
+  "id": "Model Swap",
   "name": "Model Swap",
   "version": "0.3",
   "author": "rebel",
+  "tags": [
+    "tool"
+  ],
+  "multiplayer": "client",
   "requires": [
     "HD Texture Loader"
   ],
