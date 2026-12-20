@@ -1,0 +1,55 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -857,1 +857,4 @@
++bool AvatarsTown(); // Avatars mod, game/avatars.cpp
++void AvatarsDraw3D();
++void AvatarsDraw();
+ int EditInit(void * /*param*/) {
+@@ -1123,1 +1126,3 @@
++    void AvatarsTownLoad(); // Avatars mod, game/avatars.cpp: what Toan wears, and who lives here
++    AvatarsTownLoad();
+     EdLoadMainChara("chara/c01d.chr", "info.cfg", &CharaBuffer);
+@@ -2605,1 +2610,2 @@
+         draw_trace.Finish(GameDrawPhase::Character, character_start);
++        AvatarsDraw3D(); // Avatars mod: the people who live here
+@@ -2739,1 +2745,3 @@
++        AvatarsDraw(); // Avatars mod: their menu, words and prompt
++
+         int mes_mode = GameMode;
+@@ -3359,2 +3367,6 @@
+     Chara = &MainChara;
++    if (AvatarsTown()) { // Avatars mod: he stands still while its menu is open or somebody talks
++        key_lock = true; // no menu or Georama on its buttons
++        return;
++    }
+     MoveChara();
+--- a/port/src/game/hot_reload.cpp
++++ b/port/src/game/hot_reload.cpp
+@@ -136,1 +136,5 @@
++void HotReloadTown() { // Avatars mod: Toan changed clothes: where he stands is built again around him
++    reloads++;
++}
++
+ std::uint64_t HotReloadCount() {
+--- a/port/src/data/data_read.cpp
++++ b/port/src/data/data_read.cpp
+@@ -113,1 +113,2 @@
+ constinit std::atomic<std::uint64_t>                               data_generation = 0;
++std::string                                                        data_look; // Avatars mod: a folder read before the normal files ("looks/<id>/"), empty for none
+@@ -294,1 +295,6 @@
+                                          : dcdata::FoldPath(StripDevice(path));
++    if (!data_look.empty()) { // Avatars mod
++        if (const auto worn = data_index.find(data_look + key); worn != data_index.end()) {
++            return &worn->second;
++        }
++    }
+@@ -498,1 +504,9 @@
++void DataReadSetLook(const std::string &look) { // Avatars mod, game/avatars.cpp
++    if (look != data_look) {
++        data_look = look;
++        data_generation.fetch_add(1, std::memory_order_relaxed); // what was made from the files is made again
++        ResetMetadataSnapshots();
++    }
++}
++
+ void DataReadRefresh() {

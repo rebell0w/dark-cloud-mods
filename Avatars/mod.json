@@ -1,0 +1,21 @@
+{
+  "id": "Avatars",
+  "name": "Avatars",
+  "version": "0.1.1",
+  "author": "rebel",
+  "tags": [
+    "gameplay"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "none",
+  "load_after": [
+    "HD Textures",
+    "Companions of Terra",
+    "Georama Plus"
+  ],
+  "services": [
+    "added_models"
+  ],
+  "save": "homes and the outfit are kept in the save's quests.json and come back with the mod",
+  "description": "Content + code mod. The people you make in the Avatar Creator (Dark Cloud Avatar Creator.bat) come into the game without replacing anybody. Townspeople: give an avatar a place in any town and they live there, standing about, strolling near home, turning to you when you come close and saying the lines you wrote. Outfits: Toan wears an avatar's clothes, hair and colours, changed while you play, in towns and dungeons. Press F7 in a town, or hold the left stick in, for the Avatars menu. Up to eight people a town. Who lives where and what Toan wears is kept beside each save; saves still work with the mod off. Outfits are Toan's only, and single player only for now. Needs a rebuild once (Build & Play)."
+}
