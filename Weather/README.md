@@ -34,6 +34,12 @@ The desert gets sandstorms instead of rain: worst in summer, rare in winter (wit
 
 With the **Seasons** mod on, winter brings snow and blizzards instead of rain. The weather follows the season: showers in spring, fewer but stormier days in summer, the most rain in autumn.
 
+## Fog
+
+Some days fog rolls in. It hides the far houses, hills and sky, takes the sun's shadows away, and thins out when you look down from high up. Queens gets the most of it, then Matataki, and Muska Lacka none; with the **Seasons** mod it comes most in autumn. To play without it, turn off **Options > Display > Foggy Weather**.
+
+**Options > Display > Rainy Weather** does the same for rain, thunderstorms and puddles: the clouds still pass and winter still brings snow. In linked co-op play the rain stays on, because it decides which fish bite for both players.
+
 ## And more
 
 - **Townsfolk go home:** when steady rain or a blizzard sets in, the villagers out on their daily round run for their own front door. Step into a house and its family is there and talks to you as they would in town. They come back out after the rain.
@@ -45,7 +51,7 @@ With the **Seasons** mod on, winter brings snow and blizzards instead of rain. T
 
 - It is a code mod: turn it on, then **Build & Play**.
 - Works on its own; with **Seasons** the weather follows the season, and with **Distant Hills** the clouds pass behind the far hills and rain greys them out.
-- To look at one kind of weather, start the game with the environment variable `KZ_WEATHER` set to `clear`, `cloudy`, `drizzle`, `rain`, `storm`, `snow`, `blizzard` or `sand`. `KZ_CLOUD_SHADOWS=0` turns the cloud shadows off; `KZ_WEATHER_TIME=0` to `12` sets the clock when you enter town (9 to 12 is night).
+- To look at one kind of weather, start the game with the environment variable `KZ_WEATHER` set to `clear`, `cloudy`, `fog`, `drizzle`, `rain`, `storm`, `snow`, `blizzard` or `sand`. `KZ_CLOUD_SHADOWS=0` turns the cloud shadows off; `KZ_WEATHER_TIME=0` to `12` sets the clock when you enter town (9 to 12 is night).
 - With the Dev Tools mod, the console's `weather` command holds one kind of weather.
 
 [Back to all mods](../README.md)

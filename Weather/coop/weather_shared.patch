@@ -58,7 +58,7 @@ index ed44743..31196c3 100644
      Weather      w;
      w.town = town;
      w.frame = frame;
-@@ -316,15 +332,16 @@ Weather Current(int town) {
+@@ -316,22 +332,23 @@ Weather Current(int town) {
      w.snow = snow;
      w.sand = f.sand;
      w.cloud = f.cloud;
@@ -71,6 +71,14 @@ index ed44743..31196c3 100644
      if (!Forced(w)) {
 -        w.soaked = town == TOWN_MUSKA_LACKA ? 0.0f : Soaked(town, frame, odds, snow);
 +        w.soaked = town == TOWN_MUSKA_LACKA ? 0.0f : Soaked(town, moment, odds, snow);
+     }
+     w.fog = platform::ConfigGet().weather_fog ? w.fog : 0.0f; // Options > Display
+-    if (!platform::ConfigGet().weather_rain) { // the same clouds pass without their rain; snow still falls
++    if (!platform::ConfigGet().weather_rain && !NetplayConfigured()) { // not while linked: rain decides which fish bite, on every copy alike
+         const float snowing = Smooth(0.8f, 1.0f, w.snow);
+         w.wet *= snowing;
+         w.storm *= snowing;
+         w.soaked = 0.0f;
      }
      cached = w;
      cached_town = town;

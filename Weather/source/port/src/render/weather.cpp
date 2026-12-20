@@ -15,6 +15,8 @@
 // sun or moon lights as they pass in front of it, and the lens flare goes while the sun is behind one.
 // Norune, Matataki and Queens get rain and snow, Muska Lacka sandstorms, Yellow Drops (the moon) nothing.
 // Interiors and dungeons don't call it.
+// Fog (WeatherFog, as the town sets the hour's light): spells of it at any hour, on noise of their own. It is the town's
+// own distance fog drawn in close, so everything the town draws goes into it, and a veil of its colour over the sky.
 
 #include <algorithm>
 #include <array>
@@ -42,6 +44,7 @@
 #include "editarea.hpp"
 #include "editground.hpp"
 #include "editloop.hpp"
+#include "platform/config.hpp"
 #include "editmapscript.hpp"
 #include "clsmes.hpp"
 #include "data/data_read.hpp"
@@ -181,26 +184,27 @@ struct Odds {
     float wet;   // share of the time it rains (snows in winter)
     float storm; // share of the time it storms (a blizzard in winter): the peaks of the rain
     float sand;  // Muska Lacka: share of the time a sandstorm blows
+    float fog;   // share of the time there is fog in Norune (Matataki and Queens get more, Muska Lacka none)
 };
 
 Odds OddsFor(int season) {
     switch (season) {
     case kSpring:
-        return {0.36f, 0.07f, 0.26f}; // showers
+        return {0.36f, 0.07f, 0.26f, 0.10f}; // showers
     case kSummer:
-        return {0.24f, 0.12f, 0.38f}; // mostly fine, but thunderstorms; the desert at its worst
+        return {0.24f, 0.12f, 0.38f, 0.05f}; // mostly fine, but thunderstorms; the desert at its worst
     case kAutumn:
-        return {0.40f, 0.08f, 0.28f}; // the wettest
+        return {0.40f, 0.08f, 0.28f, 0.16f}; // the wettest
     case kWinter:
-        return {0.32f, 0.08f, 0.16f}; // snow and blizzards
+        return {0.32f, 0.08f, 0.16f, 0.10f}; // snow and blizzards
     default:
-        return {0.33f, 0.10f, 0.30f}; // no Seasons mod
+        return {0.33f, 0.10f, 0.30f, 0.10f}; // no Seasons mod
     }
 }
 
 // The weather of a town at one moment of play time, before the season's snow and the ground's wet.
 struct Fields {
-    float wet = 0.0f, storm = 0.0f, sand = 0.0f, cloud = 0.0f, gust = 0.0f, heading = 0.0f;
+    float wet = 0.0f, storm = 0.0f, sand = 0.0f, cloud = 0.0f, gust = 0.0f, heading = 0.0f, fog = 0.0f;
 };
 
 Fields At(int town, double frame, const Odds &odds) {
@@ -218,6 +222,9 @@ Fields At(int town, double frame, const Odds &odds) {
     f.wet = Smooth(Quantile(1.0f - odds.wet), Quantile(1.0f - odds.wet * 0.35f), front);
     f.wet *= 0.8f + 0.2f * Noise1(frame / kFlutter, seed ^ 0x3c6ef372u);
     f.storm = Smooth(Quantile(1.0f - odds.storm), Quantile(1.0f - odds.storm * 0.4f), front);
+    // Fog comes and goes on its own; the damp forest and the harbour get more. Rain thins it, a storm blows it away.
+    const float foggy = odds.fog * (town == TOWN_MATATAKI ? 1.25f : town == TOWN_QUEENS ? 1.5f : 1.0f);
+    f.fog = Smooth(Quantile(1.0f - foggy), Quantile(1.0f - foggy * 0.4f), Front(frame, seed ^ 0xa54ff53au)) * (1.0f - 0.5f * f.wet) * (1.0f - f.storm);
     return f;
 }
 
@@ -228,6 +235,7 @@ struct Weather {
     float snow = 0.0f;   // the share of it falling as snow (winter with the Seasons mod; sleet for a minute between)
     float sand = 0.0f;   // Muska Lacka's sandstorm
     float cloud = 0.0f;  // overcast
+    float fog = 0.0f;    // how thick the fog is
     float soaked = 0.0f; // how wet the ground is
     float gust = 0.0f;   // wind strength, 0..1
     float wind[2] = {1.0f, 0.0f};
@@ -248,7 +256,7 @@ float Soaked(int town, double frame, const Odds &odds, float snow) {
     return Smooth(0.08f, 1.0f, static_cast<float>(sum)) * (1.0f - snow);
 }
 
-// KZ_WEATHER=clear|cloudy|drizzle|rain|storm|snow|blizzard|sand holds one, to look at it (sand only in Muska
+// KZ_WEATHER=clear|cloudy|fog|drizzle|rain|storm|snow|blizzard|sand holds one, to look at it (sand only in Muska
 // Lacka, the rest everywhere else). False when it isn't set.
 bool Forced(Weather &w) {
     const char *forced = std::getenv("KZ_WEATHER");
@@ -256,11 +264,13 @@ bool Forced(Weather &w) {
         return false;
     }
     const std::string_view f(forced);
-    w.wet = w.storm = w.snow = w.sand = w.cloud = w.soaked = 0.0f;
+    w.wet = w.storm = w.snow = w.sand = w.cloud = w.soaked = w.fog = 0.0f;
     if (w.town == TOWN_MUSKA_LACKA) {
         w.sand = f == "sand" ? 1.0f : 0.0f;
     } else if (f == "cloudy") {
         w.cloud = 1.0f;
+    } else if (f == "fog") {
+        w.fog = 1.0f;
     } else if (f == "drizzle") {
         w.wet = 0.25f, w.cloud = 0.85f, w.soaked = 0.5f;
     } else if (f == "rain") {
@@ -309,6 +319,7 @@ Weather Current(int town) {
         odds.wet += (want.wet - odds.wet) * k;
         odds.storm += (want.storm - odds.storm) * k;
         odds.sand += (want.sand - odds.sand) * k;
+        odds.fog += (want.fog - odds.fog) * k;
         snow += std::clamp(want_snow - snow, -static_cast<float>(step) / 5400.0f, static_cast<float>(step) / 5400.0f);
     }
     eased_town = town;
@@ -319,6 +330,7 @@ Weather Current(int town) {
     w.town = town;
     w.frame = frame;
     w.wet = f.wet;
+    w.fog = f.fog;
     w.storm = f.storm;
     w.snow = snow;
     w.sand = f.sand;
@@ -328,6 +340,13 @@ Weather Current(int town) {
     w.wind[1] = std::sin(f.heading);
     if (!Forced(w)) {
         w.soaked = town == TOWN_MUSKA_LACKA ? 0.0f : Soaked(town, frame, odds, snow);
+    }
+    w.fog = platform::ConfigGet().weather_fog ? w.fog : 0.0f; // Options > Display
+    if (!platform::ConfigGet().weather_rain) { // the same clouds pass without their rain; snow still falls
+        const float snowing = Smooth(0.8f, 1.0f, w.snow);
+        w.wet *= snowing;
+        w.storm *= snowing;
+        w.soaked = 0.0f;
     }
     cached = w;
     cached_town = town;
@@ -344,7 +363,7 @@ void SelfCheck() {
         for (int town : {static_cast<int>(TOWN_NORUNE), static_cast<int>(TOWN_MUSKA_LACKA)}) {
             constexpr double kStep = 30.0, kEnd = 100.0 * 216000.0;
             const bool       desert = town == TOWN_MUSKA_LACKA;
-            double           samples = 0, wet = 0, storm = 0, spells = 0;
+            double           samples = 0, wet = 0, storm = 0, spells = 0, fog = 0;
             bool             was = false;
             float            jump = 0.0f;
             Fields           prev = At(town, 0.0, odds);
@@ -354,20 +373,21 @@ void SelfCheck() {
                 samples++;
                 wet += on;
                 storm += f.storm > 0.0f;
+                fog += f.fog > 0.0f;
                 spells += on && !was;
                 was = on;
                 jump = std::max({jump, std::abs(f.wet - prev.wet), std::abs(f.sand - prev.sand), std::abs(f.cloud - prev.cloud),
-                                 std::abs(f.storm - prev.storm)});
+                                 std::abs(f.storm - prev.storm), std::abs(f.fog - prev.fog)});
                 prev = f;
             }
             const float want = desert ? odds.sand : odds.wet;
-            const float got = static_cast<float>(wet / samples), got_storm = static_cast<float>(storm / samples);
+            const float got = static_cast<float>(wet / samples), got_storm = static_cast<float>(storm / samples), got_fog = static_cast<float>(fog / samples);
             const float per_frame = jump / static_cast<float>(kStep);
-            const bool  ok = std::abs(got - want) < 0.03f && (desert || std::abs(got_storm - odds.storm) < 0.02f) && per_frame < 0.004f;
+            const bool  ok = std::abs(got - want) < 0.03f && (desert ? got_fog == 0.0f : std::abs(got_storm - odds.storm) < 0.02f && std::abs(got_fog - odds.fog) < 0.025f) && per_frame < 0.004f;
             all = all && ok;
-            std::fprintf(stderr, "weather check: season %2d %-6s %s %4.1f%% (odds %2.0f%%), storm %4.1f%% (odds %2.0f%%), %4.1f spells in 10 h, most change a frame %.5f: %s\n",
+            std::fprintf(stderr, "weather check: season %2d %-6s %s %4.1f%% (odds %2.0f%%), storm %4.1f%% (odds %2.0f%%), fog %4.1f%% (odds %2.0f%%), %4.1f spells in 10 h, most change a frame %.5f: %s\n",
                          season, desert ? "desert" : "green", desert ? "sand" : "wet ", got * 100.0f, want * 100.0f, got_storm * 100.0f,
-                         desert ? 0.0f : odds.storm * 100.0f, spells / 10.0, per_frame, ok ? "ok" : "FAIL");
+                         desert ? 0.0f : odds.storm * 100.0f, got_fog * 100.0f, desert ? 0.0f : odds.fog * 100.0f, spells / 10.0, per_frame, ok ? "ok" : "FAIL");
         }
     }
     std::fprintf(stderr, "weather check: %s\n", all ? "all ok" : "FAILED");
@@ -2300,7 +2320,12 @@ float g_figures_soaked = 0.0f;
 // Toan and the townsfolk out in it darken by 22%: left bright, they glowed against the dark
 // ground once the near grass gave way to it.
 void WetShade(std::string_view name, gfx::MeshConstants &constants) {
-    if (g_figures_soaked > 0.0f && dc::render::PortTextureIsFigure(name)) {
+#if __has_include("render/grass.hpp") // Modern Grass & Relief tells which pictures are people's
+    const bool figure = dc::render::PortTextureIsFigure(name);
+#else
+    const bool figure = false;
+#endif
+    if (g_figures_soaked > 0.0f && figure) {
         const float keep = 1.0f - g_figures_soaked * 0.22f;
         for (int c = 0; c < 3; c++) {
             constants.diffuse[c] *= keep;
@@ -2337,6 +2362,11 @@ void WetShade(std::string_view name, gfx::MeshConstants &constants) {
 // The main cloud layers (WeatherSky): the dome's texture scale and how fast the wind carries them. The dome puts a
 // layer of scale s on a plane 4000 s above the camera, where its texture coordinate is world xz / 4000 plus its drift.
 constexpr float kFairLayer[2] = {0.5f, 0.00012f}, kRainLayer[2] = {0.42f, 0.00022f};
+
+// The fair-weather puffs, which the desert hasn't: thin high wisps are all it gets.
+float FairClouds(int town) {
+    return town == TOWN_MUSKA_LACKA ? 0.0f : 1.0f;
+}
 constexpr std::uint32_t kMeshCloudShadow = 1u << 25; // shaders/mesh.vert kCloudShadow (weather_clouds.patch)
 
 // What the clouds do to the sun's light this frame, from WeatherFigures/WeatherSky until WeatherDraw: each lit
@@ -2411,7 +2441,7 @@ void SetCloudShadow(int town) {
         g_shadow.sun_clear = 0.0f;
         return;
     }
-    const float overcast = std::max(w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f); // as WeatherSky's
+    const float overcast = std::max({w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f, w.fog}); // as WeatherSky's
     const float up = std::max(dir[1], 0.2f); // a low sun's shadows would race across the town
     g_shadow.k[0] = dir[0] / up;
     g_shadow.k[1] = dir[2] / up;
@@ -2422,7 +2452,7 @@ void SetCloudShadow(int town) {
             g_shadow.offset[l * 2 + c] = Wrap(g_shadow.k[c] * height / 4000.0f + static_cast<float>(WrapD(g_motion.cloud[c] * layers[l][1], 1.0)), 1.0f);
         }
     }
-    g_shadow.amount[0] = 0.9f * (1.0f - w.cloud);
+    g_shadow.amount[0] = 0.9f * (1.0f - w.cloud) * FairClouds(town);
     g_shadow.amount[1] = w.cloud * (1.0f - w.storm);
     g_shadow.amount[2] = w.cloud * w.storm;
     // A cloud takes most of the sun's light; under an even overcast there is little left to take.
@@ -2466,6 +2496,46 @@ bool SunOut() {
     static bool out = true;
     out = out ? g_shadow.sun_clear > 0.35f : g_shadow.sun_clear > 0.55f;
     return out;
+}
+
+float g_fog = 0.0f; // how thick the fog on screen is (WeatherFog)
+
+// For the Open World mod (its patches\with\Weather), which keeps far land in sight through the town's own haze.
+float WeatherFogNow() {
+    return g_fog;
+}
+
+// The town has just set the hour's light and distance fog (editloop.cpp MainEditMode, each frame): draw that fog in, its
+// colour a little greyer. Looking down from high up (building, flying) it thins, or the town would be gone.
+void WeatherFog(int town) {
+    g_fog = 0.0f;
+    const float fog = InTown(town) ? Current(town).fog : 0.0f;
+    if (fog <= 0.0f) {
+        return;
+    }
+    const CEditArea *base = pEditGround != nullptr ? pEditGround->areas[0] : nullptr; // off its grid the town's own level
+    const float     *cam = mgRenderInfo.position;
+    Cell             cell;
+    const float      above = cam[1] - (GridCell(cam[0], cam[2], cell) ? cell.y : base != nullptr ? base->offset_y : 0.0f);
+    g_fog = fog * (1.0f - 0.85f * Smooth(120.0f, 420.0f, above));
+    // The thickest: nothing within kClear, kLeft of it by kGone (a share of the picture's own colour, 255 all of it).
+    constexpr float kClear = 90.0f, kGone = 1150.0f, kLeft = 28.0f; // the next hill still shows through (under 11 shader packs take it for solid)
+    constexpr float kB = (255.0f - kLeft) * kClear * kGone / (kGone - kClear);
+    RenderInfo     &info = mgRenderInfo;
+    auto            towards = [](float &from, float to) { from += (to - from) * g_fog; };
+    towards(info.fog_a, 255.0f - kB / kClear);
+    towards(info.fog_b, kB);
+    towards(info.fog_near, 255.0f);
+    towards(info.fog_far, kLeft);
+    const float grey = 0.3f * info.fog_red + 0.59f * info.fog_green + 0.11f * info.fog_blue;
+    auto        pale = [&](u_char &c, float tint, float night) { c = Byte(c + (std::max(grey * tint, night) - c) * 0.6f * g_fog); };
+    pale(info.fog_red, 0.98f, 44.0f); // by night it still shows, a dim blue grey
+    pale(info.fog_green, 1.0f, 50.0f);
+    pale(info.fog_blue, 1.03f, 64.0f);
+    if (std::getenv("KZ_WEATHER_LOG") != nullptr && SaveData->GetPlayTime() % 120 == 0) {
+        std::fprintf(stderr, "weather: fog %.2f, on screen %.2f (camera %.0f up), colour %d %d %d, a %.1f b %.0f\n", fog, g_fog, above, info.fog_red, info.fog_green,
+                     info.fog_blue, info.fog_a, info.fog_b);
+    }
 }
 
 // The sky over the game's painted one: drifting clouds lit by the hour, an overcast in bad weather (pale before
@@ -2526,7 +2596,7 @@ void WeatherSky(int town) {
             for (int c = 0; c < 3; c++) {
                 rgb[c] = 128.0f * light[c] * tint[c] * brightness * dim;
             }
-            a = 128.0f * alpha * Smooth(0.0f, 0.2f, dir[1]);
+            a = 128.0f * alpha * (look == kFair ? FairClouds(town) : desert ? 0.6f : 1.0f) * Smooth(0.0f, 0.2f, dir[1]);
         });
         DrawWorld(m, tex.clouds[look], false, false);
     };
@@ -2549,6 +2619,16 @@ void WeatherSky(int town) {
             DrawWorld(m, gfx::kNullTexture, false, false);
             DrawBolt(view.cam, azimuth, flash, g_motion.tick);
         }
+    }
+    if (g_fog > 0.0f) { // the sky and the far hills go into the fog, overhead the least
+        const float zero[2] = {0.0f, 0.0f};
+        Dome(m, view.cam, 1.0f, zero, [&](const float *dir, float *rgb, float &a) {
+            rgb[0] = mgRenderInfo.fog_red;
+            rgb[1] = mgRenderInfo.fog_green;
+            rgb[2] = mgRenderInfo.fog_blue;
+            a = 128.0f * g_fog * (0.92f - 0.3f * Smooth(0.2f, 0.95f, dir[1]));
+        });
+        DrawWorld(m, gfx::kNullTexture, false, false);
     }
 }
 
@@ -3009,7 +3089,7 @@ unsigned char WeatherShadowAlpha(int town, unsigned char alpha) {
         return alpha;
     }
     const Weather w = Current(town);
-    const float   overcast = std::max(w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f); // as WeatherSky's
+    const float   overcast = std::max({w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f, w.fog}); // as WeatherSky's
     return static_cast<unsigned char>(std::lround(alpha * (1.0f - 0.85f * overcast)));
 }
 

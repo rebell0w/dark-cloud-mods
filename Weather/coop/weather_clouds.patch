@@ -1,66 +1,54 @@
-diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
-index ed8f9ca..d6e4e94 100644
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -146,4 +146,5 @@ bool WeatherDraw(int town); // Weather mod, render/weather.cpp: rain, storms, sa
+@@ -146,4 +146,5 @@
  void WeatherSky(int town);  // Weather mod: clouds over the painted sky, overcast, lightning
  void WeatherFigures(int town); // Weather mod: Toan and the townsfolk darken with the soaked town
 +unsigned char WeatherShadowAlpha(int town, unsigned char alpha); // Weather mod: sun shadows fade under an overcast
  
  // The bodies are retail's, which pass string literals as char *.
-@@ -3280,5 +3281,5 @@ bool EdDrawBeyondRetailReach(int *far_marks, const GameDrawTrace &draw_trace) {
+@@ -3280,5 +3281,5 @@
          draw_trace.Finish(GameDrawPhase::FarShadowParts, shadow_parts_start);
          const auto shadow_end_start = draw_trace.Start();
 -        MGEndDrawShadow(EditMapInfo->shadow_mode);
 +        MGEndDrawShadow(WeatherShadowAlpha(NowEditMap, EditMapInfo->shadow_mode)); // Weather mod
          MGSetPLight(saved_light, light_colour);
          draw_trace.Finish(GameDrawPhase::FarShadowEnd, shadow_end_start);
-@@ -3630,5 +3631,5 @@ void EditMainDraw() {
+@@ -3630,5 +3631,5 @@
                      MGBeginDrawShadow(*reinterpret_cast<sceGsTex0 *>(&TexManager.GetTexture("shadow_buff", -1)->tex0));
                      pEditGround->DrawShadow(0, shadow_range[0], shadow_range[1]);
 -                    MGEndDrawShadow(EditMapInfo->shadow_mode);
 +                    MGEndDrawShadow(WeatherShadowAlpha(NowEditMap, EditMapInfo->shadow_mode)); // Weather mod
                      draw_trace.Finish(GameDrawPhase::ShadowNear, shadow_near_start);
                  }
-@@ -3638,5 +3639,5 @@ void EditMainDraw() {
+@@ -3638,5 +3639,5 @@
                      MGBeginDrawShadow(*reinterpret_cast<sceGsTex0 *>(&TexManager.GetTexture("shadow_buff", -1)->tex0));
                      pEditGround->DrawShadow(0, shadow_range[1], shadow_range[2]);
 -                    MGEndDrawShadow(EditMapInfo->shadow_mode_2);
 +                    MGEndDrawShadow(WeatherShadowAlpha(NowEditMap, EditMapInfo->shadow_mode_2)); // Weather mod
                      draw_trace.Finish(GameDrawPhase::ShadowFar, shadow_far_start);
                  }
-diff --git a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
-index 996e079..5de3c43 100644
 --- a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
 +++ b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
-@@ -33,6 +33,12 @@ layout(location = 5) out vec4 v_relief_normal;
- layout(location = 6) flat out vec4 v_relief_light;
- 
+@@ -35,1 +35,6 @@
 +// Cloud shadows (mesh.vert, Weather mod): none here.
 +layout(location = 8) out vec4 v_cloud;
 +layout(location = 9) flat out vec4 v_cloud_offset;
 +layout(location = 10) flat out vec4 v_cloud_amount;
 +
  void main() {
-     gl_Position = vec4(a_position.xy * pc.xform.xy + pc.xform.zw, a_position.z, 1.0);
+@@ -37,1 +42,2 @@
 +    v_cloud = v_cloud_offset = v_cloud_amount = vec4(0.0);
      v_color     = a_color;
-     v_uv        = a_uv * pc.uv_xform.xy + pc.uv_xform.zw;
-diff --git a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
-index 1ae633c..21d17f8 100644
 --- a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
 +++ b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
-@@ -55,4 +55,9 @@ layout(location = 5) in vec4 v_relief_normal;
- layout(location = 6) flat in vec4 v_relief_light;
- 
+@@ -57,1 +57,6 @@
 +// Cloud shadows (mesh.vert, Weather mod).
 +layout(location = 8) in vec4 v_cloud;
 +layout(location = 9) flat in vec4 v_cloud_offset;
 +layout(location = 10) flat in vec4 v_cloud_amount;
 +
  layout(location = 0, index = 0) out vec4 o_color;
- #ifndef KZ_SINGLE_SOURCE
-@@ -194,4 +199,41 @@ bool AlphaPasses(float alpha) {
+@@ -194,4 +199,41 @@
  }
  
 +// The sky's cloud texture (render/weather.cpp CloudField), worked out here rather than sampled: tiling value noise,
@@ -102,7 +90,7 @@ index 1ae633c..21d17f8 100644
 +
  void main() {
      // Alpha is carried in GS units over 128 (1.0 = 0x80) so the alpha test and blend factor see
-@@ -215,4 +257,14 @@ void main() {
+@@ -215,4 +257,14 @@
      }
  
 +    if (v_cloud_amount.w > 0.0) {
@@ -117,13 +105,9 @@ index 1ae633c..21d17f8 100644
 +
      if ((ColorFlags() & kFog) != 0u) {
          float fog;
-diff --git a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
-index cf4a43c..3a56b51 100644
 --- a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
 +++ b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
-@@ -76,4 +76,14 @@ layout(location = 5) out vec4 v_relief_normal;
- layout(location = 6) flat out vec4 v_relief_light;
- 
+@@ -78,1 +78,11 @@
 +// Cloud shadows (Weather mod, render/weather.cpp CloudShade): the sky's clouds shade what the sun or moon lights
 +// where they pass in front of it. Fields this draw leaves unused carry it: the clip_plane rows take the object
 +// position along the sun's ray down to height 0 (world xz over 4000: the cloud texture's units), light_direction's
@@ -135,8 +119,7 @@ index cf4a43c..3a56b51 100644
 +layout(location = 10) flat out vec4 v_cloud_amount;
 +
  out float gl_ClipDistance[2];
- 
-@@ -81,4 +91,24 @@ void main() {
+@@ -81,4 +91,24 @@
      uint flags = mc.flags;
      vec4 position = vec4(a_position, 1.0);
 +    v_cloud        = vec4(0.0);
@@ -161,19 +144,15 @@ index cf4a43c..3a56b51 100644
 +    }
      vec4 clip     = mc.mvp * position;
      // The GS rasterises vertices at 1/16-pixel precision. Separate ground cells can reach the
-diff --git a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
-index e962ce6..829f057 100644
 --- a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
 +++ b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
-@@ -149,5 +149,11 @@ void blend(inout vec3 position, inout vec3 normal) {
- }
- 
+@@ -151,1 +151,6 @@
 +// Cloud shadows (mesh.vert, Weather mod): none here.
 +layout(location = 8) out vec4 v_cloud;
 +layout(location = 9) flat out vec4 v_cloud_offset;
 +layout(location = 10) flat out vec4 v_cloud_amount;
 +
  void main() {
+@@ -151,1 +156,2 @@
+ void main() {
 +    v_cloud = v_cloud_offset = v_cloud_amount = vec4(0.0);
-     v_relief_position = vec4(0.0);
-     v_relief_normal   = vec4(0.0);

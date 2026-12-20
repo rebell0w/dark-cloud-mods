@@ -1,10 +1,11 @@
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -95,6 +95,11 @@
+@@ -95,6 +95,12 @@
  using namespace dc::dialog;
  using namespace dc::input;
  using namespace dc::render;
 +
++void WeatherFog(int town);  // Weather mod: fog drawn in over the hour's own
 +bool WeatherDraw(int town); // Weather mod, render/weather.cpp: rain, storms, sand; false while the sun is hidden
 +void WeatherSky(int town);  // Weather mod: clouds over the painted sky, overcast, lightning
 +void WeatherFigures(int town); // Weather mod: Toan and the townsfolk darken with the soaked town
@@ -62,6 +63,15 @@
                  EdDrawLensFlare(NowTime, SunFrame);
              }
              draw_trace.Finish(GameDrawPhase::Effects, effects_start);
+@@ -3480,7 +3490,8 @@
+         MGSetPLight(EdEventInfo.light_direction, EdEventInfo.light_color);
+         MGSetAmbient(EdEventInfo.ambient_color);
+     } else {
+         EdSetLightParam(NowTime, edit_mode_lighting, EditMapInfo, SkyBackFrame);
++        WeatherFog(NowEditMap); // Weather mod
+     }
+ 
+     pEditGround->StepWater();
 --- a/port/src/game/edit_in.cpp
 +++ b/port/src/game/edit_in.cpp
 @@ -544,3 +544,6 @@

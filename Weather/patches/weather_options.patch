@@ -1,0 +1,28 @@
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -94,1 +94,3 @@
+     int boss_shadow = 50;
++    bool weather_rain = true; /**< video.weather_rain: Weather mod, whether its weather has rain and thunderstorms. */
++    bool weather_fog = true; /**< video.weather_fog: Weather mod, whether its weather has fog. */
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -615,1 +615,7 @@
++    if (name == "video.weather_rain") { // Weather mod
++        return ReadBool(value, config.weather_rain);
++    }
++    if (name == "video.weather_fog") { // Weather mod
++        return ReadBool(value, config.weather_fog);
++    }
+     if (name == "audio.soundtrack") {
+@@ -764,1 +767,3 @@
++    root["video"]["weather_rain"] = config.weather_rain; // Weather mod
++    root["video"]["weather_fog"] = config.weather_fog; // Weather mod
+     root["video"]["aspect"] = config.aspect == ConfigAspect::FourThree ? "4:3" : "auto";
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -645,1 +645,5 @@
++    OnOffRow<&Config::weather_rain>("video.weather_rain", "Rainy Weather",
++                                    "\"Rainy Weather\"\nOff: no rain, storms\nor puddles. Snow and\nclouds stay."), // Weather mod
++    OnOffRow<&Config::weather_fog>("video.weather_fog", "Foggy Weather",
++                                   "\"Foggy Weather\"\nOn: some days in town\nare foggy.\nOff: they never are."), // Weather mod
+     OnOffRow<&Config::show_fps>("video.show_fps", "FPS Counter", "\"FPS Counter\"\nShows the frame rate\nin the corner."),
