@@ -1,8 +1,6 @@
-diff --git a/port/src/app/gameloop.cpp b/port/src/app/gameloop.cpp
-index 66801fb..0436b61 100644
 --- a/port/src/app/gameloop.cpp
 +++ b/port/src/app/gameloop.cpp
-@@ -32,6 +32,7 @@
+@@ -36,6 +36,7 @@
  #include "editloop3.hpp"
  #include "gamemode.hpp"
  #include "gamepad.hpp"
@@ -10,21 +8,14 @@ index 66801fb..0436b61 100644
  #include "langset.hpp"
  #include "localize/localize.hpp"
  #include "main.hpp"
-@@ -1193,6 +1194,9 @@ int RunGame([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
-                 std::fprintf(stderr, "tickrand %lld %d %08x\n", (long long) g_frames, (int) mode, PortRandState());
-             }
-             GameApplyLoopResult(old_main_mode, result);
+@@ -1234,1 +1235,4 @@
 +            // Instruments mod: may be taken out walking in a town or on a dungeon floor (co-op: Toan's, every copy alike)
 +            InstrumentFrame(mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK && loop_counter > 2 && Chara != nullptr && !MenuOptionOpen(),
 +                            mode == GAME_MODE_DUNGEON && BtGameModeFlag == BT_GAME_MODE_PLAY && BtEventMode == 0);
              if (result == 0 && LocalizeLanguagePending() && !MenuOptionOpen() &&
-                 (mode == GAME_MODE_EDIT || mode == GAME_MODE_TITLE)) {
-                 // The language was changed in this town or title and the Options screen has closed: load
-diff --git a/port/src/coop/coop_fullmenu.cpp b/port/src/coop/coop_fullmenu.cpp
-index a547841..bf72758 100644
 --- a/port/src/coop/coop_fullmenu.cpp
 +++ b/port/src/coop/coop_fullmenu.cpp
-@@ -82,6 +82,7 @@ extern CUserStatus    *PerBoardStatusPt;
+@@ -82,6 +82,7 @@
  extern PERSONAL_BOARD *PerBoardPt;
  
  extern s32 gameTask;
@@ -32,7 +23,7 @@ index a547841..bf72758 100644
  } // namespace dc::game
  namespace dc::battlemenu {
  // coop-saveload: the ring's choosers and its load under way (port/src/battlemenu/main_ring.cpp).
-@@ -1638,6 +1639,9 @@ void TrySecondOpen() {
+@@ -1638,6 +1639,9 @@
  
      bool down = DownOf(coop::PlayerFromWire(other)); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
  
@@ -42,11 +33,9 @@ index a547841..bf72758 100644
      if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || coop::LinkPlayer().none() || Mutated("menuboth_off") ||
          down || PausePlayer(other) || (other != 1 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
          return;
-diff --git a/port/src/coop/coop_pause.cpp b/port/src/coop/coop_pause.cpp
-index 8e1addb..6d6775c 100644
 --- a/port/src/coop/coop_pause.cpp
 +++ b/port/src/coop/coop_pause.cpp
-@@ -48,6 +48,7 @@ namespace dc::game {
+@@ -48,6 +48,7 @@
  extern s32 gameTask;
  extern int poison_counter; // BtStatusErrStep's
  extern int mode;
@@ -54,7 +43,7 @@ index 8e1addb..6d6775c 100644
  } // namespace dc::game
  
  namespace coop {
-@@ -516,7 +517,8 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
+@@ -516,7 +517,8 @@
          NetplayAgreedPad(CoopWorldsPairApart() ? coop::OwnPlayer().or_host() : coop::kHost, one);
      }
  
@@ -64,11 +53,9 @@ index 8e1addb..6d6775c 100644
      bool pressed[kMaxPlayers];
  
      // coop-six wave 2d, coop-playerno-a3 (same rules): players 2-6 alike, each its own agreed pad's Start while its body is on this floor; with
-diff --git a/port/src/coop/coop_wheel.cpp b/port/src/coop/coop_wheel.cpp
-index 5b6c5e6..bb8c045 100644
 --- a/port/src/coop/coop_wheel.cpp
 +++ b/port/src/coop/coop_wheel.cpp
-@@ -37,6 +37,7 @@ namespace dc::game {
+@@ -37,6 +37,7 @@
  extern s32 gameTask;
  void QuickChangeKeepLockOn(bool keep); // coop-p2controls: DunMoveChara's quick change lock-on, split out (movechara.cpp)
  void QuickChangeLockOnBack();
@@ -76,7 +63,7 @@ index 5b6c5e6..bb8c045 100644
  } // namespace dc::game
  
  void CoopCharaWheelMark(int chara, float x, float y, int alpha); // coop_hud.cpp: the 1P/2P marks retail's ring draws (coop-swapmenulook)
-@@ -489,6 +490,15 @@ bool SelectOpens(Wheel &w, std::uint16_t buttons, std::uint16_t pressed, coop::P
+@@ -489,6 +490,15 @@
  // coop-dpadwheel (Jep 11-17: "D-pad Down opens the character wheel, the same ring Select opens; D-pad Up stays the element ring"):
  // the player's D-pad Down press, with their own Character Quick Select on (game.chara_quick_select, on by default; off: the
  // game's D-pad Down, which does nothing on a floor). Every copy alike (the agreed pads, each player's own option row).
@@ -92,7 +79,7 @@ index 5b6c5e6..bb8c045 100644
  bool DownOpens(std::uint16_t pressed, const InputPadState &pad, coop::PlayerNum player) {
      if ((pressed & kInputDown) == 0 || (pad.buttons & kInputSelect) != 0) {
          return false;
-@@ -851,7 +861,7 @@ void CloseWheelForPause(coop::MaybePlayer player) {
+@@ -851,7 +861,7 @@
  bool StepPlayerWheel(const InputPadState &pad) {
      Wheel        &w = g_wheels[0];
      SoundOwner    sound(1); // coop-menuse
@@ -101,7 +88,7 @@ index 5b6c5e6..bb8c045 100644
      const bool    stale = w.stepped < NetplayLinkTick() - 1;
  
      w.held = pad.buttons;
-@@ -1043,6 +1053,7 @@ bool StepWheel(const InputPadState &pad) {
+@@ -1043,6 +1053,7 @@
      SoundOwner            sound(player); // coop-menuse: its player's wheel
  
      std::uint16_t pressed = pad.buttons & ~CurWheel().held;
@@ -109,7 +96,7 @@ index 5b6c5e6..bb8c045 100644
      // coop-wheelcrash: her Select opens it (Jep's 2026-10-27 playtest: "P2 pressing Select no longer opens her wheel").
      const bool    select = SelectOpens(CurWheel(), pad.buttons, pressed, player);
  
-@@ -1203,7 +1214,7 @@ void CloseElementRing(coop::PlayerNum player, const char *how, std::uint16_t hel
+@@ -1203,7 +1214,7 @@
  void StepElementRing(coop::PlayerNum player, const InputPadState &pad) {
      Wheel        &w = g_wheels[player.slot()];
      SoundOwner    sound(player); // coop-menuse: its sounds are its player's
@@ -118,7 +105,7 @@ index 5b6c5e6..bb8c045 100644
  
      g_ring_held[player.slot()] = pad.buttons;
      if (!w.open) {
-@@ -1330,7 +1341,7 @@ void OpenPlayerTown() {
+@@ -1330,7 +1341,7 @@
  void StepPlayerTownWheel(const InputPadState &pad) {
      Wheel        &w = g_wheels[0];
      SoundOwner    sound(1);
@@ -127,7 +114,7 @@ index 5b6c5e6..bb8c045 100644
  
      g_town_p1_held = pad.buttons;
      if (!w.open) {
-@@ -1562,6 +1573,7 @@ bool StepTownWheel(const InputPadState &pad, int loaded) {
+@@ -1562,6 +1573,7 @@
      const int             port = player.slot();
      SoundOwner            sound(player); // coop-menuse
      std::uint16_t pressed = pad.buttons & ~CurWheel().held;
@@ -135,11 +122,9 @@ index 5b6c5e6..bb8c045 100644
  
      CurWheel().held = pad.buttons;
  
-diff --git a/port/src/coop/netplay.cpp b/port/src/coop/netplay.cpp
-index 5ef5c28..6dc6789 100644
 --- a/port/src/coop/netplay.cpp
 +++ b/port/src/coop/netplay.cpp
-@@ -3998,6 +3998,10 @@ void NetplayTakeAnswerPress(coop::MaybePlayer player, std::uint16_t buttons) {
+@@ -3998,6 +3998,10 @@
      StripAnswerTaken();
  }
  
@@ -150,7 +135,7 @@ index 5ef5c28..6dc6789 100644
  bool NetplayPlayerPad(coop::MaybePlayer player, InputPadState &out) {
      if (!g_link.up || player.none()) {
          return false;
-@@ -4006,6 +4010,10 @@ bool NetplayPlayerPad(coop::MaybePlayer player, InputPadState &out) {
+@@ -4006,6 +4010,10 @@
      if (!NetplayMutated("answer_press_reaches_game")) {
          out.buttons &= (std::uint16_t) ~g_answer_taken[player.get().slot()]; // coop-hookpads
      }
@@ -161,11 +146,9 @@ index 5ef5c28..6dc6789 100644
      return true;
  }
  
-diff --git a/port/src/coop/netplay_cmd.hpp b/port/src/coop/netplay_cmd.hpp
-index 592fb1d..69e2966 100644
 --- a/port/src/coop/netplay_cmd.hpp
 +++ b/port/src/coop/netplay_cmd.hpp
-@@ -40,6 +40,7 @@ enum NetCommandKind : std::uint8_t {
+@@ -40,6 +40,7 @@
      kCmdDialogPick = 16, // coop-pt1111e: a pointer's click on a dialog framework choice: b = the choice + 1, selected in the clicker's session on every copy (coop_town.cpp)
      kCmdSetting = 17, // coop-soakjoin: player 1's change of a shared setting (one of netplay_hello's adopted keys) while linked: a = the key, c = its
                        // value; every copy runs by it from that tick (netplay.cpp ApplySetting)
@@ -173,7 +156,7 @@ index 592fb1d..69e2966 100644
      kCmdOwnOptions = 18, // coop-settings: the sender's own Element Quick Select, Swap Keeps Lock-On and QTE Always Win: a = their bits (1, 2, 4);
                           // every copy sets that player's row from that tick (netplay.cpp ApplyOwnOptions)
      kCmdFishBuy = 19, // coop-fishpools2: a buy at the fishing exchange claimed: b = the item, c = its price; granted or refused on every copy (coop_inventory.cpp)
-@@ -151,6 +152,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
+@@ -151,6 +152,7 @@
          case kCmdQuestion:     // (a question between players of that group, as the next two: every copy has to have the answer, so none does)
          case kCmdStarTrade:
          case kCmdHostlessCall:
@@ -181,8 +164,6 @@ index 592fb1d..69e2966 100644
              break;
      }
      return CommandEnd::kOver;
-diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
-index d382a0d..e484a2e 100644
 --- a/port/src/game/dun/gameloop.cpp
 +++ b/port/src/game/dun/gameloop.cpp
 @@ -61,6 +61,7 @@
@@ -193,7 +174,7 @@ index d382a0d..e484a2e 100644
  #include "gfx/gfx.hpp"
  #include "healeffect.hpp"
  #include "hit_machingun_effect.hpp"
-@@ -2116,6 +2117,7 @@ void Draw_MainUnit() {
+@@ -2116,6 +2117,7 @@
          TexManager.ReloadTexture(Vif1Packet, 0x1D);
          NowWeapon->Draw();
      }
@@ -201,8 +182,6 @@ index d382a0d..e484a2e 100644
  
      MGSetAmbient(saved_ambient);
      sceVu0CopyMatrix(light, saved_light);
-diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
-index b236924..1f1f329 100644
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
 @@ -58,6 +58,7 @@
@@ -213,14 +192,12 @@ index b236924..1f1f329 100644
  #include "gfx/gfx.hpp"
  #include "input/camera_zoom.hpp"
  #include "input/mouse_look.hpp"
-@@ -3522,4 +3523,5 @@ void EditMainDraw() {
+@@ -3522,4 +3523,5 @@
                  const auto draw_start = draw_trace.Start();
 +                InstrumentLookDraw(CoopTownSkinsToan() ? nullptr : Chara); // Instruments mod: what he plays, in his hands (not when he isn't drawn)
                  // coop-worlds: player 2's copy apart draws her in Toan's place, so Toan himself is not drawn.
                  // coop-warplight: and in his place in the order too: before the event's characters (an event's escape.chr light
                  // drawn without depth over the player, as retail draws Toan first), not after them.
-diff --git a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
-index 7b99339..b1ce892 100644
 --- a/port/src/game/gamepad.cpp
 +++ b/port/src/game/gamepad.cpp
 @@ -23,6 +23,7 @@
@@ -231,7 +208,7 @@ index 7b99339..b1ce892 100644
  
  namespace dc::game {
  
-@@ -231,6 +232,9 @@ int read_pad(PAD_STATUS *status, int port, int slot) {
+@@ -231,6 +232,9 @@
              status->extended_id = 0;
              std::copy(std::begin(kAligned), std::end(kAligned), status->actuator);
          }
@@ -241,7 +218,7 @@ index 7b99339..b1ce892 100644
          return 0;
      }
  
-@@ -346,6 +350,10 @@ int read_pad(PAD_STATUS *status, int port, int slot) {
+@@ -346,6 +350,10 @@
          status->right_x = 128;
      }
  
@@ -252,8 +229,6 @@ index 7b99339..b1ce892 100644
      return 0;
  }
  
-diff --git a/port/src/game/gameutil.cpp b/port/src/game/gameutil.cpp
-index f4ef0ff..3424138 100644
 --- a/port/src/game/gameutil.cpp
 +++ b/port/src/game/gameutil.cpp
 @@ -39,6 +39,7 @@
@@ -264,7 +239,7 @@ index f4ef0ff..3424138 100644
  
  namespace dc::game {
  
-@@ -554,6 +555,7 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
+@@ -554,6 +555,7 @@
          for (list = motion->proc_list; list != nullptr;) {
              list = MotionProc(frame, state, list);
          }
@@ -272,18 +247,6 @@ index f4ef0ff..3424138 100644
 +        InstrumentPoseMotion(frame); // Instruments mod: his arms hold the instrument
  
          if (state->look_at != 0) {
-             if (state->look_target != nullptr) {
-@@ -578,6 +580,7 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
-     for (list2 = motion->proc_list; list2 != nullptr;) {
-         list2 = MotionProc(frame, state, list2);
-     }
-     ModAnimationApply(frame, motion, state);
-+    InstrumentPoseMotion(frame); // Instruments mod
- 
-     if (state->look_at != 0) {
-         if (state->look_target != nullptr) {
-diff --git a/port/src/game/instrument.cpp b/port/src/game/instrument.cpp
-index 89be15a..2d4536b 100644
 --- a/port/src/game/instrument.cpp
 +++ b/port/src/game/instrument.cpp
 @@ -35,6 +35,8 @@
@@ -295,7 +258,7 @@ index 89be15a..2d4536b 100644
  
  namespace dc::game {
  
-@@ -88,11 +90,30 @@ struct Instrument {
+@@ -88,11 +90,30 @@
      std::string holds;   // what Toan holds (look.json family)
  };
  
@@ -328,7 +291,7 @@ index 89be15a..2d4536b 100644
  
      const audio::Bank                 *bank_seen = nullptr;
      std::shared_ptr<const audio::Bank> bank; // held while bound to the port
-@@ -112,7 +133,7 @@ struct State {
+@@ -112,7 +133,7 @@
      std::array<int, kNoteKeys> pad_note{};
      std::array<int, kNoteKeys> key_note{};
      std::array<bool, kWheel>   key_chord{};
@@ -337,7 +300,7 @@ index 89be15a..2d4536b 100644
      bool                       stick_armed = true;
      bool                       stick_chord = false; // the left stick holds the chord (not a number key)
      bool                       touching = false;
-@@ -130,17 +151,16 @@ struct State {
+@@ -130,17 +151,16 @@
      int                        slot = 0;   // the sound slot of the music he plays along with
  
      bool                         town = false, dungeon = false;
@@ -362,7 +325,7 @@ index 89be15a..2d4536b 100644
      std::vector<std::pair<int, int>> flourish;   // {frame, note}: on when positive, off when negative
  } S;
  
-@@ -374,6 +394,7 @@ void UseCurrent() {
+@@ -374,6 +394,7 @@
  
  // Shows the current instrument in Toan's hands, or none while put away.
  void ShowHeld() {
@@ -370,7 +333,7 @@ index 89be15a..2d4536b 100644
      InstrumentLookSet(S.out && !S.instruments.empty() ? S.instruments[S.current].holds.c_str() : nullptr);
  }
  
-@@ -599,6 +620,9 @@ bool Repeat(bool held, int &frames) {
+@@ -599,6 +620,9 @@
  }
  
  void Keyboard() {
@@ -380,7 +343,7 @@ index 89be15a..2d4536b 100644
      if (Pressed("P", S.toggle_key)) {
          if (S.out) {
              PutAway();
-@@ -684,6 +708,9 @@ void Draw() {
+@@ -684,6 +708,9 @@
          }
          return;
      }
@@ -390,7 +353,7 @@ index 89be15a..2d4536b 100644
      // The chord wheel, bottom right: the slot the stick (or number key) holds is lit.
      constexpr int   kCx = 560, kCy = 362, kRadius = 50;
      ui::TrackerWindow::DrawDark(kCx - 74, kCy - 74, 148, 44 + (148 - 44) * 16 / 22, 0x70);
-@@ -760,16 +787,44 @@ void Flourish(std::initializer_list<int> degrees) {
+@@ -760,16 +787,44 @@
  
  // How a note or strum sits with the music's beat: on a beat or half beat it fills the harmony, off it drains a little.
  // In a town, playing well in time draws tips from whoever is listening.
@@ -437,7 +400,7 @@ index 89be15a..2d4536b 100644
                                              0xFFFF - static_cast<int>(status.money)});
              if (tip > 0) {
                  status.money = static_cast<u16>(status.money + tip);
-@@ -848,21 +903,22 @@ void Sing(int index) {
+@@ -848,21 +903,22 @@
  void Heard(int note) {
      Timed();
      if (S.frames - S.heard_frame > 150) {
@@ -467,7 +430,7 @@ index 89be15a..2d4536b 100644
              Sing(i);
              return;
          }
-@@ -874,8 +930,8 @@ int Matched(const Song &song) {
+@@ -874,8 +930,8 @@
      if (S.frames - S.heard_frame > 150) {
          return 0;
      }
@@ -478,7 +441,7 @@ index 89be15a..2d4536b 100644
                         [](int want, int got) { return want % 7 == got; })) {
              return k;
          }
-@@ -918,7 +974,7 @@ void StepSongs() {
+@@ -918,7 +974,7 @@
  // The songbook, left: the songs he knows, their notes as the keys (or numbers, on the pad) that play them, lit as
  // they are played; above, the harmony meter.
  void DrawSongbook() {
@@ -487,7 +450,7 @@ index 89be15a..2d4536b 100644
          return;
      }
      constexpr int kX = 8, kY = 150, kW = 210;
-@@ -983,6 +1039,18 @@ void InstrumentFrame(bool town, bool dungeon) {
+@@ -983,6 +1039,18 @@
      if (S.out && !may_play) {
          PutAway(); // an event, a menu or a new place took over
      }
@@ -506,7 +469,7 @@ index 89be15a..2d4536b 100644
      Keyboard();
      if (g_midi_played.exchange(false) && S.out) {
          InstrumentLookPlayed();
-@@ -993,6 +1061,9 @@ void InstrumentFrame(bool town, bool dungeon) {
+@@ -993,6 +1061,9 @@
          midi.swap(g_midi_notes);
      }
      for (const int note : midi) { // a key's note in the scale, any octave, is heard as that note of the scale
@@ -516,7 +479,7 @@ index 89be15a..2d4536b 100644
          const auto at = std::ranges::find(Scale(), ((note - S.tonic) % 12 + 12) % 12);
          if (S.out && at != Scale().end()) {
              Heard(static_cast<int>(at - Scale().begin()));
-@@ -1013,6 +1084,10 @@ void InstrumentFrame(bool town, bool dungeon) {
+@@ -1013,6 +1084,10 @@
      DrawSongbook();
  }
  
@@ -527,7 +490,7 @@ index 89be15a..2d4536b 100644
  void InstrumentPad(PAD_STATUS *status) {
      const int buttons = status->button;
      const int pressed = buttons & ~S.pad_prev;
-@@ -1061,7 +1136,7 @@ void InstrumentPad(PAD_STATUS *status) {
+@@ -1061,7 +1136,7 @@
              S.stick_armed = true;
          }
          float tx = 0, ty = 0;
@@ -536,11 +499,9 @@ index 89be15a..2d4536b 100644
              if (!S.touching) {
                  S.touch_anchor = ty;
              } else if (std::abs(ty - S.touch_anchor) > 0.12f) {
-diff --git a/port/src/game/sound.cpp b/port/src/game/sound.cpp
-index 9bbba86..8c3791e 100644
 --- a/port/src/game/sound.cpp
 +++ b/port/src/game/sound.cpp
-@@ -49,6 +49,9 @@ struct PendingBank {
+@@ -49,6 +49,9 @@
  } g_bank;
  
  std::array<std::shared_ptr<audio::Bank>, kSlots>                                  g_slot_banks;
@@ -550,7 +511,7 @@ index 9bbba86..8c3791e 100644
  std::array<std::array<std::shared_ptr<audio::SqFile>, kSequencesPerSlot>, kSlots> g_slot_sequences;
  
  // Effect messages are held until Step() sends them.
-@@ -187,6 +190,12 @@ int TransHdBdData(const std::uint8_t *hd, int hd_size, const std::uint8_t *bd, i
+@@ -187,6 +190,12 @@
          return -1;
      }
      g_bank.bank = audio::Bank::Create({hd, static_cast<std::size_t>(hd_size)}, {bd, static_cast<std::size_t>(bd_size)});
@@ -563,7 +524,7 @@ index 9bbba86..8c3791e 100644
      g_bank.bd_size = bd_size;
      if (g_bank.bank == nullptr) {
          std::printf("sound: unreadable HD bank (%d bytes)\n", hd_size);
-@@ -202,6 +211,7 @@ int TransHdBdData(const std::uint8_t *hd, int hd_size, const std::uint8_t *bd, i
+@@ -202,6 +211,7 @@
  void FreeSlot(int slot) {
      MIDI_PORT &state = midi_state.port[slot];
      g_slot_banks[slot].reset();
@@ -571,7 +532,7 @@ index 9bbba86..8c3791e 100644
      state.bank = nullptr;
      for (auto &sequence : g_slot_sequences[slot]) {
          sequence.reset();
-@@ -211,6 +221,7 @@ void FreeSlot(int slot) {
+@@ -211,6 +221,7 @@
  
  void TakeBank(int slot) {
      g_slot_banks[slot] = g_bank.bank;
@@ -579,7 +540,7 @@ index 9bbba86..8c3791e 100644
      midi_state.port[slot].bank = g_bank.bank.get();
  }
  
-@@ -1040,4 +1051,24 @@ void SoundCoopVoice(int set_no, int bank, int program, int pan, int volume) {
+@@ -1040,4 +1051,24 @@
      g_effect_queue.push_back({port, true, 0, {0xFD, 0x10, 0, static_cast<std::uint8_t>(program), 0, 0x7F, 0}});
  }
  
@@ -604,18 +565,12 @@ index 9bbba86..8c3791e 100644
 +}
 +
  } // namespace dc::game
-diff --git a/tools/kazarov/include/audio/mixer.hpp b/tools/kazarov/include/audio/mixer.hpp
-index 1c1e3ba..64fe60d 100644
 --- a/tools/kazarov/include/audio/mixer.hpp
 +++ b/tools/kazarov/include/audio/mixer.hpp
-@@ -60,6 +60,14 @@ public:
+@@ -64,6 +64,10 @@
+     // per beat; false when it plays none.
+     bool SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const;
  
-     bool IsPlaying(int port) const;
- 
-+    // Instruments mod: where the sequence on port is, ticks played (loops included), ticks per beat and microseconds
-+    // per beat; false when it plays none.
-+    bool SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const;
-+
 +    // Instruments mod: a gain over the port's volume, 0 to 1, that the game's own volume and fades never touch (the
 +    // music fades away while the player plays).
 +    void SetDuck(int port, float gain);
@@ -623,7 +578,7 @@ index 1c1e3ba..64fe60d 100644
      // 0 to 256, 256 at full scale.
      void SetVolume(int port, int volume);
  
-@@ -123,6 +131,7 @@ private:
+@@ -127,6 +131,7 @@
          Sequencer                                       sequencer;
          std::array<Channel, kChannels>                  channels;
          int                                             volume = 0;
@@ -631,36 +586,18 @@ index 1c1e3ba..64fe60d 100644
          int                                             attribute = 0;
          int                                             effect_volume = 127;
          int                                             effect_pan = 64;
-diff --git a/tools/kazarov/include/audio/sequencer.hpp b/tools/kazarov/include/audio/sequencer.hpp
-index b696a5c..401224d 100644
---- a/tools/kazarov/include/audio/sequencer.hpp
-+++ b/tools/kazarov/include/audio/sequencer.hpp
-@@ -55,6 +55,9 @@ public:
-     // Sequence ticks dispatched since the rewind, loops included.
-     std::uint64_t Tick() const { return tick_; }
- 
-+    // Instruments mod: the song's ticks per beat.
-+    int Division() const { return division_; }
-+
-     void SetTraceName(int port) { trace_port_ = port; }
- 
- private:
-diff --git a/tools/kazarov/include/platform/input.hpp b/tools/kazarov/include/platform/input.hpp
-index cd9599f..8193d98 100644
 --- a/tools/kazarov/include/platform/input.hpp
 +++ b/tools/kazarov/include/platform/input.hpp
-@@ -404,3 +404,6 @@ std::string InputPadGlyphAction(std::string_view action);
+@@ -404,3 +404,6 @@
  // has just bound it keeps swallowing input until it is let go, so the press that made the binding
  // does not also act on the action it was given to.
  bool InputBindSourceHeld(std::string_view name);
 +
 +// Instruments mod: pad 0's first touchpad finger, x and y from 0 to 1 (y downward); false while untouched.
 +bool InputTouchFinger(float &x, float &y);
-diff --git a/tools/kazarov/src/cpp/audio/mixer.cpp b/tools/kazarov/src/cpp/audio/mixer.cpp
-index 26b1f74..afd3764 100644
 --- a/tools/kazarov/src/cpp/audio/mixer.cpp
 +++ b/tools/kazarov/src/cpp/audio/mixer.cpp
-@@ -573,7 +573,7 @@ void Mixer::UpdateVoices() {
+@@ -573,7 +573,7 @@
              continue;
          }
          const Port &port = ports_[voice.port];
@@ -669,7 +606,7 @@ index 26b1f74..afd3764 100644
          double      pitch = voice.base_pitch;
          int         pan = voice.base_pan;
          if (voice.effect) {
-@@ -628,7 +628,7 @@ void Mixer::RenderStreams(float *out, int frames) {
+@@ -628,7 +628,7 @@
          const std::int64_t loop_end = track.loop_end > 0 ? std::min(track.loop_end, length) : length;
          const std::int64_t loop_start = std::clamp<std::int64_t>(track.loop_start, 0, std::max<std::int64_t>(0, loop_end - 1));
          const double       step = static_cast<double>(track.rate) / rate_;
@@ -678,25 +615,10 @@ index 26b1f74..afd3764 100644
          for (int i = 0; i < frames; ++i) {
              if (port.stream_position >= loop_end) {
                  if (!track.loop) {
-@@ -717,4 +717,27 @@ Mixer &DefaultMixer() {
-     return *mixer;
+@@ -732,4 +732,12 @@
+     return division > 0 && tempo > 0;
  }
  
-+bool Mixer::SongClock(int port, std::uint64_t &ticks, int &division, std::uint32_t &tempo) const {
-+    if (!ValidPort(port)) {
-+        return false;
-+    }
-+    std::lock_guard lock(mutex_);
-+    const Sequencer &sequencer = ports_[port].sequencer;
-+    if (ports_[port].stream != nullptr || !sequencer.Playing()) {
-+        return false;
-+    }
-+    ticks = sequencer.Tick();
-+    division = sequencer.Division();
-+    tempo = sequencer.Tempo();
-+    return division > 0 && tempo > 0;
-+}
-+
 +void Mixer::SetDuck(int port, float gain) {
 +    if (!ValidPort(port)) {
 +        return;
@@ -706,11 +628,9 @@ index 26b1f74..afd3764 100644
 +}
 +
  } // namespace audio
-diff --git a/tools/kazarov/src/cpp/platform/input.cpp b/tools/kazarov/src/cpp/platform/input.cpp
-index 15ba361..f9d54c4 100644
 --- a/tools/kazarov/src/cpp/platform/input.cpp
 +++ b/tools/kazarov/src/cpp/platform/input.cpp
-@@ -1925,3 +1925,10 @@ InputKeyboardMovement InputGetKeyboardMovement() {
+@@ -1925,3 +1925,10 @@
      }
      return move;
  }

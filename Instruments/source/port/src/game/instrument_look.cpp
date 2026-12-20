@@ -649,11 +649,15 @@ namespace {
 // keeps the game's pose saved, so nothing piles up (as Dev Tools' fly pose).
 Posed *Take(CFrame *body, const char *name) {
     Posed &posed = L.posed[name];
-    if (posed.frame == nullptr) {
+    if (posed.frame == nullptr || posed.taken != L.step) { // looked up at each step: a body loaded anew can stand at the last one's address, its bones elsewhere
         char text[32];
         std::snprintf(text, sizeof(text), "%s", name);
-        posed.frame = body->SearchFrame(text);
-        if (posed.frame == nullptr) {
+        CFrame *now = body->SearchFrame(text);
+        if (now != posed.frame) {
+            posed = {};
+            posed.frame = now;
+        }
+        if (now == nullptr) {
             return nullptr;
         }
     }
