@@ -1,0 +1,25 @@
+--- a/port/src/render/character_look.cpp
++++ b/port/src/render/character_look.cpp
+@@ -45,3 +45,7 @@
++namespace dc::game {
++float CharacterRain(int town); // Weather mod, render/weather.cpp
++}
++
+ namespace dc::render {
+ 
+ using dc::game::RenderInfo;
+@@ -101,1 +105,4 @@
+-float Rain() { return 0.0f; }
++float Rain() {
++    using namespace dc::game;
++    return mode == GAME_MODE_EDIT && EdInteriorFlag == 0 ? CharacterRain(MapNo) : 0.0f;
++}
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -2536,1 +2536,6 @@
++// Character Overhaul mod: the rain falling on whoever stands in a town, 0..1.
++float CharacterRain(int town) {
++    return InTown(town) ? std::clamp(Current(town).wet * (1.0f - Current(town).snow) * 1.6f, 0.0f, 1.0f) : 0.0f;
++}
++
+ // The sky over the game's painted one: drifting clouds lit by the hour, an overcast in bad weather (pale before

@@ -1,0 +1,363 @@
+--- a/tools/kazarov/include/gfx/gfx.hpp
++++ b/tools/kazarov/include/gfx/gfx.hpp
+@@ -256,1 +256,9 @@
+ inline constexpr TextureHandle kNullTexture = 0;
++
++// Character Overhaul mod (shaders/figure.glsl): a mesh drawn with its own materials; its maps go by texture slot.
++inline constexpr uint32_t kMeshFigure = 1u << 28;
++inline uint32_t           TextureSlot(TextureHandle handle) { return handle & 0xFFFFu; }
++bool                      FigureMapsSupported(); // the device has the bindless textures and block compression they need
++bool                      FigurePacked();        // a shader pack lights the scene: a figure leaves its light to it
++void                      SetFigurePacked(bool on);
++
+@@ -264,3 +272,4 @@
+     Rgba8,
+     Index8,
++    Bc7, // Character Overhaul mod: blocks of 4x4 texels, 16 bytes each; whole mips only, when FigureMapsSupported
+ };
+--- a/tools/kazarov/src/cpp/gfx/renderer.cpp
++++ b/tools/kazarov/src/cpp/gfx/renderer.cpp
+@@ -539,1 +539,3 @@
+     g.depth_bounds = supported.depthBounds == VK_TRUE;
++    features.features.textureCompressionBC = supported.textureCompressionBC; // Character Overhaul mod
++    g.block_textures = supported.textureCompressionBC == VK_TRUE;
+--- a/tools/kazarov/include/gfx/context.hpp
++++ b/tools/kazarov/include/gfx/context.hpp
+@@ -468,1 +468,2 @@
++    bool                          block_textures = false; // Character Overhaul mod: BC7 pictures
+     bool                          depth_bounds = false; // the device's depthBounds feature is enabled
+--- a/tools/kazarov/src/cpp/gfx/draw.cpp
++++ b/tools/kazarov/src/cpp/gfx/draw.cpp
+@@ -1627,3 +1627,9 @@
++        g.counters.descriptor_binds++;
++        // Character Overhaul mod: the fragment shader 2D draws share with meshes names set 1 (figure.glsl), so one must be
++        // bound before the first mesh too. Nothing reads this record.
++        g.bound_constants.layout = g.pipeline_layout;
++        g.bound_constants.set = AllocateConstantRecord(sizeof(MeshConstants)).set;
++        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.pipeline_layout, 1, 1, &g.bound_constants.set, 0, nullptr);
+         g.counters.descriptor_binds++;
+     }
+     vkCmdSetFrontFace(cmd, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+--- a/tools/kazarov/src/cpp/gfx/resources.cpp
++++ b/tools/kazarov/src/cpp/gfx/resources.cpp
+@@ -39,2 +39,8 @@
++// Character Overhaul mod: block-compressed pictures
++bool IsBlocks(TextureFormat format) { return format == TextureFormat::Bc7; }
++
+ VkFormat VulkanFormat(TextureFormat format) {
++    if (IsBlocks(format)) {
++        return VK_FORMAT_BC7_UNORM_BLOCK;
++    }
+     return format == TextureFormat::Index8 ? VK_FORMAT_R8_UNORM : kColorFormat;
+@@ -702,8 +708,18 @@
+-        ClearImage(UploadCommands(), texture.image, VkClearColorValue{});
++        if (IsBlocks(desc.format)) { // cannot be cleared; its mips follow at once
++            ToRest(UploadCommands(), texture.image);
++        } else {
++            ClearImage(UploadCommands(), texture.image, VkClearColorValue{});
++        }
+         WriteTextureDescriptor(slot, texture.image.view);
+         handle = MakeHandle(texture.generation, slot);
+     });
+     return handle;
+ }
+ 
++bool FigureMapsSupported() { return g.bindless && g.block_textures; }
++
++static std::atomic<bool> g_figure_packed = false; // a shader pack is on (patches/with/Shader Packs sets it)
++bool                     FigurePacked() { return g_figure_packed; }
++void                     SetFigurePacked(bool on) { g_figure_packed = on; }
++
+ TextureHandle CreatePalette() { return CreateTexture(TextureDesc{256, 1, TextureFormat::Rgba8, 1, true}); }
+@@ -833,3 +849,5 @@
+-    uint32_t texel = TexelSize(texture->desc.format);
+-    uint32_t stride = (row_length ? row_length : w) * texel;
+-    uint32_t row = w * texel;
++    const bool     blocks = IsBlocks(texture->desc.format);
++    const uint32_t rows = blocks ? (h + 3) / 4 : h; // rows of blocks, for a compressed picture
++    uint32_t       texel = blocks ? 4 : TexelSize(texture->desc.format);
++    uint32_t       stride = blocks ? (w + 3) / 4 * 16 : (row_length ? row_length : w) * texel;
++    uint32_t       row = blocks ? stride : w * texel;
+@@ -838,2 +856,2 @@
+-                                 std::pmr::vector<uint8_t>(static_cast<size_t>(row) * h, RecordingResource())};
+-        for (uint32_t i = 0; i < h; i++) {
++                                 std::pmr::vector<uint8_t>(static_cast<size_t>(row) * rows, RecordingResource())};
++        for (uint32_t i = 0; i < rows; i++) {
+@@ -848,1 +866,1 @@
+-        TransientSpan staging = AllocateStaging(static_cast<VkDeviceSize>(row) * h);
++        TransientSpan staging = AllocateStaging(static_cast<VkDeviceSize>(row) * rows);
+@@ -855,2 +873,2 @@
+         bool       opaque = inspect_alpha;
+-        for (uint32_t i = 0; i < h; i++) {
++        for (uint32_t i = 0; i < rows; i++) {
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
+@@ -57,1 +57,4 @@
++// Character Overhaul mod: lit per pixel with its own materials (figure.glsl); the vertex colour's red is how open it is.
++const uint kFigure      = 1u << 28;
++
+ // A byte colour (0..255 as 0..1) read as a modulation with 0x80 as 1.0.
+@@ -62,1 +65,4 @@
+ layout(location = 2) out vec4 v_fog;
++// Character Overhaul mod: object-space normal; object-space position and how open the point is (w; -1: not a figure).
++layout(location = 11) out vec4 v_figure;
++layout(location = 12) out vec4 v_figure_at;
+@@ -104,1 +110,3 @@
+     v_color = clamp(vec4(color, alpha) / kModulate, 0.0, 1.0);
++    v_figure    = vec4(a_normal, 0.0);
++    v_figure_at = vec4(a_position, (flags & (kFigure | kShadow)) == kFigure ? a_color.r : -1.0);
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
+@@ -28,1 +28,4 @@
+ layout(location = 2) out vec4 v_fog;
++// Character Overhaul mod: object-space normal; object-space position and how open the point is (w; -1: not a figure).
++layout(location = 11) out vec4 v_figure;
++layout(location = 12) out vec4 v_figure_at;
+@@ -33,1 +36,2 @@
+     v_color     = a_color;
++    v_figure = v_figure_at = vec4(-1.0); // not a figure
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
+@@ -109,1 +109,4 @@
+ layout(location = 2) out vec4 v_fog;
++// Character Overhaul mod: object-space normal; object-space position and how open the point is (w; -1: not a figure).
++layout(location = 11) out vec4 v_figure;
++layout(location = 12) out vec4 v_figure_at;
+@@ -249,1 +252,2 @@
+     v_uv = uv;
++    v_figure = v_figure_at = vec4(-1.0); // not a figure
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
+@@ -49,1 +49,4 @@
+ layout(location = 2) in vec4 v_fog;
++// Character Overhaul mod: object-space normal; object-space position and how open the point is (w; -1: not a figure).
++layout(location = 11) in vec4 v_figure;
++layout(location = 12) in vec4 v_figure_at;
+@@ -154,2 +157,6 @@
++#ifndef KZ_BOUND_TEXTURES
++#include "figure.glsl" // Character Overhaul mod
++#endif
++
+ void main() {
+     // Alpha is carried in GS units over 128 (1.0 = 0x80) so the alpha test and blend factor see
+@@ -162,1 +169,6 @@
+         color  = vec4(t.rgb * v_color.rgb * kModulate, t.a * v_color.a * kModulate);
++#ifndef KZ_BOUND_TEXTURES
++        if (v_figure_at.w > -0.5) { // Character Overhaul mod
++            color.rgb = FigureColor(t.rgb);
++        }
++#endif
+--- a/port/src/render/draw3d.hpp
++++ b/port/src/render/draw3d.hpp
+@@ -252,1 +252,3 @@
+     bool                                vertex_colour = false;              /**< Whether vertices carry their own colour. */
++    std::shared_ptr<struct CharacterLook> fine;                             /**< Character Overhaul mod: its fine mesh, or null. */
++    const struct CharacterLook           *look = nullptr;                   /**< Character Overhaul mod: set on a fine mesh itself. */
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -108,1 +108,3 @@
++void CharacterLookFrame(); // Character Overhaul mod
+ void Draw3DSweepVisuals() {
++    CharacterLookFrame();
+@@ -265,1 +267,5 @@
+                 binding.filter = (tex1 >> 5) & 1 ? gfx::Filter::Linear : gfx::Filter::Nearest;
++                if (visual.look != nullptr && !projected) { // Character Overhaul mod, render/character_look.cpp
++                    void CharacterLookStrip(const Draw3DVisual &, std::string_view, gfx::MeshConstants &, gfx::TextureBinding &, const float[4][4], const RenderInfo &);
++                    CharacterLookStrip(visual, strip.texture_name, constants, binding, model, info);
++                }
+--- a/port/src/game/visualvu1.cpp
++++ b/port/src/game/visualvu1.cpp
+@@ -20,1 +20,2 @@
++#include "render/character_look.hpp" // Character Overhaul mod
+ #include "render/draw3d.hpp"
+@@ -681,1 +682,1 @@
+-        Draw3DDrawVisual(*visual, matrix, *info, program);
++        Draw3DDrawVisual(CharacterLookPick(*visual, visual->fine.get(), matrix, *info), matrix, *info, program);
+@@ -795,3 +796,44 @@
++// Character Overhaul mod: the material a fine mesh's strip of this texture takes from the model.
++CharacterStrip FineStrip(const MdtView &view, std::string_view texture) {
++    int    materials = 0;
++    u_int *index = view.strip;
++    for (int s = 0; s < view.strips; s++) {
++        materials = std::max(materials, static_cast<int>(index[2]) + 1);
++        index += 3 + index[1] * view.stride;
++    }
++    CharacterStrip out;
++    for (int m = 0; m < materials; m++) {
++        if (m > 0 && texture != std::string_view(view.materials[m].texture, strnlen(view.materials[m].texture, 44)) ) {
++            continue; // the first stands in for a texture the model does not name
++        }
++        out = {};
++        out.strip.texture = TexManager.GetTextureHandle(view.materials[m].texture, -1);
++        if (out.strip.texture >= 0) {
++            CTexture *held = TexManager.GetTexture(out.strip.texture);
++            out.strip.texture_name = held->name;
++            out.strip.tex0 = held->tex0;
++            out.strip.tex1 = held->tex1;
++        }
++        TakeMaterial(out.strip, view.materials[m]);
++        UvScale(out.strip, out.su, out.sv);
++    }
++    return out;
++}
++
++// How many points the model's strips reach.
++int PointCount(const MdtView &view) {
++    u_int  most = 0;
++    u_int *index = view.strip;
++    for (int s = 0; s < view.strips; s++) {
++        const u_int count = index[1];
++        index += 3;
++        for (u_int i = 0; i < count; i++, index += view.stride) {
++            most = std::max(most, index[0] + 1);
++        }
++    }
++    return static_cast<int>(most);
++}
++
+ } // namespace
+ 
+ int CVisualVu1::CreateVUdataFromMDT(u_int *block, u_int *data, int /*unknown0*/, int /*unknown1*/) {
+@@ -876,6 +918,7 @@
+     visual.cache_strip_runs_on_finish = true;
+     Draw3DFinishVisual(visual);
++    visual.fine = CharacterLookMatch(view.vertex, PointCount(view), [&](std::string_view texture) { return FineStrip(view, texture); }); // Character Overhaul mod
+     return vu_size;
+ }
+ 
+ // Retail rewrites positions, colours and materials in place after skinning, morphs and material
+@@ -934,1 +977,5 @@
++    if (visual->fine) { // Character Overhaul mod
++        CharacterLookPose(*visual->fine, view.vertex);
++        CharacterLookMaterials(*visual->fine, [&](std::string_view texture) { return FineStrip(view, texture); });
++    }
+     // Record stationary poses too: a display frame needs both ends when animation starts or stops.
+--- a/port/src/game/cloth.cpp
++++ b/port/src/game/cloth.cpp
+@@ -25,1 +25,2 @@
++#include "render/character_look.hpp" // Character Overhaul mod
+ #include "render/draw3d.hpp"
+@@ -880,1 +881,45 @@
++// Character Overhaul mod: the fine cloth over this grid, posed with it, or null for a cloth it has none for.
++namespace {
++CharacterLook *FineCloth(CCloth &cloth, const Draw3DVisual &visual, const float model[4][4]) {
++    static thread_local sceVu0FVECTOR grid[16 * 16];
++    if (visual.strips.empty()) {
++        return nullptr;
++    }
++    auto [look, fresh] = CharacterLookCloth(&cloth, cloth.home[0][0], cloth.home[cloth.num_i - 1][cloth.num_j - 1]);
++    if (fresh) {
++        for (int i = 0; i < cloth.num_i; i++) {
++            for (int j = 0; j < cloth.num_j; j++) {
++                sceVu0CopyVector(grid[i * cloth.num_j + j], cloth.home[i][j]);
++            }
++        }
++        look = CharacterLookMatch(grid, cloth.num_i * cloth.num_j, [&](std::string_view) {
++            CharacterStrip out;
++            out.strip = visual.strips[0];
++            if (out.strip.texture >= 0) {
++                const CTexture *held = TexManager.GetTexture(out.strip.texture);
++                out.strip.texture_name = held->name;
++                if (held->width > 0 && held->height > 0) {
++                    out.su = static_cast<float>(1u << ((held->tex0 >> 26) & 0xF)) / static_cast<float>(held->width);
++                    out.sv = static_cast<float>(1u << ((held->tex0 >> 30) & 0xF)) / static_cast<float>(held->height);
++                }
++            }
++            return out;
++        });
++    }
++    if (look) {
++        sceVu0FMATRIX at, inverse;
++        std::memcpy(at, model, sizeof(at));
++        sceVu0InversMatrix(inverse, at);
++        for (int i = 0; i < cloth.num_i; i++) {
++            for (int j = 0; j < cloth.num_j; j++) {
++                sceVu0FVECTOR point = {cloth.point[i][j][0], cloth.point[i][j][1], cloth.point[i][j][2], 1.0f};
++                sceVu0ApplyMatrix(grid[i * cloth.num_j + j], inverse, point);
++            }
++        }
++        CharacterLookPose(*look, grid);
++    }
++    return look.get();
++}
++} // namespace
++
+ int CCloth::DrawVu1(u_int * /*packet*/, float (* /*matrix*/)[4], RenderInfo *info, VU1_PROGRAM program,
+@@ -887,2 +932,2 @@
+         Draw3DIdentityScope identity(this, kClothResetDistance, true);
+-        Draw3DDrawVisual(*visual, model, *info, program);
++        Draw3DDrawVisual(CharacterLookPick(*visual, FineCloth(*this, *visual, model), model, *info), model, *info, program);
+@@ -1018,2 +1063,3 @@
+     // Cloths live in arenas that are reset without destroying them, so a new cloth may take an old one's address.
+     SettledOn().erase(this);
++    CharacterLookClothGone(this); // Character Overhaul mod
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -70,1 +70,9 @@
++    bool              character_models = true;    /**< video.character_models and so on: the Character Overhaul mod's parts, each on its own. */
++    bool              character_textures = true;
++    bool              character_materials = true;
++    bool              character_motion = true;
++    bool              character_faces = true;
++    bool              character_sway = true;
++    bool              character_weather = true;
++    int               character_detail = 2;       /**< video.character_detail: 0 low to 3 ultra: how far the fine models and large pictures reach. */
+     bool              enhanced_cloth = false;     /**< video.cloth: false runs the PS2's cloth, true also keeps it out of the body. */
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -34,1 +34,13 @@
++// Character Overhaul mod
++constexpr std::pair<const char *, bool Config::*> kCharacterKeys[] = {
++    {"video.character_models", &Config::character_models},
++    {"video.character_textures", &Config::character_textures},
++    {"video.character_materials", &Config::character_materials},
++    {"video.character_motion", &Config::character_motion},
++    {"video.character_faces", &Config::character_faces},
++    {"video.character_sway", &Config::character_sway},
++    {"video.character_weather", &Config::character_weather},
++};
++constexpr const char *kCharacterDetail[4] = {"low", "medium", "high", "ultra"};
++
+ std::string_view Trim(std::string_view text) {
+@@ -612,1 +624,16 @@
++    for (auto [key, field] : kCharacterKeys) { // Character Overhaul mod
++        if (name == key) {
++            return ReadBool(value, config.*field);
++        }
++    }
++    if (name == "video.character_detail") {
++        const std::string detail = value.is_string() ? Lower(value.get<std::string>()) : std::string();
++        for (int i = 0; i < 4; i++) {
++            if (detail == kCharacterDetail[i]) {
++                config.character_detail = i;
++                return true;
++            }
++        }
++        return false;
++    }
+     if (name == "video.cloth") {
+@@ -776,1 +803,5 @@
++    for (auto [key, field] : kCharacterKeys) { // Character Overhaul mod
++        root["video"][key + 6] = config.*field;
++    }
++    root["video"]["character_detail"] = kCharacterDetail[std::clamp(config.character_detail, 0, 3)];
+     root["video"]["cloth"] = config.enhanced_cloth ? "enhanced" : "original";
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -655,4 +655,16 @@
++    // Character Overhaul mod
++    OnOffRow<&Config::character_models>("video.character_models", "Character Models", "\"Character Models\"\nFiner, smooth models of\nthe six who play: hair,\nhands, clothes, gear."),
++    OnOffRow<&Config::character_textures>("video.character_textures", "Character Textures", "\"Character Textures\"\nTheir faces, painted\nanew."),
++    OnOffRow<&Config::character_materials>("video.character_materials", "Character Materials", "\"Character Materials\"\nSkin, cloth, leather and\nmetal each take the\nlight their own way."),
++    OnOffRow<&Config::character_motion>("video.character_motion", "Character Motion", "\"Character Motion\"\nThey breathe while\nthey stand."),
++    OnOffRow<&Config::character_faces>("video.character_faces", "Character Faces", "\"Character Faces\"\nThey blink, and show\nwhat happens to them."),
++    OnOffRow<&Config::character_sway>("video.character_sway", "Hair and Trimmings", "\"Hair and Trimmings\"\nLoose hair trails\nbehind and stirs in\nthe wind."),
++    OnOffRow<&Config::character_weather>("video.character_weather", "Character Weather", "\"Character Weather\"\nRain soaks them and\nthey dry again."),
++    SettingRow("video.character_detail", "Character Detail",
++               "\"Character Detail\"\nHow far off the fine\nmodels and the largest\npictures still show.",
++               [](const Config &) { return 4; }, [](const Config &config) { return config.character_detail; },
++               [](Config &config, int choice) { config.character_detail = choice; }, nullptr, "Low|Medium|High|Ultra"),
+ };
+ 
+ #ifdef __ANDROID__
+ constexpr Row kAndroidDisplayRows[] = {

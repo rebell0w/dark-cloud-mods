@@ -1,0 +1,14 @@
+{
+  "id": "Character Overhaul",
+  "name": "Character Overhaul",
+  "version": "0.2",
+  "author": "rebel",
+  "tags": ["graphics"],
+  "chronicle": "9418a55",
+  "multiplayer": "picture",
+  "description": "Code mod with its own models and painted faces. Toan, Xiao, Goro, Ruby, Ungaga and Osmond made round and smooth for a modern screen, still drawn the way the game draws them: smooth heads, hands and clothes with thickness, eyes and brows painted again, soft light on skin and cloth, blinking and expressions, breathing, loose hair in the wind, and clothes that get wet in the rain and dry again. Nothing about how they play changes: the game's own motions, weapons, hits and speed stay as they are. Eight settings in Options > Display; everything off is the game's own look. Works on its own and with the Weather mod and shader packs. Needs a rebuild (Build & Play), and in co-op a new co-op build for every player.",
+  "requires": [],
+  "load_after": ["Modern Grass & Relief", "Seasons", "Modern Camera", "More Options", "Holstered Weapons", "Weather", "Shader Packs (Iris-style)"],
+  "incompatible": [],
+  "coop": true
+}
