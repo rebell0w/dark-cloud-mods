@@ -1,0 +1,43 @@
+--- a/port/src/render/water_remaster.cpp
++++ b/port/src/render/water_remaster.cpp
+@@ -18,1 +18,2 @@
+ #include "game/editloop.hpp"
++#include "game/world_restoration.hpp" // World Restoration
+@@ -135,1 +136,2 @@
++    reach[0] = dc::game::restoration::PastDocks(reach[0]); // World Restoration
+     return reach[0] <= reach[2];
+@@ -224,1 +225,18 @@
++// World Restoration: water that runs outside the towns, as Queens' canal.
++bool WaterRuns(gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info) {
++    if (!WaterRemastered()) {
++        return false;
++    }
++    const Kind    &kind = *std::ranges::find(kKinds, std::string_view("e03b11"), &Kind::texture);
++    gfx::WaterLook look;
++    std::ranges::copy(kind.shallow, look.shallow);
++    std::ranges::copy(kind.deep, look.deep);
++    look.clarity = kind.clarity;
++    look.waves = kind.waves;
++    Muddy(look);
++    Sky(look, info);
++    gfx::SetWater(constants, model, look);
++    return true;
++}
++
+ // A rippling pond (game/water.cpp): the game's teal, tinted as the place tints it (0x80 plain).
+--- a/port/src/game/world_restoration.cpp
++++ b/port/src/game/world_restoration.cpp
+@@ -35,1 +35,5 @@
+ #include "render/draw3d.hpp"
++
++namespace dc::render {
++bool WaterRuns(gfx::MeshConstants &constants, const float model[4][4], const dc::game::RenderInfo &info); // Water Remaster mod, water_remaster.cpp
++}
+@@ -110,1 +114,1 @@
+-bool WaterLook(const float model[4][4], gfx::MeshConstants &constants) { return (void)model, (void)constants, false; }
++bool WaterLook(const float model[4][4], gfx::MeshConstants &constants) { return render::WaterRuns(constants, model, mgRenderInfo); }
+--- a/tools/kazarov/src/cpp/gfx/shaders/water_remaster.frag
++++ b/tools/kazarov/src/cpp/gfx/shaders/water_remaster.frag
+@@ -244,1 +244,1 @@
+-    if (view.y > 0.0 && steep < 0.5) { // seen from under it: the world above, bent, going to the water's colour at a slant
++    if (view.y > 0.0 && steep < 0.5 && face.y < 0.0) { // seen from under it, not a fall's lip from its foot: the world above, bent, going to the water's colour at a slant

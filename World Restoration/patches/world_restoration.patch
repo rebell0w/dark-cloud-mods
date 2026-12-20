@@ -1,0 +1,19 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -63,1 +63,2 @@
+ #include "framevu1.hpp"
++#include "world_restoration.hpp" // World Restoration
+@@ -2283,1 +2283,2 @@
+             if (EdEventInit(start_event_no, &EdWorkBuffer, EdEventData) != 0) {
++                restoration::SceneStarts(start_event_no); // World Restoration
+@@ -2501,1 +2502,2 @@
+             pEditGround->DrawBaseGround();
++            restoration::Draw(); // World Restoration: the town's outside
+--- a/port/src/game/editground.cpp
++++ b/port/src/game/editground.cpp
+@@ -29,1 +29,2 @@
+ #include "vector3.hpp"
++#include "world_restoration.hpp" // World Restoration
+@@ -1095,1 +1096,2 @@
+                 position[0] = eye[0] + 50.0f * dir[0];
++                position[0] = restoration::PastDocks(position[0] - 320.0f) + 320.0f; // World Restoration

@@ -1,0 +1,25 @@
+{
+  "id": "World Restoration",
+  "name": "World Restoration",
+  "version": "0.2",
+  "author": "rebel",
+  "tags": [
+    "graphics"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "none",
+  "optional": [
+    "Modern Movement",
+    "Open World",
+    "Seasons",
+    "Weather"
+  ],
+  "load_after": [
+    "Open World",
+    "Weather",
+    "Seasons",
+    "Modern Movement",
+    "Water Remaster"
+  ],
+  "description": "Code mod. The towns were only ever built as far as the game's own camera looked. This completes their outsides, each from the town's own stones and pictures, for the game as it is and for Open World alike. First is Queens: its outer walls, towers and gates, the sea wall, moles and lighthouse of its harbour, the road and the travelers' inn before its east gate, the aqueduct that feeds its canal, and on the height behind it what a hundred years have left of the old palace. Nothing of the town itself is touched: its Georama, people, quests and story are as they were. Needs a rebuild (Build & Play)."
+}

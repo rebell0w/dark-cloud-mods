@@ -1,0 +1,12 @@
+--- a/port/src/game/world_restoration.cpp
++++ b/port/src/game/world_restoration.cpp
+@@ -35,1 +35,5 @@
+-#include "render/draw3d.hpp"
++#include "render/draw3d.hpp"
++
++namespace dc::render {
++void WeatherWet(std::string_view texture_name, gfx::MeshConstants &constants, const float model[4][4]); // Weather mod, weather.cpp
++}
+@@ -108,1 +112,1 @@
+-void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { (void)name, (void)model, (void)constants; }
++void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { render::WeatherWet(name, constants, model); }

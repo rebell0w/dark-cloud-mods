@@ -1,0 +1,42 @@
+--- a/port/src/game/world_restoration.cpp
++++ b/port/src/game/world_restoration.cpp
+@@ -32,1 +32,2 @@
+ #include "mglib.hpp"
++#include "open_world.hpp" // Open World
+@@ -110,1 +111,7 @@
++    // Open World: every region stands in the one land.
++    if (const openworld::Place *here = openworld::Here(), *stands = openworld::PlaceOf(region.map); here != nullptr && stands != nullptr) {
++        land = true;
++        at[0] = stands->x - here->x, at[1] = 0.0f, at[2] = stands->z - here->z;
++        return true;
++    }
+     return (MapNo == region.map || MapNo == region.beside) && EdInteriorFlag == 0;
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -47,1 +47,2 @@
+ #include "savedata.hpp"
++#include "world_restoration.hpp" // World Restoration
+@@ -1934,1 +1935,4 @@
+             b.height[p] = Ground(kWest + i * kStep, kNorth + k * kStep, trees[p], inner[p]);
++            for (const Place &place : Places()) { // World Restoration: room for what stands outside the towns
++                restoration::Shape(place.map, kWest + i * kStep - place.x, kNorth + k * kStep - place.z, b.height[p], trees[p]);
++            }
+@@ -2380,1 +2384,2 @@
+     b.started = true;
++    restoration::Shapes(); // World Restoration
+--- a/port/src/game/open_world.cpp
++++ b/port/src/game/open_world.cpp
+@@ -44,1 +44,2 @@
+ #include "ui/framework.hpp"
++#include "world_restoration.hpp" // World Restoration
+@@ -135,2 +136,4 @@
+     if (surface < kSea - 14.0f && Coast(x, z) < 30.0f) {
+-        return true;
++        return std::ranges::none_of(Places(), [&](const Place &place) { // World Restoration: its moles and stages he may walk
++            return restoration::Stands(place.map, x - place.x, z - place.z, kSea);
++        });
+@@ -794,1 +797,4 @@
+     float height = std::max(SurfaceHeight(x, z), kSea);
++    for (const Place &place : Places()) { // World Restoration: over its towers
++        height = std::max(height, restoration::Top(place.map, x - place.x, z - place.z));
++    }

@@ -1,0 +1,17 @@
+--- a/port/src/game/ebattle.cpp
++++ b/port/src/game/ebattle.cpp
+@@ -47,1 +47,2 @@
+ #include "rect.hpp"
++#include "world_restoration.hpp" // World Restoration
+@@ -2602,2 +2603,3 @@
++        poly_count = restoration::WalkPolys(polys, poly_count, kTownPolys, pos); // World Restoration
+     } else {
+         CBoxVu0 box;
+--- a/port/src/game/modern_water.cpp
++++ b/port/src/game/modern_water.cpp
+@@ -32,1 +32,2 @@
+ #include "rect.hpp"
++#include "world_restoration.hpp" // World Restoration
+@@ -1222,1 +1223,2 @@
++    count = restoration::CameraPolys(box, polys, count); // World Restoration
+     if (count < 0 || !down_in || ground == nullptr) {

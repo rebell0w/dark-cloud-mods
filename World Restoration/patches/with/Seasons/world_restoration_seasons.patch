@@ -1,0 +1,15 @@
+--- a/port/src/game/world_restoration.cpp
++++ b/port/src/game/world_restoration.cpp
+@@ -38,1 +38,6 @@
+-namespace dc::game::restoration {
++namespace dc::render { // Seasons mod, seasons.cpp
++void SeasonSource(std::string_view texture_name, std::string_view document);
++void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::MeshConstants &constants);
++} // namespace dc::render
++
++namespace dc::game::restoration {
+@@ -105,2 +110,2 @@
+-void SeasonStart(const std::string &name, const std::string &document) { (void)name, (void)document; }
+-void SeasonLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { (void)name, (void)model, (void)constants; }
++void SeasonStart(const std::string &name, const std::string &document) { render::SeasonSource(name, document); }
++void SeasonLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { render::SeasonSnow(name, model, constants); }
