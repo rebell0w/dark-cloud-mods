@@ -675,10 +675,9 @@ float PatchThreshold(float patches, std::uint32_t salt) {
 // A ground texture's picture (level 0 of its first picture), read from the data, to keep blades off its dark
 // spots and see-through edges: a blade takes the texture's colour where it is rooted.
 struct GroundPicture {
-    int                       width = 0, height = 0;
-    std::vector<std::uint8_t> rgba;
-    float                     typical = 0.0f; // median brightness of its solid texels
-    bool                      dim = false;    // nearly all of it dark (DimPicture)
+    int               width = 0, height = 0;
+    std::vector<bool> solid, fit;  // a texel each: not see-through; fit to colour a blade (solid, and not a dark spot: a hole, a shadow painted in)
+    bool              dim = false; // nearly all of it dark (DimPicture)
 };
 
 float Brightness(const std::uint8_t *p) {
@@ -687,12 +686,12 @@ float Brightness(const std::uint8_t *p) {
 
 // Nearly all of it dark: a pool of light added onto the ground (black adds nothing; Gaffer's lantern glow e01t37) or a
 // shadow laid on it. Neither hides the grass; a board, a rug or a road has lighter parts.
-bool DimPicture(const GroundPicture &picture) {
+bool DimPicture(const std::vector<std::uint8_t> &rgba) {
     std::size_t light = 0;
-    for (std::size_t i = 0; i + 3 < picture.rgba.size(); i += 4) {
-        light += Brightness(&picture.rgba[i]) >= 64.0f;
+    for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+        light += Brightness(&rgba[i]) >= 64.0f;
     }
-    return light * 100 < picture.rgba.size() / 4;
+    return light * 100 < rgba.size() / 4;
 }
 
 std::shared_ptr<const GroundPicture> Picture(const std::string &name) {
@@ -739,20 +738,27 @@ std::shared_ptr<const GroundPicture> Picture(const std::string &name) {
             if (levels.empty() || !levels[0].is_string()) {
                 continue;
             }
-            std::vector<std::uint8_t> png;
+            std::vector<std::uint8_t> png, rgba;
             auto                      picture = std::make_unique<GroundPicture>();
             if (dc::data::DataReadReadFile(folder + levels[0].get<std::string>(), png) &&
-                dc::platform::PngDecodeRgba(png, picture->width, picture->height, picture->rgba) && picture->width > 0) {
+                dc::platform::PngDecodeRgba(png, picture->width, picture->height, rgba) && picture->width > 0) {
                 std::vector<float> solid;
-                for (std::size_t p = 0; p + 3 < picture->rgba.size(); p += 4) {
-                    if (picture->rgba[p + 3] >= 128) {
-                        solid.push_back(Brightness(&picture->rgba[p]));
+                for (std::size_t p = 0; p + 3 < rgba.size(); p += 4) {
+                    if (rgba[p + 3] >= 128) {
+                        solid.push_back(Brightness(&rgba[p]));
                     }
                 }
                 if (!solid.empty()) {
                     std::nth_element(solid.begin(), solid.begin() + solid.size() / 2, solid.end());
-                    picture->typical = solid[solid.size() / 2];
-                    picture->dim = DimPicture(*picture);
+                    const float typical = solid[solid.size() / 2];
+                    picture->dim = DimPicture(rgba);
+                    picture->solid.resize(rgba.size() / 4);
+                    picture->fit.resize(rgba.size() / 4);
+                    for (std::size_t t = 0; t < rgba.size() / 4; t++) {
+                        const std::uint8_t *p = &rgba[t * 4];
+                        picture->solid[t] = p[3] >= 128;
+                        picture->fit[t] = p[3] >= 128 && Brightness(p) >= typical * 0.62f && Brightness(p) >= 16.0f;
+                    }
                     out = std::move(picture);
                 }
             }
@@ -766,12 +772,10 @@ std::shared_ptr<const GroundPicture> Picture(const std::string &name) {
     return nullptr;
 }
 
-// A texel fit to colour a blade: solid, and not a dark spot (a hole, a shadow painted into the ground).
 bool Fit(const GroundPicture &picture, int x, int y) {
     x = ((x % picture.width) + picture.width) % picture.width;
     y = ((y % picture.height) + picture.height) % picture.height;
-    const std::uint8_t *p = &picture.rgba[(static_cast<std::size_t>(y) * picture.width + x) * 4];
-    return p[3] >= 128 && Brightness(p) >= picture.typical * 0.62f && Brightness(p) >= 16.0f;
+    return picture.fit[static_cast<std::size_t>(y) * picture.width + x];
 }
 
 // Moves uv to the nearest fit texel (looking a little way around), or returns false: no grass there.
@@ -1130,7 +1134,7 @@ float CoverShare(const Cover &c, float x, float y, float z) {
     for (int dy = -ry; dy <= ry; dy += ry) {
         for (int dx = -rx; dx <= rx; dx += rx) {
             const int sx = (((tx + dx) % pic.width) + pic.width) % pic.width, sy = (((ty + dy) % pic.height) + pic.height) % pic.height;
-            solid += pic.rgba[(static_cast<std::size_t>(sy) * pic.width + sx) * 4 + 3] >= 128;
+            solid += pic.solid[static_cast<std::size_t>(sy) * pic.width + sx];
             seen++;
         }
     }
@@ -1783,6 +1787,20 @@ void AddHead(const float top[3], float radius, float rise, float tilt_x, float t
     }
 }
 
+// The cosine and sine of an angle from 0 to a full turn, to a millionth.
+std::array<float, 2> Turned(float angle) {
+    const int   quarter = static_cast<int>(angle * 0.63661977f + 0.5f);
+    const float x = angle - quarter * 1.5707963f, xx = x * x;
+    const float c = 1.0f - xx * (0.5f - xx * (1.0f / 24.0f - xx * (1.0f / 720.0f - xx / 40320.0f)));
+    const float n = x * (1.0f - xx * (1.0f / 6.0f - xx * (1.0f / 120.0f - xx / 5040.0f)));
+    switch (quarter & 3) {
+    case 0: return {c, n};
+    case 1: return {-n, c};
+    case 2: return {-c, -n};
+    default: return {n, -c};
+    }
+}
+
 // Appends a clump's blades (those of `group` of two, or all for -1): a few segments up a curve, coloured from the
 // ground's colour where it stands (or the kind's own), darker low down; flowers and mushrooms get their heads.
 void AddClump(const Clump &c, const Kind &k, const Motion &motion, int group, float detail, float widen, float fade,
@@ -1837,9 +1855,10 @@ void AddClump(const Clump &c, const Kind &k, const Motion &motion, int group, fl
             continue;
         }
         float root[3], side[3], bend[3];
-        root[0] = c.p[0] + std::cos(angle) * radius;
+        const auto [root_x, root_z] = Turned(angle);
+        root[0] = c.p[0] + root_x * radius;
         root[1] = c.p[1];
-        root[2] = c.p[2] + std::sin(angle) * radius;
+        root[2] = c.p[2] + root_z * radius;
         if (k.shape == kMushrooms) { // a tapered stem, a domed cap leaning a little, dark gills under it
             const int   sides = simple ? 5 : 9;
             const float h = height * 0.75f, cap = k.width * 3.0f * (0.7f + 0.6f * tall) / scale * widen;
@@ -1889,12 +1908,14 @@ void AddClump(const Clump &c, const Kind &k, const Motion &motion, int group, fl
             fan(under, top, down_n, gill_rgb, 0.8f);
             continue;
         }
-        side[0] = -std::sin(facing) * width * 0.5f;
+        const auto [face_x, face_z] = Turned(facing);
+        const auto [lean_x, lean_z] = Turned(lean_angle);
+        side[0] = -face_z * width * 0.5f;
         side[1] = 0.0f;
-        side[2] = std::cos(facing) * width * 0.5f;
+        side[2] = face_x * width * 0.5f;
         const float flutter = motion.flutter ? 0.10f * std::sin(motion.time * 5.3f + phase) * k.sway : 0.0f;
         for (int d = 0; d < 3; d++) {
-            const float lean = (d == 0 ? std::cos(lean_angle) : d == 2 ? std::sin(lean_angle) : 0.0f) * lean_amount * height;
+            const float lean = (d == 0 ? lean_x : d == 2 ? lean_z : 0.0f) * lean_amount * height;
             bend[d] = lean + motion.wind[d] * height * (gust * 0.55f * k.sway + flutter) + away[d] * press * height * 1.1f;
         }
         const float bend_length = std::sqrt(bend[0] * bend[0] + bend[1] * bend[1] + bend[2] * bend[2]);
@@ -2698,55 +2719,68 @@ void GrassSetPlayer(const float world[3]) {
 
 namespace {
 
-constexpr int kHands = 4; // that build a square of plants: the one that draws it, and three more
+constexpr int kHands = 8; // that grow squares of plants: the one that draws them, and seven more
 
-// What one hand grew of a square: its blades, and where in them the small squares it came to begin.
+// What one hand grows of one of a square's two meshes: clumps [from, to), of a fine cell the small squares [sub, sub_to).
 struct Bundle {
-    std::vector<gfx::Vertex3D>                 vertices;
-    std::vector<std::uint32_t>                 indices;
-    std::vector<std::pair<int, std::uint32_t>> starts;
+    std::size_t                want = 0;
+    int                        half = 0, sub = 0, sub_to = 0, parts = 0; // parts: how many make the mesh, at its first
+    std::uint32_t              from = 0, to = 0;
+    std::vector<gfx::Vertex3D> vertices;
+    std::vector<std::uint32_t> indices;
 };
+
+double g_grown = 0.0, g_grown_at = 0.0; // seconds lately spent growing plants, paid back at half the speed of the clock
 
 // `work`(0) to `work`(kHands - 1) at once; back when all are done. The drawing thread's own.
 void Together(const std::function<void(int)> &work) {
     struct Crew {
         std::mutex                      mutex;
-        std::condition_variable         more, done;
+        std::condition_variable         more;
         const std::function<void(int)> *work = nullptr;
-        int                             next = kHands, left = 0;
+        std::atomic<int>                next = kHands, left = 0;
     };
     static Crew &crew = *new Crew; // never freed: the hands may outlive the game
+    static const auto take = [] { // the next part, done here; false when none is left
+        std::unique_lock lock(crew.mutex);
+        if (crew.next >= kHands) {
+            return false;
+        }
+        const int part = crew.next++;
+        lock.unlock();
+        (*crew.work)(part);
+        crew.left--;
+        return true;
+    };
     [[maybe_unused]] static const bool begun = [] {
         for (int hand = 1; hand < kHands; hand++) {
             std::thread([] {
-                std::unique_lock lock(crew.mutex);
                 for (;;) {
-                    crew.more.wait(lock, [] { return crew.next < kHands; });
-                    const int part = crew.next++;
-                    lock.unlock();
-                    (*crew.work)(part);
-                    lock.lock();
-                    if (--crew.left == 0) {
-                        crew.done.notify_all();
+                    // Awake for a moment: after a cut the next ground's squares come at once, and waking takes longer than growing them.
+                    for (const double until = Now() + 0.0002; crew.next >= kHands && Now() < until;) {
+                        std::this_thread::yield();
+                    }
+                    if (!take()) {
+                        std::unique_lock lock(crew.mutex);
+                        crew.more.wait(lock, [] { return crew.next < kHands; });
                     }
                 }
             }).detach();
         }
         return true;
     }();
-    std::unique_lock lock(crew.mutex);
-    crew.work = &work;
-    crew.left = kHands;
-    crew.next = 0;
-    crew.more.notify_all();
-    while (crew.next < kHands) {
-        const int part = crew.next++;
-        lock.unlock();
-        work(part);
-        lock.lock();
-        crew.left--;
+    {
+        const std::lock_guard lock(crew.mutex);
+        crew.work = &work;
+        crew.left = kHands;
+        crew.next = 0;
     }
-    crew.done.wait(lock, [] { return crew.left == 0; });
+    crew.more.notify_all();
+    while (take()) {
+    }
+    while (crew.left > 0) { // the last parts, in other hands
+        std::this_thread::yield();
+    }
 }
 
 } // namespace
@@ -2773,6 +2807,8 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         return;
     }
     const double started = Now();
+    g_grown = std::max(0.0, g_grown - (started - g_grown_at) * 0.5);
+    g_grown_at = started;
     float        distance = 0.0f;
     float        player_world[3];
     bool         player_known = false;
@@ -2838,8 +2874,8 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
     const gfx::TextureBinding untextured{};
     const gfx::TextureBinding *binding = &texture;
 
-    thread_local std::vector<gfx::Vertex3D> near_vertices, build_vertices;
-    thread_local std::vector<uint32_t>      near_indices, build_indices;
+    thread_local std::vector<gfx::Vertex3D> near_vertices;
+    thread_local std::vector<uint32_t>      near_indices;
     int built = 0, drawn = 0;
     std::size_t near_count = 0;
     // Full blades (and the player parting them) near the camera; further out, the coarse squares at less detail.
@@ -2881,90 +2917,121 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         JudgeCovers(planes, camera, model_inverse, scale, fine_reach, started);
     }
     int waits = 0, holes = 0; // squares drawn as before while their level is built; squares with nothing to draw
-    // A cell's (or a coarse square's) two meshes, built at a level when missing or at another level, while there is
-    // time left in this draw (`must`: at least one each draw). True when it has meshes to draw (maybe the old level).
-    auto build = [&](const StripGrass &grass, const Cell &cell, const std::uint32_t *picks, int level, bool must) {
-        const Kind &k = grass.kind;
-        const int   halves = level == 0 ? 2 : 1;
-        cell.used = started;
-        if (cell.mesh[0] != gfx::kNullMesh && cell.detail == static_cast<float>(level + 1)) {
-            return true;
-        }
-        if (Now() - started > 0.0025 && (built > 0 || !must)) {
-            return cell.mesh[0] != gfx::kNullMesh; // next time
-        }
-        {
-            {
-                built++;
-                Motion rest;
-                rest.scale = scale;
-                const Level   &lv = kLevels[level];
-                const uint32_t count = cell.end - cell.begin;
-                const uint32_t kept = picks ? std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(count * lv.keep))) : count;
-                for (int g = 0; g < 2; g++) {
-                    build_vertices.clear();
-                    build_indices.clear();
-                    if (g < halves) {
-                        int sq = 0;
-                        static std::array<Bundle, kHands> bundles;
-                        const auto grow = [&](int part) {
-                            Bundle             &bundle = bundles[part];
-                            const std::uint32_t from = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * part / kHands);
-                            const std::uint32_t to = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * (part + 1) / kHands);
-                            bundle.vertices.clear();
-                            bundle.indices.clear();
-                            bundle.starts.clear();
-                            int sub = 0;
-                            while (!picks && part > 0 && sub < kSubs && cell.sub[sub] < from) { // begun by the hands before
-                                sub++;
-                            }
-                            for (std::uint32_t at = from; at < to; at++) {
-                                while (!picks && sub < kSubs && cell.sub[sub] <= at) { // a small square starts
-                                    bundle.starts.emplace_back(sub++, static_cast<std::uint32_t>(bundle.indices.size()));
-                                }
-                                const std::uint32_t clump = picks ? picks[at] : at;
-                                if (!grass.hidden.empty() && grass.hidden[clump]) {
-                                    continue; // under a road's dirt, a rug, a yard
-                                }
-                                AddClump(grass.clumps[clump], k, rest, halves == 2 ? g : -1, lv.detail, lv.widen, 1.0f,
-                                         bundle.vertices, bundle.indices);
-                            }
-                        };
-                        if (kept < 64) { // sooner done than handed out
-                            for (int part = 0; part < kHands; part++) {
-                                grow(part);
-                            }
-                        } else {
-                            Together(grow);
-                        }
-                        for (const Bundle &bundle : bundles) {
-                            const auto vertex = static_cast<std::uint32_t>(build_vertices.size()), index = static_cast<std::uint32_t>(build_indices.size());
-                            for (const auto &[sub, start] : bundle.starts) {
-                                cell.sub_index[g][sub] = index + start;
-                                sq = sub + 1;
-                            }
-                            build_vertices.insert(build_vertices.end(), bundle.vertices.begin(), bundle.vertices.end());
-                            for (const std::uint32_t i : bundle.indices) {
-                                build_indices.push_back(vertex + i);
-                            }
-                        }
-                        while (sq <= kSubs) {
-                            cell.sub_index[g][sq++] = static_cast<uint32_t>(build_indices.size());
-                        }
+    const auto detail_of = [](int level) { return static_cast<float>(level + 1); };
+    const auto ready = [](const Cell &cell) { return cell.mesh[0] != gfx::kNullMesh || cell.detail != 0.0f; };
+    struct Want {
+        const Cell          *cell;
+        const std::uint32_t *picks;
+        int                  level;
+    };
+    // The squares' two meshes each, built at their levels: in parts, all hands at once, then put together.
+    auto grow = [&](const StripGrass &grass, std::span<const Want> wants) {
+        const double               from = Now();
+        constexpr std::uint32_t    kPart = 128; // clumps
+        static std::vector<Bundle> bundles;     // kept: their room is used again
+        std::size_t                count = 0;
+        for (std::size_t n = 0; n < wants.size(); n++) {
+            const Cell         &cell = *wants[n].cell;
+            const int           level = wants[n].level;
+            const std::uint32_t all = cell.end - cell.begin;
+            const std::uint32_t kept = wants[n].picks ? std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::ceil(all * kLevels[level].keep))) : all;
+            const int           parts = std::clamp(static_cast<int>(kept / kPart), 1, kHands);
+            for (int half = 0; half < (level == 0 ? 2 : 1); half++) {
+                for (int part = 0; part < parts; part++) {
+                    if (count == bundles.size()) {
+                        bundles.emplace_back();
                     }
-                    if (cell.mesh[g] != gfx::kNullMesh) {
-                        gfx::DestroyMesh(cell.mesh[g]);
-                        cell.mesh[g] = gfx::kNullMesh;
-                    }
-                    cell.count[g] = static_cast<uint32_t>(build_indices.size());
-                    if (!build_indices.empty()) {
-                        cell.mesh[g] = gfx::CreateMesh(build_vertices, build_indices);
-                    }
+                    Bundle &b = bundles[count++];
+                    b.want = n;
+                    b.half = half;
+                    b.parts = part == 0 ? parts : 0;
+                    b.sub = kSubs * part / parts;
+                    b.sub_to = kSubs * (part + 1) / parts;
+                    b.from = wants[n].picks ? cell.begin + kept * part / parts : cell.sub[b.sub];
+                    b.to = wants[n].picks ? cell.begin + kept * (part + 1) / parts : cell.sub[b.sub_to];
                 }
-                cell.detail = static_cast<float>(level + 1);
             }
         }
-        return cell.mesh[0] != gfx::kNullMesh;
+        Motion rest;
+        rest.scale = scale;
+        std::atomic<std::size_t> next = 0;
+        Together([&](int) {
+            for (std::size_t n = next++; n < count; n = next++) {
+                Bundle &b = bundles[n];
+                const auto &[cell, picks, level] = wants[b.want];
+                b.vertices.clear();
+                b.indices.clear();
+                int sq = b.sub;
+                for (std::uint32_t at = b.from; at < b.to; at++) {
+                    while (!picks && cell->sub[sq] <= at && sq < b.sub_to) { // a small square starts
+                        cell->sub_index[b.half][sq++] = static_cast<std::uint32_t>(b.indices.size());
+                    }
+                    const std::uint32_t clump = picks ? picks[at] : at;
+                    if (!grass.hidden.empty() && grass.hidden[clump]) {
+                        continue; // under a road's dirt, a rug, a yard
+                    }
+                    AddClump(grass.clumps[clump], grass.kind, rest, level == 0 ? b.half : -1, kLevels[level].detail, kLevels[level].widen, 1.0f, b.vertices,
+                             b.indices);
+                }
+                while (sq < b.sub_to) {
+                    cell->sub_index[b.half][sq++] = static_cast<std::uint32_t>(b.indices.size());
+                }
+            }
+        });
+        next = 0;
+        const auto join = [&](int) { // a mesh's later parts behind its first
+            for (std::size_t n = next++; n < count; n = next++) {
+                Bundle &mesh = bundles[n];
+                for (std::size_t part = n + 1; part < n + mesh.parts; part++) {
+                    const Bundle &b = bundles[part];
+                    const auto    vertex = static_cast<std::uint32_t>(mesh.vertices.size()), index = static_cast<std::uint32_t>(mesh.indices.size());
+                    for (int sq = b.sub; sq < b.sub_to; sq++) {
+                        wants[b.want].cell->sub_index[b.half][sq] += index;
+                    }
+                    mesh.vertices.insert(mesh.vertices.end(), b.vertices.begin(), b.vertices.end());
+                    for (const std::uint32_t i : b.indices) {
+                        mesh.indices.push_back(vertex + i);
+                    }
+                }
+            }
+        };
+        if (std::any_of(bundles.begin(), bundles.begin() + static_cast<std::ptrdiff_t>(count), [](const Bundle &b) { return b.parts > 1; })) {
+            Together(join);
+        }
+        for (const Want &want : wants) {
+            for (gfx::MeshHandle &mesh : want.cell->mesh) {
+                if (mesh != gfx::kNullMesh) {
+                    gfx::DestroyMesh(mesh);
+                    mesh = gfx::kNullMesh;
+                }
+            }
+            want.cell->count[1] = 0;
+            want.cell->detail = detail_of(want.level);
+            built++;
+        }
+        for (std::size_t n = 0; n < count; n++) {
+            const Bundle &b = bundles[n];
+            const Cell   &cell = *wants[b.want].cell;
+            if (b.parts > 0) {
+                cell.count[b.half] = cell.sub_index[b.half][kSubs] = static_cast<std::uint32_t>(b.indices.size());
+                if (!b.indices.empty()) {
+                    cell.mesh[b.half] = gfx::CreateMesh(b.vertices, b.indices);
+                }
+            }
+        }
+        g_grown += Now() - from;
+    };
+    const auto busy = [] { return g_grown > 0.008; }; // after a cut to another camera: the ground covered first
+    // A cell's (or a coarse square's) two meshes, built at a level when missing or at another level, while there is
+    // time left in this draw (`must`: at least one each draw). True when it can be drawn (maybe the old level, or with
+    // nothing to show: all under a house).
+    auto build = [&](const StripGrass &grass, const Cell &cell, const std::uint32_t *picks, int level, bool must) {
+        cell.used = started;
+        if (cell.detail != detail_of(level) && ((!busy() && Now() - started <= 0.0025) || (built == 0 && must))) {
+            const Want want{&cell, picks, level};
+            grow(grass, {&want, 1});
+        }
+        return ready(cell);
     };
     // Its meshes drawn, leaned by the wind: a shear about the ground height, less where the ground in it slopes (the
     // roots would slide), shorter as they bend, and shrinking into the ground towards the end of the reach.
@@ -3108,7 +3175,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                 for (int i = ci * kCoarse; i < std::min(grass.columns, (ci + 1) * kCoarse); i++) {
                     const Cell &cell = grass.cells[static_cast<std::size_t>(j) * grass.columns + i];
                     float       c[3], d, h;
-                    if (square_at(cell, i, j, grass.cell, c, d, h) && !(make ? build(grass, cell, nullptr, 0, false) : cell.mesh[0] != gfx::kNullMesh)) {
+                    if (square_at(cell, i, j, grass.cell, c, d, h) && !(make ? build(grass, cell, nullptr, 0, false) : ready(cell))) {
                         all = false;
                     }
                 }
@@ -3124,7 +3191,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                     if (!square_at(square, ci, cj, mid_size, mc, md, mh) || md - mh < fine_reach) {
                         continue;
                     }
-                    if (!(make ? build(grass, square, grass.coarse.picks.data(), 1, false) : square.mesh[0] != gfx::kNullMesh)) {
+                    if (!(make ? build(grass, square, grass.coarse.picks.data(), 1, false) : ready(square))) {
                         all = false;
                     }
                 }
@@ -3175,6 +3242,57 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         const int fi1 = std::min(grass.far.columns - 1, static_cast<int>(std::floor((camera[0] + reach * 1.6f - grass.x0) / far_size)));
         const int fj0 = std::max(0, static_cast<int>(std::floor((camera[2] - reach * 1.6f - grass.z0) / far_size)));
         const int fj1 = std::min(grass.far.rows - 1, static_cast<int>(std::floor((camera[2] + reach * 1.6f - grass.z0) / far_size)));
+        // After a cut to another camera most squares in view are missing: grown together, the wide ones first (they cover
+        // the most), before the loop below comes to them one by one.
+        thread_local std::vector<Want> wants;
+        wants.clear();
+        const auto want = [&](const Cell &cell, const std::uint32_t *picks, int level) {
+            if (cell.detail != detail_of(level)) {
+                wants.push_back({&cell, picks, level});
+            }
+        };
+        for (int fj = fj0; !shadow_pass && fj <= fj1; fj++) {
+            for (int fi = fi0; fi <= fi1; fi++) {
+                const Cell &far = grass.far.cells[static_cast<std::size_t>(fj) * grass.far.columns + fi];
+                float       c[3], d, h;
+                if (!square_at(far, fi, fj, far_size, c, d, h)) {
+                    continue;
+                }
+                if (k.shape == kBlades && d + h > mid_reach * 0.75f) {
+                    want(far, grass.far.picks.data(), 2);
+                }
+                if (d - h >= mid_reach) {
+                    continue;
+                }
+                for (int cj = fj * per; cj < std::min(grass.coarse.rows, (fj + 1) * per); cj++) {
+                    for (int ci = fi * per; ci < std::min(grass.coarse.columns, (fi + 1) * per); ci++) {
+                        const Cell &square = grass.coarse.cells[static_cast<std::size_t>(cj) * grass.coarse.columns + ci];
+                        if (!square_at(square, ci, cj, mid_size, c, d, h)) {
+                            continue;
+                        }
+                        const bool near = d - h < fine_reach, sparse = near && busy() && !cells_ready(ci, cj, false);
+                        if (d + h > fine_reach * 0.75f || (sparse && square.mesh[0] == gfx::kNullMesh)) {
+                            want(square, grass.coarse.picks.data(), 1);
+                        }
+                        if (!near || sparse) {
+                            continue;
+                        }
+                        for (int j = cj * kCoarse; j < std::min(grass.rows, (cj + 1) * kCoarse); j++) {
+                            for (int i = ci * kCoarse; i < std::min(grass.columns, (ci + 1) * kCoarse); i++) {
+                                const Cell &cell = grass.cells[static_cast<std::size_t>(j) * grass.columns + i];
+                                if (square_at(cell, i, j, grass.cell, c, d, h)) {
+                                    want(cell, nullptr, 0);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::ranges::stable_sort(wants, std::greater{}, &Want::level);
+        for (std::size_t at = 0; at < wants.size() && (at == 0 || (!busy() && Now() - started < 0.0025)); at += kHands) {
+            grow(grass, std::span(wants).subspan(at, std::min<std::size_t>(kHands, wants.size() - at)));
+        }
         for (int fj = fj0; fj <= fj1; fj++) {
             for (int fi = fi0; fi <= fi1; fi++) {
                 const Cell &far = grass.far.cells[static_cast<std::size_t>(fj) * grass.far.columns + fi];
@@ -3272,6 +3390,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                             cell.mesh[g] = gfx::kNullMesh;
                         }
                     }
+                    cell.detail = 0.0f;
                 }
             }
         };
