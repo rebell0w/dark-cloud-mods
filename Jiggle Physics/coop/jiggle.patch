@@ -1,8 +1,6 @@
-diff --git a/port/src/game/frame.cpp b/port/src/game/frame.cpp
-index a283b0b..30df870 100644
 --- a/port/src/game/frame.cpp
 +++ b/port/src/game/frame.cpp
-@@ -761,7 +761,12 @@ void ShadowClipBox(sceVu0FVECTOR *screen, sceVu0FVECTOR *corner, sceVu0FMATRIX m
+@@ -761,7 +761,12 @@
  // reads, then walks the hierarchy. The screen-bound test runs on an unsqueezed view, so its
  // vertical limit is the frame's full half-height, and its limits are what the target shows (past
  // a 4:3 window, the sides).
@@ -15,45 +13,26 @@ index a283b0b..30df870 100644
      sceVu0FMATRIX matrix;
      sceVu0FMATRIX screen_matrix;
      sceVu0FMATRIX turn;
-diff --git a/port/src/game/gameutil.cpp b/port/src/game/gameutil.cpp
-index c44d14d..c302d8b 100644
 --- a/port/src/game/gameutil.cpp
 +++ b/port/src/game/gameutil.cpp
-@@ -538,6 +538,8 @@ Mot_List *MotionProc2(CFrame *frame, tagMOTION_TYPE *motion, tagFRAME_INF *frame
- void ModernWaterPose(CFrame *frame); // Modern Movement, modern_water.cpp: swimming
- void ModernSeatPose(CFrame *frame);  // Modern Movement, modern_seat.cpp: sitting, he looks about
- 
+@@ -541,1 +541,3 @@
 +void JigglePose(CFrame *frame); // Jiggle Physics mod, jiggle.cpp
 +void JiggleRest();
  void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTION_STATE *state, tagFRAME_INF *frame_info) {
-     Mot_List *list = nullptr;
-     Mot_List *list2 = nullptr;
-@@ -576,9 +578,11 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
-         ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
-         ModernSeatPose(frame);  // Modern Movement: sitting
- 
+@@ -579,1 +581,2 @@
 +        JigglePose(frame); // Jiggle Physics mod: soft parts trail behind, for the skin alone
          for (list = motion->proc_list2; list != nullptr;) {
-             list = MotionProc2(frame, motion, frame_info, list);
-         }
+@@ -582,2 +585,3 @@
 +        JiggleRest(); // (the bones as the motion left them: the step reads them)
  
          return;
-     }
-@@ -604,9 +608,11 @@ void SetMotionEX(CFrame *frame, tagMOTION_TYPE *motion, MOTION_INFO *info, MOTIO
-     ModernWaterPose(frame); // Modern Movement: swimming, before the skin bends
-     ModernSeatPose(frame);  // Modern Movement: sitting
- 
+@@ -607,1 +611,2 @@
 +    JigglePose(frame); // Jiggle Physics mod
      for (list2 = motion->proc_list2; list2 != nullptr;) {
-         list2 = MotionProc2(frame, motion, frame_info, list2);
-     }
+@@ -610,2 +615,3 @@
 +    JiggleRest();
  
      state->time += info[state->motion_no].speed;
- 
-diff --git a/port/src/game/jiggle.cpp b/port/src/game/jiggle.cpp
-index 2dca8ef..db58c3b 100644
 --- a/port/src/game/jiggle.cpp
 +++ b/port/src/game/jiggle.cpp
 @@ -1,6 +1,9 @@
@@ -66,7 +45,7 @@ index 2dca8ef..db58c3b 100644
  // KZ_JIGGLE=0 turns it off, KZ_JIGGLE=2 doubles it; KZ_JIGGLE_LOG=1 lists the parts found and how far they swing.
  
  #include <algorithm>
-@@ -102,8 +105,76 @@ struct Model {
+@@ -102,8 +105,76 @@
      std::vector<Spring> springs;
  };
  
@@ -143,7 +122,7 @@ index 2dca8ef..db58c3b 100644
  
  float Strength() {
      static const float strength = [] {
-@@ -253,11 +324,65 @@ void JigglePose(CFrame *frame) {
+@@ -253,11 +324,65 @@
      Model          &model = g_models[frame];
      if (model.names != names) {
          model.names = names;
