@@ -1,0 +1,19 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -50,1 +50,5 @@
++namespace dc::render {
++float WaterLift(std::string_view texture, gfx::MeshConstants &constants, gfx::MeshTransform &transform, float y); // Water Remaster mod: by the tide
++}
++
+ namespace dc::game::openworld {
+@@ -3176,1 +3180,2 @@
+     const bool         fine = SeaLook(model, sea);
++    render::WaterLift("e03b07", sea, transform, 0.0f); // Water Remaster: with the tide at Queens, as its own sea
+@@ -3179,1 +3184,2 @@
+         draw(b.sea, b.sea.ranges.front(), sea, state);
++        render::WaterLift("", sea, transform, 0.0f);
+@@ -3194,1 +3200,4 @@
+         draw(b.sea, b.sea.ranges.front(), sea, how);
++        if (way == 1) {
++            render::WaterLift("", sea, transform, 0.0f);
++        }

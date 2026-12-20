@@ -71,12 +71,13 @@
  #include <cstddef>
  #include <cstring>
  #include <optional>
-@@ -10,12 +11,20 @@
+@@ -10,12 +11,22 @@
  
  #include "boxvu0.hpp"
  #include "dataalloc.hpp"
 +#include "editground.hpp"
 +#include "editloop.hpp"
++#include "mainselect.hpp"
  #include "mglib.hpp"
  #include "render/draw3d.hpp"
  #include "render/screen.hpp"
@@ -87,12 +88,13 @@
 +namespace dc::render { // Water Remaster mod, render/water_remaster.cpp
 +bool WaterRemastered();
 +bool WaterSheetReach(std::array<float, 4> &reach);
++float WaterRiseDrawn();
 +void WaterPond(gfx::MeshConstants &constants, const float model[4][4], const dc::game::RenderInfo &info, const unsigned char tint[4]);
 +} // namespace dc::render
  
  namespace dc::game {
  
-@@ -160,6 +169,62 @@
+@@ -160,6 +171,73 @@
      return rippled;
  }
  
@@ -133,6 +135,17 @@
 +            }
 +        }
 +    }
++    if (MapNo == 2 && water.rows == 48) { // Queens' canal, 100 wide: past the quay its bed runs down a ramp, and off it into the sea
++        const float cell = (water.vertex[3][0] - water.vertex[0][0]) / static_cast<float>(water.rows - 1);
++        for (gfx::Vertex3D &vertex : vertices) {
++            const float x = vertex.position[0] + water.frame.position[0];
++            if (x < -900.0f) {
++                vertex.position[0] = (x < -900.0f - cell ? -902.0f : -900.0f) - water.frame.position[0];
++            }
++            vertex.position[1] += (x < -900.0f - cell ? -46.0f : x < -800.0f ? std::max(-12.0f, 22.0f + (x + 800.0f) * 0.34f) : std::min(31.0f, 22.0f + (x + 800.0f) * 0.25f)) - 31.0f;
++            vertex.position[2] = std::clamp(vertex.position[2], -50.0f, 50.0f);
++        }
++    }
 +    const float                lean = water.distortion * 0.05f; // a shift of 20 logical pixels is a slope of 45 degrees
 +    for (int row = 0; row < water.rows; row++) {
 +        for (int column = 0; column < water.columns; column++) {
@@ -155,7 +168,7 @@
  void DrawRefracted(const CWater &water, const Refraction &refraction, const Draw3DVisual &visual,
                     gfx::MeshConstants constants, const gfx::MeshTransform &transform, const gfx::DrawState &state) {
      std::vector<gfx::Vertex3D> rippled = RippledVertices(water, visual.vertices);
-@@ -287,7 +352,9 @@
+@@ -287,7 +365,9 @@
  
  extern "C" int DrawVu1__6CWaterFP10RenderInfoP13sceVif1PacketP1(CWater *water, RenderInfo *info,
                                                                  sceVif1Packet * /*draw_packet*/, void * /*parent_info*/) {
@@ -166,7 +179,12 @@
          return 0;
      }
      u_int *block = water->packet[!DBuffID + 1];
-@@ -317,7 +384,9 @@
+@@ -303,3 +383,4 @@
+     sceVu0FMATRIX local_to_world;
+     water->frame.GetLWMatrix(local_to_world);
++    local_to_world[3][1] += WaterRiseDrawn(); // Water Remaster mod: rain fills the rivers and ponds
+     water->CreateVUData(block, &mgRenderInfo);
+@@ -317,7 +398,9 @@
          }
          gfx::DrawState state = Draw3DState(*info, false);
          Refraction     refraction;
@@ -179,12 +197,27 @@
              PortTextureRef      copy = FrameCopy();
 --- a/port/src/render/draw3d_visual.cpp
 +++ b/port/src/render/draw3d_visual.cpp
-@@ -274,3 +274,8 @@
-+        if (lit && strip.texture >= 0) { // Water Remaster mod, render/water_remaster.cpp: water is drawn anew
-+            void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info,
-+                            const Draw3DVisual &visual);
-+            WaterStrip(strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name) : std::string_view(strip.texture_name), constants, model, info, visual);
+@@ -274,3 +274,13 @@
++        if (lit && strip.texture >= 0) { // Water Remaster mod, render/water_remaster.cpp: water is drawn anew, the sea with the tide
++            float WaterLift(std::string_view texture, gfx::MeshConstants &constants, gfx::MeshTransform &transform, float y);
++            void  WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info,
++                             const Draw3DVisual &visual);
++            const std::string_view texture = strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name) : std::string_view(strip.texture_name);
++            float                  lifted[4][4];
++            std::memcpy(lifted, model, sizeof(lifted));
++            lifted[3][1] += WaterLift(texture, constants, transform, model[3][1]);
++            WaterStrip(texture, constants, lifted, info, visual);
 +        }
          if (visual.immediate) {
              gfx::DrawMeshImmediate(visual.vertices,
                                     std::span<const uint32_t>(visual.indices).subspan(strip.first_index, index_count),
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -72,1 +72,2 @@
+ namespace dc::game {
++float WaterTide(); // Water Remaster mod, render/water_remaster.cpp: the sea at Queens' docks
+@@ -7992,2 +7993,3 @@
+     float water_near = GetStackFloat(stack++);
+-    FishingSetWaterLevel(water_near, GetStackFloat(stack));
++    water_near += WaterTide();
++    FishingSetWaterLevel(water_near, GetStackFloat(stack));

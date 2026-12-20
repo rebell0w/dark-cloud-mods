@@ -1,0 +1,26 @@
+--- a/port/src/render/water_remaster.cpp
++++ b/port/src/render/water_remaster.cpp
+@@ -25,1 +25,6 @@
+ #include "texture.hpp"
++
++namespace dc::game {
++float         WeatherSoaked(int town); // Weather mod, render/weather.cpp
++unsigned char WeatherShadowAlpha(int town, unsigned char alpha);
++}
+@@ -79,1 +84,4 @@
+-float Soaked() { return 0.0f; }
++float Soaked() {
++    using namespace dc::game;
++    return mode == GAME_MODE_EDIT && EdInteriorFlag == 0 ? WeatherSoaked(MapNo) : 0.0f;
++}
+@@ -82,1 +90,1 @@
+-float SunSeen() { return 1.0f; }
++float SunSeen() { return dc::game::WeatherShadowAlpha(dc::game::MapNo, 255) / 255.0f; }
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -2471,2 +2471,5 @@
++// Water Remaster mod: how soaked a town is, 0..1; its rivers and ponds rise and turn muddy with it.
++float WeatherSoaked(int town) { return InTown(town) ? Current(town).soaked : 0.0f; }
++
+ // The sky over the game's painted one: drifting clouds lit by the hour, an overcast in bad weather (pale before
+ // snow), lightning bolts in storms.

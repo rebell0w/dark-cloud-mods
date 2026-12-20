@@ -8,9 +8,7 @@
  #include <cmath>
  #include <cstdio>
  #include <cstdlib>
-@@ -17,6 +18,10 @@
- #include "render/draw3d.hpp"
- #include "renderinfo.hpp"
+@@ -19,4 +20,8 @@
  #include "texture.hpp"
 +
 +namespace gfx {
@@ -53,7 +51,7 @@
  void FlushWater() {
 +    if (static uint64_t seen = ~0ull; seen != g.frame_serial) {
 +        seen = g.frame_serial;
-+        g_water_packed = ShaderPackActive();
++        g_water_packed = ShaderPackActive() && ShaderPackDrawsWater();
 +    }
      if (p.queue.empty()) {
          return;

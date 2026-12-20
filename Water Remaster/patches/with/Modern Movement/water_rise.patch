@@ -1,0 +1,20 @@
+--- a/port/src/game/modern_water.cpp
++++ b/port/src/game/modern_water.cpp
+@@ -37,1 +37,5 @@
++namespace dc::render {
++float WaterRise(); // Water Remaster mod, render/water_remaster.cpp: how far rain or the tide has moved the water
++}
++
+ namespace dc::game {
+@@ -971,2 +975,2 @@
+     if (const Region *in = RegionAt(pos[0], pos[2], kEdge)) {
+-        down_in = pos[1] < in->level - 1.0f;
++        down_in = pos[1] < in->level + (on || MapNo == 19 ? render::WaterRise() : 0.0f) - 1.0f; // (fishing, only the tide moves it)
+@@ -1040,4 +1044,4 @@
+     here.valid = true;
+-    here.level = r->level;
+-    here.floor = r->level - kSwimDepth;
++    here.level = r->level + render::WaterRise();
++    here.floor = here.level - kSwimDepth;
+-    here.leap = r->leap;
++    here.leap = r->leap + std::max(-render::WaterRise(), 0.0f) * 0.05f; // at low tide the piers stand higher

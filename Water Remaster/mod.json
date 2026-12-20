@@ -1,10 +1,28 @@
 {
+  "id": "Water Remaster",
   "name": "Water Remaster",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "author": "rebel",
-  "description": "Code mod. All the water in the game looks like modern water: it bends and tints what lies under it by how deep it is, mirrors the banks, houses and sky, glitters in the sun, throws light patterns on the bed and foams along the shore, and the falls stream down in white streaks. Rivers, ponds, canals, seas, waterfalls and dungeon pools keep the game's own colours, and wading still ripples them. Needs a rebuild (Build & Play). With a shader pack on, the pack's water shows instead. Start the game with KZ_WATER=0 for the old water.",
-  "requires": [],
-  "load_after": ["Waving Cloth", "Georama Plus", "Seasons", "Weather", "Modern Grass & Relief", "Shader Packs (Iris-style)"],
-  "incompatible": [],
-  "coop": true
+  "tags": [
+    "graphics"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "all",
+  "coop": true,
+  "optional": [
+    "Modern Movement",
+    "Shader Packs (Iris-style)",
+    "Weather"
+  ],
+  "load_after": [
+    "Modern Movement",
+    "Waving Cloth",
+    "Georama Plus",
+    "Seasons",
+    "Weather",
+    "Modern Grass & Relief",
+    "Shader Packs (Iris-style)",
+    "Game Fixes"
+  ],
+  "description": "Code mod. All the water in the game looks like modern water: it bends and tints what lies under it by how deep it is, mirrors the banks, houses and sky, glitters in the sun, throws light patterns on the bed and foams along the shore, and the falls stream down in white streaks. Rivers, ponds, canals, seas, waterfalls and dungeon pools keep the game's own colours, and wading still ripples them. With the Weather mod on, rain swells the towns' rivers and ponds and turns them muddy; they clear and drop again as the ground dries. The sea at Queens has tides, two a day by the town clock (the hours Fishing Overhaul's fish go by). Needs a rebuild (Build & Play). With a shader pack on, the pack's water shows instead. Start the game with KZ_WATER=0 for the old water."
 }

@@ -1,0 +1,22 @@
+--- a/port/src/game/world_restoration.cpp
++++ b/port/src/game/world_restoration.cpp
+@@ -40,1 +40,6 @@
++namespace dc::render {
++float WaterLift(std::string_view texture, gfx::MeshConstants &constants, gfx::MeshTransform &transform, float y); // Water Remaster mod: by the tide
++bool  WaterWideSea(gfx::MeshConstants &constants, const float model[4][4], const dc::game::RenderInfo &info);
++}
++
+ namespace dc::game::restoration {
+@@ -404,1 +409,9 @@
+                 how.depth_write = way == 1;
++                render::WaterLift("e03b07", with, transform, at[1]); // Water Remaster: with the tide, as the game's own sea
++                if (render::WaterWideSea(with, model, mgRenderInfo)) { // one sheet of it
++                    if (way == 0) {
++                        continue;
++                    }
++                    with.flags &= ~gfx::kMeshWorldUv;
++                    with.diffuse[3] = 1.0f;
++                }
+@@ -408,1 +421,2 @@
+         drawn++;
++        render::WaterLift("", with, transform, at[1]);

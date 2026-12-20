@@ -14,6 +14,10 @@
 #include <string_view>
 #include <utility>
 
+#include "game/editloop.hpp"
+#include "game/editmapscript.hpp"
+#include "game/savedata.hpp"
+#include "game/main.hpp"
 #include "game/mainselect.hpp"
 #include "gfx/water.hpp"
 #include "render/draw3d.hpp"
@@ -65,7 +69,46 @@ const Kind &PlaceKind() {
     return kKinds[0];
 }
 
+std::string Lower(std::string_view text) {
+    std::string name(text);
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+    return name;
+}
+
+// How soaked the town is with rain, 0..1 (the Weather mod's, patches/with/Weather).
+float Soaked() { return 0.0f; }
+
+// How much of the sun the clouds let through, 0..1 (the Weather mod's too).
+float SunSeen() { return 1.0f; }
+
+// The tide at Queens, town and docks: how far its sea stands above its usual level, on the hours Fishing Overhaul's fish go
+// by (two a day). Six either way: higher floods the docks' low jetties. KZ_TIDE=-1..1 holds it, low to high.
+float SeaTide() {
+    using namespace dc::game;
+    if (mode != GAME_MODE_EDIT || EdInteriorFlag != 0 || (MapNo != 2 && MapNo != 19) || SaveData == nullptr) {
+        return 0.0f;
+    }
+    if (MapNo == 2 && GameMode == ED_MODE_FISHING) { // only the docks are fished at the tide's level
+        return 0.0f;
+    }
+    static const char *held = std::getenv("KZ_TIDE");
+    return 6.0f * (held != nullptr && *held != '\0' ? std::clamp(static_cast<float>(std::atof(held)), -1.0f, 1.0f)
+                                                    : std::sin(SaveData->GetNowTime() * (2.0f * 3.14159265f / 6.0f)));
+}
+
+// Rain washes the banks into rivers and ponds: browner, and nothing shows far down.
+void Muddy(gfx::WaterLook &look) {
+    constexpr float kShallow[3] = {178.0f, 128.0f, 56.0f}, kDeep[3] = {140.0f, 94.0f, 32.0f};
+    const float     mud = Soaked();
+    for (int i = 0; i < 3; i++) {
+        look.shallow[i] = static_cast<uint8_t>(std::lerp(static_cast<float>(look.shallow[i]), kShallow[i], mud));
+        look.deep[i] = static_cast<uint8_t>(std::lerp(static_cast<float>(look.deep[i]), kDeep[i], mud));
+    }
+    look.clarity *= 1.0f - 0.6f * mud;
+}
+
 void Sky(gfx::WaterLook &look, const RenderInfo &info) {
+    look.glitter *= SunSeen();
     const bool fog = info.fog_b != 0.0f;
     // shortcut: the sky off the screen is the fog's colour (the horizon the game gives each hour), bluer above, or the
     // room's dim light indoors; read the sky models' own colours if it ever shows.
@@ -110,8 +153,7 @@ bool WaterRemastered() {
 
 void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info,
                 const Draw3DVisual &visual) {
-    std::string name(texture);
-    std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+    const std::string name = Lower(texture);
     const Kind *kind = std::ranges::find(kKinds, std::string_view(name), &Kind::texture);
     // Brownboo (map 14) paints its moat's foam, stilt rings and glitter with e02t12-14, which are Matataki's house parts
     // anywhere else: there they are the moat's edging, so the sheet is drawn over the whole moat.
@@ -146,9 +188,61 @@ void WaterStrip(std::string_view texture, gfx::MeshConstants &constants, const f
     std::ranges::copy(kind->shallow, look.shallow);
     std::ranges::copy(kind->deep, look.deep);
     look.clarity = kind->clarity;
+    if (kind->waves < 1.4f && kind->texture != "e03t16") { // not the sea, nor Queens' fountain
+        Muddy(look);
+    }
     look.waves = kind->waves;
     Sky(look, info);
     gfx::SetWater(constants, model, look);
+}
+
+// Moves a strip of the sea with the tide, the game's own water and a shader pack's too, and returns how far it went up. The
+// strips of a model (at height y) share constants and transform, so the next one not of the sea goes back.
+float WaterLift(std::string_view texture, gfx::MeshConstants &constants, gfx::MeshTransform &transform, float y) {
+    float rise = SeaTide();
+    if (rise != 0.0f) {
+        const Kind *kind = std::ranges::find(kKinds, std::string_view(Lower(texture)), &Kind::texture);
+        rise = kind != std::end(kKinds) && kind->waves >= 1.4f ? rise : 0.0f;
+    }
+    if (const float by = y + rise - transform.model[13]; by != 0.0f) {
+        transform.model[13] += by;
+        for (int row = 0; row < 4; row++) {
+            for (int k = 0; k < 4; k++) {
+                constants.mvp[12 + row] += transform.projection[k * 4 + row] * transform.view[4 + k] * by;
+            }
+        }
+    }
+    return rise;
+}
+
+// A sea another mod lays out to the horizon, as Queens has it (patches/with/World Restoration). False: the game's own water is wanted.
+bool WaterWideSea(gfx::MeshConstants &constants, const float model[4][4], const RenderInfo &info) {
+    if (!WaterRemastered()) {
+        return false;
+    }
+    const Kind    &kind = *std::ranges::find(kKinds, std::string_view("e03b07"), &Kind::texture);
+    gfx::WaterLook look;
+    std::ranges::copy(kind.shallow, look.shallow);
+    std::ranges::copy(kind.deep, look.deep);
+    look.clarity = kind.clarity;
+    look.waves = kind.waves;
+    look.kind = gfx::WaterLook::Sheet; // it lies on the game's own strips of sea
+    Sky(look, info);
+    gfx::SetWater(constants, model, look);
+    return true;
+}
+
+// How far the rivers and ponds stand above their usual level for the rain, or the sea at Queens' docks for the tide. Quarter steps:
+// Toan floats on it (patches/with/Modern Movement) and fishes in it, and co-op copies must agree on where he is.
+float WaterRise() { return std::round((dc::game::MapNo == 19 ? SeaTide() : Soaked() * 3.0f) * 4.0f) * 0.25f; }
+
+// The same for the picture: smooth, and no rain while fishing, whose float and fish keep to the level the game gave them (the
+// sea's is set with the tide, editloop3.cpp, and the clock stands still meanwhile).
+float WaterRiseDrawn() {
+    if (dc::game::MapNo == 19) {
+        return SeaTide();
+    }
+    return dc::game::GameMode == dc::game::ED_MODE_FISHING ? 0.0f : Soaked() * 3.0f;
 }
 
 // A rippling pond (game/water.cpp): the game's teal, tinted as the place tints it (0x80 plain).
@@ -168,6 +262,9 @@ void WaterPond(gfx::MeshConstants &constants, const float model[4][4], const Ren
     look.clarity = kind.clarity;
     look.waves = kind.waves;
     look.kind = gfx::WaterLook::Sheet;
+    if (!on_sea) {
+        Muddy(look);
+    }
     if (char town[] = "water_buff"; dc::game::TexManager.GetTextureHandle(town, -1) < 0) { // no sun in a dungeon
         look.glitter = 0.15f;
     }
@@ -176,3 +273,10 @@ void WaterPond(gfx::MeshConstants &constants, const float model[4][4], const Ren
 }
 
 } // namespace dc::render
+
+namespace dc::game {
+
+// The tide where Toan begins to fish (editloop3.cpp): only the docks' sea is fished at its level.
+float WaterTide() { return MapNo == 19 ? dc::render::WaterRise() : 0.0f; }
+
+} // namespace dc::game
