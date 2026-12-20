@@ -21,7 +21,9 @@
 +            getCharacterVector(ruby_effect_vec, FirstPersonTilt());
              ruby_effect_vec[0] += ruby_effect_pos[0];
              ruby_effect_vec[1] += ruby_effect_pos[1];
-@@ -5350,5 +5352,5 @@
+@@ -5348,7 +5350,7 @@
+     BtActStatus.motion_no = 11;
+ 
      if (aimed == 0) {
          getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", pos);
 -        getCharacterVector(aim, 0.0f);

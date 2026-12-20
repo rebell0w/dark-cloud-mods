@@ -1,33 +1,29 @@
-diff --git a/port/src/coop/coop_camera.cpp b/port/src/coop/coop_camera.cpp
-index fb0e292..1c0e0e2 100644
 --- a/port/src/coop/coop_camera.cpp
 +++ b/port/src/coop/coop_camera.cpp
-@@ -2500,5 +2500,5 @@ void SteerViewTrace(std::int32_t steer) {
+@@ -2500,5 +2500,5 @@
          return;
      }
 -    const float read = (float) steer * (2.0f * PI / 65536.0f);
 +    const float read = (float) (std::int16_t) steer * (2.0f * PI / 65536.0f);
      const float off = std::fabs(std::remainder(read - g_view_drawn_yaw, 2.0f * PI)) * 180.0f / PI;
      const char *where = "floor";
-@@ -2624,5 +2624,5 @@ float BodySteerAngle(float camera) {
+@@ -2624,5 +2624,5 @@
          return NetplayLinkUp() || CoopMutate("seat_axes") ? 0.0f : camera;
      }
 -    return (float) steer * (2.0f * PI / 65536.0f);
 +    return (float) (std::int16_t) steer * (2.0f * PI / 65536.0f); // (above: First Person Combat's look, up or down)
  }
  
-@@ -2634,5 +2634,5 @@ float SteerAngle(int port, float camera) {
+@@ -2634,5 +2634,5 @@
      const std::int32_t steer = NetplaySteer(builder > 0 ? builder - 1 : port);
  
 -    return steer == kInputNoSteer ? camera : (float) steer * (2.0f * PI / 65536.0f);
 +    return steer == kInputNoSteer ? camera : (float) (std::int16_t) steer * (2.0f * PI / 65536.0f);
  }
  
-diff --git a/port/src/coop/coop_combat.cpp b/port/src/coop/coop_combat.cpp
-index e778cc6..db788eb 100644
 --- a/port/src/coop/coop_combat.cpp
 +++ b/port/src/coop/coop_combat.cpp
-@@ -2856,7 +2856,9 @@ void Shoot() {
+@@ -2856,7 +2856,9 @@
              shot.vector[2] = kShotSpeed * to[2];
          } else {
 -            shot.vector[0] = kShotSpeed * sinf(yaw);
@@ -40,40 +36,32 @@ index e778cc6..db788eb 100644
 +            shot.vector[2] = kShotSpeed * cosf(tilt) * cosf(yaw);
          }
  
-diff --git a/port/src/coop/coop_core.cpp b/port/src/coop/coop_core.cpp
-index fea442a..c04774d 100644
 --- a/port/src/coop/coop_core.cpp
 +++ b/port/src/coop/coop_core.cpp
-@@ -1581,5 +1581,5 @@ void Walk() {
+@@ -1581,5 +1581,5 @@
      const bool fp_aim = CurCombat().fp.on != 0 && CurCombat().aiming; // First Person Combat: the stick by the look; aiming, a slow walk
      if (CurCombat().fp.on != 0) {
 -        angle = fp_aim ? CurCombat().aim_yaw + PI : FirstPersonStep(CurCombat().fp, angle);
 +        angle = fp_aim ? CurCombat().aim_yaw + PI : FirstPersonStep(CurCombat().fp, angle, BodyPlayerNo().slot());
      }
      SeatWalkIntoForTest(angle, lx, ly); // coop-six6 test hook (DC_COOP_TEST_SEAT_WALK_INTO)
-diff --git a/port/src/coop/netplay.cpp b/port/src/coop/netplay.cpp
-index 6dc6789..4d705f2 100644
 --- a/port/src/coop/netplay.cpp
 +++ b/port/src/coop/netplay.cpp
-@@ -1185,5 +1185,5 @@ std::int32_t OwnSteer(int port) {
+@@ -1185,5 +1185,5 @@
  
      coop::SteerViewTrace(steer); // coop-p2rot90: beside the yaw this copy's screen shows
 -    return steer;
 +    return coop::FirstPersonRow(steer);
  }
  
-diff --git a/port/src/coop/netplay_checksum.cpp b/port/src/coop/netplay_checksum.cpp
-index 70a23ec..1afa05a 100644
 --- a/port/src/coop/netplay_checksum.cpp
 +++ b/port/src/coop/netplay_checksum.cpp
-@@ -585,4 +585,5 @@ std::uint32_t Checksum() {
+@@ -585,4 +585,5 @@
      hash.Add(combat.fp.on); // First Person Combat
      hash.Add(combat.fp.yaw);
 +    hash.Add(combat.fp.pitch);
      hash.Add(combat.fp.wait);
      hash.Add(combat.item);
-diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
-index f746858..5155588 100644
 --- a/port/src/game/dun/gameloop.cpp
 +++ b/port/src/game/dun/gameloop.cpp
 @@ -33,4 +33,5 @@
@@ -82,13 +70,13 @@ index f746858..5155588 100644
 +#include "coop/coop_first_person.hpp" // First Person Combat
  #include "coop/coop_camera.hpp" // coop-wave3: SteerAngle (the steer row)
  #include "coop/coop_combat.hpp" // coop: combat
-@@ -129,4 +131,5 @@ namespace coop { bool Mutated(const char *feature); } // (port/src/coop/coop_par
+@@ -129,4 +130,5 @@
  
  namespace dc::game {
 +extern coop::FirstPerson fpCombat; // movechara.cpp (First Person Combat)
  
  using namespace dc::input;
-@@ -4579,4 +4582,9 @@ void BattleActionOn_Jinn() {
+@@ -4579,4 +4581,9 @@
  }
  
 +// First Person Combat: an unaimed, unlocked shot leaves the way the eyes look, up or down.
@@ -98,53 +86,51 @@ index f746858..5155588 100644
 +
  void BattleActionPlay_Jinn(CCharacter *chara, int aimed) {
      float now = chara->motion_type.state.time;
-@@ -4627,5 +4635,5 @@ void BattleActionPlay_Jinn(CCharacter *chara, int aimed) {
+@@ -4627,5 +4634,5 @@
                          float y = CharaMain.GetRotation()->y;
  
 -                        setShotVector(vector, 5.0f, y, 0.0f);
 +                        setShotVector(vector, 5.0f, y, FirstPersonTilt());
                      } else {
                          vector[0] = BtActStatus.target_position[0] - world[0];
-@@ -4730,5 +4738,5 @@ void BattleActionShotRuby(CCharacter *chara, int aimed, float scale, int repeat)
+@@ -4730,5 +4737,5 @@
  
          if (lockOnTargetFlag == 0) {
 -            getCharacterVector(ruby_effect_vec, 0.0f);
 +            getCharacterVector(ruby_effect_vec, FirstPersonTilt());
              ruby_effect_vec[0] += ruby_effect_pos[0];
              ruby_effect_vec[1] += ruby_effect_pos[1];
-@@ -4954,5 +4962,5 @@ void BattleActionPlay_Ozumond(int aimed) {
+@@ -4952,5 +4959,5 @@
+     BtActStatus.motion_no = 11;
+ 
      if (aimed == 0) {
          getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", pos);
 -        getCharacterVector(aim, 0.0f);
 +        getCharacterVector(aim, FirstPersonTilt());
-     } else {
-         setShotVector(aim, 3.5f, viewAngleH__2, viewAngleV__2);
-@@ -5038,5 +5046,5 @@ void BattleActionPlay_Ozumond_H(int aimed) {
+@@ -5038,5 +5045,5 @@
          if (aimed == 0) {
              getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", pos);
 -            getCharacterVector(aim, 0.0f);
 +            getCharacterVector(aim, FirstPersonTilt());
          } else {
              setShotVector(aim, 3.5f, viewAngleH__2, viewAngleV__2);
-@@ -5097,5 +5105,5 @@ void BattleActionPlay_Ozumond_F(int aimed) {
+@@ -5097,5 +5104,5 @@
              if (aimed == 0) {
                  getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", start);
 -                getCharacterVector(start_dir, 0.0f);
 +                getCharacterVector(start_dir, FirstPersonTilt());
              } else {
                  setShotVector(start_dir, 1.0f, viewAngleH__2, viewAngleV__2);
-@@ -5131,5 +5139,5 @@ void BattleActionPlay_Ozumond_F(int aimed) {
+@@ -5131,5 +5138,5 @@
      if (aimed == 0) {
          getFramePos(static_cast<CFrameVu1 *>(NowWeapon->frame), "dcol0", pos);
 -        getCharacterVector(aim, 0.0f);
 +        getCharacterVector(aim, FirstPersonTilt());
      } else {
          setShotVector(aim, 3.5f, viewAngleH__2, viewAngleV__2);
-diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
-index 36f5581..2f4cb83 100644
 --- a/port/src/game/dun/movechara.cpp
 +++ b/port/src/game/dun/movechara.cpp
-@@ -263,5 +267,5 @@ void DunMoveChara() {
+@@ -263,5 +263,5 @@
      angle = coop::SteerAngle(0, coop::FirstPersonCameraAngle(NowCamera__3->GetAngleH()));
      if (fpCombat.on != 0 && CoopPlainPlay()) { // First Person Combat: the stick walks relative to where the eyes look
 -        angle = coop::FirstPersonStep(fpCombat, angle);
