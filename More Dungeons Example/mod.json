@@ -1,7 +1,14 @@
 {
+  "id": "More Dungeons Example",
   "name": "More Dungeons Example",
   "version": "0.1",
   "author": "rebel",
-  "description": "A test dungeon for More Dungeons: \"Example Temple\" runs on Sun and Moon Temple with its own progress. Start it with --jump dungeon:example_temple.",
-  "requires": ["More Dungeons"]
+  "tags": [
+    "example"
+  ],
+  "multiplayer": "all",
+  "requires": [
+    "More Dungeons"
+  ],
+  "description": "A test dungeon for More Dungeons: \"Example Temple\" runs on Sun and Moon Temple with its own progress. Start it with --jump dungeon:example_temple."
 }
