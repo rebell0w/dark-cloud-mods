@@ -466,7 +466,10 @@ void TownLoad() {
         SetDataBuffer(&b.buffer, 0x10000);
         b.chara.Initialize();
         char info[] = "info.cfg";
-        LoadFile(const_cast<char *>(kind.model), read_buffer, nullptr);
+        if (!LoadFile2(const_cast<char *>(kind.model), read_buffer, nullptr, 0)) {
+            std::println(stderr, "farmyard: no {}", kind.model);
+            continue;
+        }
         b.chara.LoadPackData2(read_buffer, info, &b.buffer, kind.block, &b.buffer, 0);
         if (b.chara.frame == nullptr) {
             std::println(stderr, "farmyard: {} failed to load", kind.model);

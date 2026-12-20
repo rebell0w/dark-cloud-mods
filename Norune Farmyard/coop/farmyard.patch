@@ -9,6 +9,6 @@
 @@ -1318,1 +1320,2 @@
      EdExchangeInfo.system_effect = SystemEffect;
 +    farmyard::TownStep(); // Norune Farmyard
-@@ -3624,1 +3624,2 @@
-                 companions::TownDraw(); // Companions of Terra
+@@ -3625,1 +3628,2 @@
 +                farmyard::TownDraw(); // Norune Farmyard
+                 CoopTownCharactersDrawn(); // coop-warplight: the game's characters (the event's among them) drawn
