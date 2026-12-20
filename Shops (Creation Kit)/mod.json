@@ -1,6 +1,12 @@
 {
+  "id": "Shops (Creation Kit)",
   "name": "Shops (Creation Kit)",
   "version": "1.0",
   "author": "rebel",
+  "tags": [
+    "creation-kit"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "none",
   "description": "Code mod: lets a project change what each shop sells (gameplay/items/shops.json, edited in the Creation Kit's Shops table). Needs a rebuild (Build & Play)."
 }
