@@ -1191,7 +1191,10 @@ void Load(Model &m, const char *path, int block, int quads) {
     SetDataBuffer(&m.buffer, quads);
     m.chara.Initialize();
     char info[] = "info.cfg";
-    LoadFile(const_cast<char *>(path), read_buffer, nullptr);
+    if (!LoadFile2(const_cast<char *>(path), read_buffer, nullptr, 0)) {
+        std::fprintf(stderr, "green cloud: no %s\n", path);
+        return;
+    }
     m.chara.LoadPackData2(read_buffer, info, &m.buffer, block, &m.buffer, 0);
     if (m.chara.frame == nullptr) {
         std::fprintf(stderr, "green cloud: %s failed to load\n", path);

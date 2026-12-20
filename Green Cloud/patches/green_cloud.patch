@@ -16,7 +16,8 @@
 +        GreenCloudDraw(); // Green Cloud mod: its ledger, prompts and effects
 +
          int mes_mode = GameMode;
-@@ -3359,1 +3367,5 @@
+@@ -3358,2 +3366,6 @@
+ void MainMode() {
      Chara = &MainChara;
 +    if (GreenCloudTown()) { // Green Cloud mod: he stands still while the ledger is open
 +        key_lock = true; // no menu or Georama on its buttons
