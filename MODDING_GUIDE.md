@@ -37,25 +37,61 @@ mods\My Mod\
 
 ```json
 {
+  "id": "My Mod",
   "name": "My Mod",
   "version": "1.2",
   "author": "you",
-  "description": "What it does, in a sentence or two.",
-  "url": "where people get it",
+  "tags": ["gameplay"],
+  "chronicle": "9418a55",
+  "multiplayer": "all",
   "requires": ["HD Texture Loader"],
+  "optional": ["Seasons"],
+  "versions": { "Seasons": ">=0.5" },
   "load_after": ["Remastered Textures"],
-  "incompatible": ["Some Other Mod"]
+  "incompatible": ["Some Other Mod"],
+  "services": ["added_models"],
+  "save": "its progress is in the save's quests.json and comes back with the mod",
+  "url": "where people get it",
+  "description": "What it does, in a sentence or two."
 }
 ```
 
-- `requires`: mods that must be on and load before this one. The Mod Manager checks this:
-  otherwise: it warns before playing, and **Fix Load Order** sorts the list for you.
-- `load_after`: if those mods are on, this one loads after them (wins where both change the same file).
-- `incompatible`: mods that must not be on together with this one.
-- Names are mod **folder names**, as the Mod Manager lists them.
+| Key | What it says | What the tools do with it |
+|---|---|---|
+| `id` | the mod's folder name; other mods name it by this | Check Mod: an error when the folder is called something else |
+| `version` | dotted numbers | compared with other mods' `versions` |
+| `requires` | mods it **cannot run without** | turned on with it, turned off with them, applied before it |
+| `optional` | mods it does more with when they are on (a `patches\with\<mod>\` folder says so by itself) | shown to the player; never needed |
+| `versions` | which versions of those it works with: `>=0.5`, `<1`, `>=0.5, <1` | a required one that does not fit stops the build; an optional one that does not fit counts as off |
+| `load_after` | if that mod is on, this one's files and patches go on after it | kept by itself, in every list |
+| `incompatible` | mods that must not be on with it | the build refuses, profiles leave one out |
+| `chronicle` | the Chronicle commit(s) the code is made for | the build refuses on another |
+| `multiplayer` | `client`: only you see it, pictures and sounds - `picture`: changes only the picture, but is code and so in everyone's co-op program - `all`: changes the game, every player needs it - `host` - `none`: single player only | shown in the list; decides what co-op builds take and compare |
+| `services` | shared engine pieces it uses (section 3) | go on once, when a mod that is on names them |
+| `save` | where it keeps progress and what happens to it without the mod | shown before the mod is turned off |
+| `tags` | `fix`, `qol`, `graphics`, `gameplay`, `world`, `tool`, `creation-kit`, `example` | which built-in profiles take it (`tool`: only Multiplayer and Complete; for mods that hold the player's own choices, like Model Swap) |
 
-**Load order:** lower in the Mod Manager's list wins when two mods replace the same file. A mod's details show
-what it shares with others and which one wins.
+Names are mod **folder names**, as the Mod Manager lists them.
+
+**Every mod stands alone.** This is the rule all mods here follow (the checks in section 4 hold you to it):
+
+- It works with nothing else on but what it `requires`, and requires only what it cannot run without. "Looks better
+  with" is `optional`. Never count on a mod just because it is on for you.
+- What it does with another mod goes in `patches\with\<that mod>\`, or asks the engine at run time. The other mod
+  missing is normal, never an error.
+- Turned off, it leaves nothing running and nothing broken: its code, files and text are out of the next build by
+  themselves; what it put in a save must load without it (best in quests.json: the game itself carries that along, even when it saves
+  to another slot with the mod off; a file of your own beside the save stays behind in the old slot; never use
+  bytes the game reads) and come back with it.
+- Two mods need the same engine change: it becomes a service, not a copy in each and not a `requires` between them.
+
+**The list's order** only matters for files two mods both replace (a picture, a model, a text): the lower one wins, and
+the Mod Manager marks such mods orange unless `load_after` says it is meant. **Code does not follow the list**: patches
+go on in one fixed order (by name, then `requires` and `load_after`), so the same mods always give the same game.
+
+**Profiles** (top of the Mods tab, `dcmod.py profile`): Vanilla, Vanilla+, Remastered, Expanded, Open World, Multiplayer
+and Complete are made from the `tags` and `multiplayer` of the mods you have; **Save as...** keeps your own selection.
+Build & Play then makes the game for exactly those mods.
 
 **New Mod...** in the Mod Manager makes the folder and a `mod.json` for you.
 
@@ -543,19 +579,35 @@ QUEST_FRAMEWORK.md, DIALOG_FRAMEWORK.md, UI_FRAMEWORK.md, MODEL_FRAMEWORK.md, AU
 2. Edit the source files directly, in any editor.
 3. Build and try it (**Build & Play**).
 4. Select your mod and press **Patch from My Edits...**. Your edits become `patches\zz-edits-<time>.patch` in the
-   mod. If they were made on top of another enabled code mod, that mod is added to your `requires`.
+   mod. If they only fit on top of another enabled code mod, that mod is added to your `requires`; if they fit
+   without it too, only to `load_after`.
 5. Turn your mod off and on again any time: the Mod Manager takes your edits out of the source and puts them
    back. Nothing you captured is lost.
 
 How patches are applied: before each build the Mod Manager puts the source back to the original, then applies
-every enabled mod's `source\` files and `patches\` in load order (a mod's patches in file-name order). A hunk
+the `services` in use and every enabled mod's `source\` files and `patches\`, by name and then as `requires` and
+`load_after` ask (a mod's patches in file-name order). A hunk
 is looked for near its line number if the code moved; if its lines are gone, the build stops and names the
 mod, patch, file and line. **Check Mod** tries every patch against the original source without building.
+
+**A patch must fit in one place only.** A hunk whose lines are in the file twice goes to the copy nearest its line
+number, which changes with the other mods that are on: the game builds and is wrong. Check Mod reports such a hunk as
+an error; give it lines of context until it fits once.
+
+**Services – `ModManager\services\<name>.patch`.** Small engine additions more than one mod builds on. They go on first,
+once, and only while a mod that is on names them in `"services"`:
+
+| Service | What it adds |
+|---|---|
+| `added_models` | `data\*.models.json`: models under new names, beside the game's own |
+| `song_clock` | `audio::Mixer::SongClock`: where the playing song is, in beats |
+
+Keep a service's names and meaning as they are once mods use it; add to it, or make a new one.
 
 **Compatibility patches – `patches\with\<other mod>\`.** A change that only makes sense when another mod is on
 too goes in a folder named after that mod, e.g. Seasons' `patches\with\Modern Grass & Relief\winter_grass.patch`
 (no plants in winter). Those patches go on after every mod's own patches, and only while that mod is on, so the
-two mods work alone, together and in any load order. Keep your other hunks' context clear of the other mod's lines
+two mods work alone, together and in any list order. Keep your other hunks' context clear of the other mod's lines
 (3 lines of context is the default; fewer is fine).
 
 Prefer `patches\` over `source\`: a whole file in `source\` replaces the file, so another mod's patch to that
@@ -635,6 +687,17 @@ Toan on a Norune road.
 - Ship only your own work: textures, patches, tables and text you made. Never the game's own files or a
   built `darkcloud.exe` – each player needs their own copy of Dark Cloud.
 
+**Ready to release?** All of these, for every mod, every time:
+
+1. `mod.json` says everything in the table of section 1, and `dcmod.py check "My Mod"` has no errors.
+2. `dcmod.py test` passes: alone, with each other mod, and all without it.
+3. It was **built and played** with only what it requires, not only with everything on, and the game was built and
+   played once with everything on but it.
+4. A save made with it loads without it, and again with it.
+5. Co-op: it was played in step, or `multiplayer` is `none`.
+
+(In the workshop, `dev\compat\matrix.py` does 2 to 4 for you: see its README.)
+
 **Working as a team** (several people, or several tools, on one machine and one git repo):
 
 - **One build at a time.** Every build, apply and "Patch from My Edits" takes a lock on the source
@@ -642,9 +705,9 @@ Toan on a Norune road.
   build (process 1234, since 14:02) is using it..."). The lock is the operating system's, so a crashed build
   leaves nothing to clean up.
 - **Do the code mods still go together?** `dcmod.py test` puts every code mod's patches on the original source in
-  memory: all of them, each alone, and all but each one (with what they require). A patch that only works
+  memory: all of them, each alone, all but each one, every two, and every built-in profile (with what they require). A patch that only works
   because of another mod, or two mods changing the same lines, shows up as `FAIL` with the patch and the line.
-  Nothing on disk changes; it takes about a second. Two mods that touch the same lines on purpose: put the
+  Nothing on disk changes; it takes about a minute. Two mods that touch the same lines on purpose: put the
   change that needs both into `patches/with/<other mod>/` (see 3, Code mods).
 - **Check what you commit, not your half-done files.** `dcmod.py check --committed` checks the mods as git has
   them (HEAD, or a commit you name) and runs the test above on them. `dcmod.py hooks` installs git hooks that
@@ -668,14 +731,16 @@ Toan on a Norune road.
 list                       mods in load order, on/off, problems with the order
 check [MOD ...]            check mods (all when none named); exit code 1 if any has errors
 check --committed [REV]    check what git has (default HEAD) and try its code mods together
-test [--base DIR]          do the code mods go on together? every one, each alone, all but each
-sort                       put the load order right for every requires / load_after
-on MOD | off MOD           turn a mod on or off
+test [--base DIR]          do the code mods go on together? all, each alone, all but each, pairs, profiles
+check --on                 the mods that are on, as a set: needs, versions, shared files, code together
+info MOD                   what it needs, works with, shares and saves; who needs it in co-op
+on MOD | off MOD           turn a mod on (with what it needs) or off (with what needs it)
+profile [NAME]             the profiles, or change to one; profile save|delete NAME
 pack MOD [OUT.zip]         check, then pack a mod to share
 sounds [DIR]               export the game's sounds as WAV files to start from (ModManager\.sounds)
 edits                      source files you edited by hand since the last build
 capture MOD [FILE ...]     turn those edits into a patch in MOD
-build                      apply the code mods and build the game
+build                      apply the code mods and build the game (nothing to do when it is built with these)
 play [-- GAME ARGS]        install the content mods and start the game
 log [FILE]                 problem lines of the game's last log, with the mods they come from
 release [mods|manager] [--upload]   zips for players from what is committed; --upload: a GitHub release

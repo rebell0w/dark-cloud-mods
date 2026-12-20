@@ -175,9 +175,9 @@ No installer? Each part is a normal zip: right-click → Extract All into your `
 2. Open **Dark Cloud Mod Manager**, install the zip, and double-click the mod to turn it on.
 3. Press **Build & Play**. Code mods rebuild the game, which takes a minute.
 
-Some mods need others: Beyond the Walls and More Dungeons Example need **More Dungeons**; Companions of Terra, Model Swap and the texture mods need **HD Texture Loader** (small, on); none of them needs HD Textures itself.
-Fishing Overhaul, Seasons and Weather work alone and add extras when they are on together.
-The Mod Manager tells you if one is missing.
+Every mod works on its own, in any mix. A few need one other mod, which the Mod Manager turns on with them:
+**HD Texture Loader** for Companions of Terra, Fishing Overhaul, Green Cloud, HD Menu Frames, HD Textures, Model Swap, Norune Farmyard, Remastered Textures, Remastered World Map; **Modern Movement** for Open World, Ride Dran; **More Dungeons** for Beyond the Walls, More Dungeons Example; **Ride Dran** for Open World.
+What a mod adds when another one is on as well is listed in its details in the Mod Manager.
 
 Older versions: [all releases](https://github.com/rebell0w/dark-cloud-mods/releases).
 Making your own mods: see [MODDING_GUIDE.md](MODDING_GUIDE.md).

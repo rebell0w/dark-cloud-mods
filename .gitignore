@@ -12,3 +12,10 @@ Model Swap/data/
 Model Swap/swaps/
 Model Swap/tools/.cache/
 HD Menu Frames/
+
+# Avatars output: made on each player's PC by the Avatar Creator from the game's own models
+Avatars/data/
+
+# Character Overhaul: models and pictures made from the game's own
+Character Overhaul/data/
+Character Overhaul/tools/.work/
