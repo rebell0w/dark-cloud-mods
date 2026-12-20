@@ -1,10 +1,13 @@
 {
+  "id": "Modern Sky",
   "name": "Modern Sky",
   "version": "0.1",
   "author": "rebel",
-  "description": "Code mod. The towns' sky as one smooth, seamless dome in place of the game's painted sky models (a low band whose picture repeated four times round with a hard seam at each join, a lid of stretched cloud that covered only part of the sky overhead, so it looked pale one way and deep blue the other, and a ring of cloud cards). Painted only with the game's own colours: the town's sky colour for the hour, and the game's own sky pictures for that time of day (the morning's white band, the evening's orange, the night's) averaged all the way round, so they keep their colours and lose their seams, blending from one time of day to the next as the game's did. A soft glow round the sun and stars at night; the game's own sun and moon still cross it. Norune, Queens and Muska Lacka (Matataki's stopped sky and Yellow Drops on the moon keep theirs). Clouds come from the Weather mod; without it the sky is clear. Needs a rebuild (Build & Play). Start the game with KZ_MODERN_SKY=0 to see the game's sky.",
-  "requires": [],
-  "load_after": [],
-  "incompatible": [],
-  "coop": true
+  "tags": [
+    "graphics"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "picture",
+  "coop": true,
+  "description": "Code mod. The towns' sky as one smooth, seamless dome in place of the game's painted sky models (a low band whose picture repeated four times round with a hard seam at each join, a lid of stretched cloud that covered only part of the sky overhead, so it looked pale one way and deep blue the other, and a ring of cloud cards). Painted only with the game's own colours: the town's sky colour for the hour, and the game's own sky pictures for that time of day (the morning's white band, the evening's orange, the night's) averaged all the way round, so they keep their colours and lose their seams, blending from one time of day to the next as the game's did. A soft glow round the sun and stars at night; the game's own sun and moon still cross it. Norune, Queens and Muska Lacka (Matataki's stopped sky and Yellow Drops on the moon keep theirs). Clouds come from the Weather mod; without it the sky is clear. Needs a rebuild (Build & Play). Start the game with KZ_MODERN_SKY=0 to see the game's sky."
 }
