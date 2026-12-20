@@ -69,7 +69,7 @@
      for (list2 = motion->proc_list2; list2 != nullptr;) {
 --- /dev/null
 +++ b/port/src/game/modern_seat.cpp
-@@ -0,0 +1,592 @@
+@@ -0,0 +1,588 @@
 +// Modern Movement: chairs and benches you can sit on, in towns and in houses. The models don't name their chairs, so
 +// they are found by shape: a small piece of furniture with a flat seat at knee height and a back above it. Walk up to
 +// one and the "!" shows; X sits Toan down (his sitting motions from the Queens scene, gedit/e03/chara/e228c01d.chr),
@@ -475,13 +475,9 @@
 +    if (frame == nullptr || player == nullptr || frame != player->frame) {
 +        return;
 +    }
-+    static CFrame *body = nullptr, *neck = nullptr;
 +    static float   game[3][4] = {}, ours[3][4] = {}; // the motion's turn of the neck, and ours put over it
-+    if (body != frame) {
-+        body = frame;
-+        char name[32] = "jnt11_1";
-+        neck = frame->SearchFrame(name);
-+    }
++    char    name[32] = "jnt11_1";
++    CFrame *neck = frame->SearchFrame(name); // looked up at each step: a body loaded anew can stand at the last one's address, its bones elsewhere
 +    look_weight = std::clamp(look_weight + (act == aSeated ? 0.02f : -0.1f), 0.0f, 1.0f);
 +    if (neck == nullptr || neck->parent == nullptr || look_weight <= 0.0f) {
 +        return;

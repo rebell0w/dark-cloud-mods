@@ -630,11 +630,12 @@
  } // namespace dc::game
 --- a/port/src/render/draw3d.hpp
 +++ b/port/src/render/draw3d.hpp
-@@ -257,6 +257,7 @@
+@@ -257,6 +257,8 @@
      std::vector<Draw3DStripRun> strip_runs;            /**< Cached merged strip runs. */
      std::vector<gfx::Vertex3D>  vertices;              /**< Vertices as built. */
      std::vector<uint32_t>       indices;               /**< Kept only for immediate (per-frame) visuals. */
 +    std::vector<uint32_t>       solid_indices;         /**< Modern Movement: a lasting visual's triangles after upload, for town walls. */
++    mutable std::shared_ptr<void> pieces;              /**< Modern Movement: what its triangles make up (ebattle.cpp), once asked for. */
      /**
       * A shadow mesh's triangles' neighbours across each edge (corner i to i + 1): the one other
       * triangle sharing it, as triangle * 4 + its edge, else -1.

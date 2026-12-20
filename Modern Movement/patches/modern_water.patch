@@ -122,7 +122,7 @@
      }
 --- /dev/null
 +++ b/port/src/game/modern_water.cpp
-@@ -0,0 +1,1259 @@
+@@ -0,0 +1,1270 @@
 +// Modern Movement: the towns' ponds and rivers are water you can go into. The invisible fences that stand where
 +// a bank meets the water come down; in the water Toan wades, then swims with his head out, slowed by it, and jumps
 +// out again. Going in splashes, moving rings the surface, leaving drips rings. ebattle.cpp calls these three.
@@ -174,6 +174,7 @@
 +constexpr float kEdge = 10.0f;      // the water reaches this far past a sheet's or piece's edge (where two meet)
 +constexpr float kRise = 0.6f;       // how fast he floats back up to swimming depth from below it
 +constexpr float kBedDepth = 30.0f;  // a dry trench's bed is no deeper than this under its water line
++constexpr float kPoolDepth = 20.0f; // a house's own pool is no deeper: further down he is under it (King's tank, over the street)
 +constexpr float kStepUp = 6.0f;     // a dry bank rising more than this in a step is a wall to him
 +constexpr float kBankStep = 3.0f;   // swimming, a bank's drawn ground more than this over his feet stops him: he jumps out onto it
 +constexpr float kGentle = 1.0f;     // the same off the rivers' banks: the town's cliffs are no way up
@@ -238,22 +239,27 @@
 +    return x >= r.lo[0] - grow && x <= r.hi[0] + grow && z >= r.lo[1] - grow && z <= r.hi[1] + grow;
 +}
 +
-+void AddRect(float cx, float cz, const CWater &water, float level, bool wet) {
-+    Region r{{1e9f, 1e9f}, {-1e9f, -1e9f}, level, wet};
++void AddRect(float cx, float cz, const CWater &water, float level, bool wet, float turn = 0.0f) {
++    Region        r{{1e9f, 1e9f}, {-1e9f, -1e9f}, level, wet};
++    sceVu0FMATRIX turned;
++    sceVu0UnitMatrix(turned);
++    sceVu0RotMatrixY(turned, turned, turn);
 +    for (const auto &v : water.vertex) {
-+        r.lo[0] = std::min(r.lo[0], cx + v[0]);
-+        r.hi[0] = std::max(r.hi[0], cx + v[0]);
-+        r.lo[1] = std::min(r.lo[1], cz + v[2]);
-+        r.hi[1] = std::max(r.hi[1], cz + v[2]);
++        sceVu0FVECTOR at = {v[0], v[1], v[2], 1.0f};
++        sceVu0ApplyMatrix(at, turned, at);
++        r.lo[0] = std::min(r.lo[0], cx + at[0]);
++        r.hi[0] = std::max(r.hi[0], cx + at[0]);
++        r.lo[1] = std::min(r.lo[1], cz + at[2]);
++        r.hi[1] = std::max(r.hi[1], cz + at[2]);
 +    }
 +    regions.push_back(r);
 +}
 +
 +/**
 + * The water near (x, z): placed sheets as they are, the following sheet over each Georama river, lake and bridge
-+ * piece. A sheet the game has switched off (a river the story has not filled) leaves its places dry.
++ * piece; a house's only where feet at height y can be in it. A sheet the game has switched off (a river the story has not filled) leaves its places dry.
 + */
-+void FindRegions(CEditGround *ground, float x, float z) {
++void FindRegions(CEditGround *ground, float x, float z, float y = 1e9f) {
 +    regions.clear();
 +    bool  sheet = false, sheet_wet = false;
 +    float sheet_level = 0.0f;
@@ -264,9 +270,12 @@
 +        if (surface.parts_no >= 0) {
 +            CMapParts *owner = ground->GetPartsObject(surface.parts_no);
 +            if (owner != nullptr) {
-+                float at[4];
++                float at[4], rot[4];
 +                owner->GetPosition(at);
-+                AddRect(at[0] + surface.offset[0], at[2] + surface.offset[2], surface.water, at[1] + surface.offset[1], true);
++                owner->GetRotation(rot);
++                if (y > at[1] + surface.offset[1] - kPoolDepth) {
++                    AddRect(at[0] + surface.offset[0], at[2] + surface.offset[2], surface.water, at[1] + surface.offset[1], true, rot[1]);
++                }
 +            }
 +        } else if (surface.follow[0] != 0 || surface.follow[2] != 0) {
 +            sheet = true;
@@ -757,11 +766,17 @@
 +    CFrame *frame = nullptr;
 +    float   game[4][4] = {}; // the game's pose of it, as its motion left it
 +    float   ours[4][4] = {}; // ours, as put on it
++
++    void Of(CFrame *now) { // another bone: nothing of the last one's pose is kept
++        if (now != frame) {
++            *this = {};
++            frame = now;
++        }
++    }
 +};
 +Posed   posed[kJoints];
 +Posed   pelvis;                       // jnt1_1: the legs and the spine hang from it, so leaning it lays him down
 +CFrame *hip_left = nullptr, *hip_right = nullptr;
-+CFrame *posed_body = nullptr;
 +float   swim_weight = 0.0f, stroke_weight = 0.0f, swim_clock = 0.0f, stroke_clock = 0.0f;
 +
 +constexpr float kFlatLift = 2.2f; // how far his body comes up lying flat: his hips sink to the floor, his back is at the surface
@@ -1066,7 +1081,7 @@
 +    if (ground == nullptr) {
 +        return count;
 +    }
-+    FindRegions(ground, pos[0], pos[2]);
++    FindRegions(ground, pos[0], pos[2], pos[1]);
 +    // The town's own river channels and dry river paths are no piece's (nor are the Treant forest's): with no floor of the
 +    // game's under him and its drawn bed below, he is in one (in its water only where that bed lies under a river sheet's
 +    // level).
@@ -1269,22 +1284,18 @@
 +    if (swim_weight <= 0.0f) {
 +        return;
 +    }
-+    if (posed_body != frame) {
-+        posed_body = frame;
-+        for (int j = 0; j < kJoints; j++) {
-+            char name[32] = {};
-+            std::snprintf(name, sizeof(name), "%s", kJointNames[j]);
-+            posed[j] = Posed{};
-+            posed[j].frame = frame->SearchFrame(name);
-+        }
-+        char name[32] = "jnt1_1";
-+        pelvis = Posed{};
-+        pelvis.frame = frame->SearchFrame(name);
-+        std::snprintf(name, sizeof(name), "chn5");
-+        hip_left = frame->SearchFrame(name);
-+        std::snprintf(name, sizeof(name), "chn22");
-+        hip_right = frame->SearchFrame(name);
++    // looked up at each step: a body loaded anew can stand at the last one's address, its bones elsewhere
++    const auto find = [frame](const char *bone) {
++        char name[32] = {};
++        std::snprintf(name, sizeof(name), "%s", bone);
++        return frame->SearchFrame(name);
++    };
++    for (int j = 0; j < kJoints; j++) {
++        posed[j].Of(find(kJointNames[j]));
 +    }
++    pelvis.Of(find("jnt1_1"));
++    hip_left = find("chn5");
++    hip_right = find("chn22");
 +    swim_clock += 1.0f;
 +    stroke_clock += 0.5f + 0.5f * stroke_weight; // strokes come quicker as he gets going
 +    float phase = std::fmod(stroke_clock / 70.0f, 1.0f);

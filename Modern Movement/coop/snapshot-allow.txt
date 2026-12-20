@@ -43,11 +43,8 @@
 # Modded co-op: the solid props (modern_props.patch). Scratch list, and each copy's own cache of the models' pieces keyed by
 # its own visuals' addresses (carried, a joiner would read through the host's pointers):
 !ps2:dc::game::(anonymous_namespace)::AddProps(*)::props
-!ps2:dc::game::(anonymous_namespace)::PiecesOf(*)::cache
 # Modern Movement 0.5.5 seated idle (modern_seat.cpp ModernSeatPose): his neck's pointers are this PC's own, and the look
 # about is eased in his motion step (a picture of him, not play): each copy's own.
-!ps2:dc::game::ModernSeatPose(*)::body
-!ps2:dc::game::ModernSeatPose(*)::neck
 !ps2:dc::game::ModernSeatPose(*)::game
 !ps2:dc::game::ModernSeatPose(*)::ours
 !ps2:dc::game::(anonymous_namespace)::look_weight

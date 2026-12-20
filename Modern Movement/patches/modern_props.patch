@@ -25,7 +25,7 @@
  };
  /** The model triangles near the player of the parts that use UseModelWalls, for BodyFits. */
  std::vector<SolidTri> town_solid;
-@@ -1455,6 +1459,87 @@
+@@ -1455,6 +1459,89 @@
      return see_through == cutout;
  }
  
@@ -53,8 +53,10 @@
 +};
 +
 +const PropPieces &PiecesOf(const render::Draw3DVisual &built) {
-+    static std::unordered_map<const render::Draw3DVisual *, PropPieces> cache;
-+    PropPieces &p = cache[&built];
++    if (!built.pieces) {
++        built.pieces = std::make_shared<PropPieces>(); // goes with the model
++    }
++    PropPieces &p = *static_cast<PropPieces *>(built.pieces.get());
 +    const auto &index = built.solid_indices;
 +    if (p.vertices == built.vertices.size() && p.indices == index.size()) {
 +        return p;
@@ -113,7 +115,7 @@
  /** The drawn triangles of a model's frame and its children that reach into the box, in world space. */
  void GatherSolid(CFrame *frame, const CBoxVu0 &box, std::vector<SolidTri> &out, bool cutout = false) {
      const short on = frame->attr.draw_on;
-@@ -1463,7 +1548,18 @@
+@@ -1463,7 +1550,18 @@
          sceVu0FMATRIX world;
          frame->GetLWMatrix(world);
          const auto &index = built->solid_indices;
@@ -133,7 +135,7 @@
              SolidTri t;
              bool     valid = true;
              for (int c = 0; c < 3; c++) {
-@@ -1481,6 +1577,12 @@
+@@ -1481,6 +1579,12 @@
                  }
              }
              if (valid && BoxesMeet(t.lo, t.hi, box.min, box.max)) {
@@ -146,7 +148,7 @@
                  out.push_back(t);
              }
          }
-@@ -1751,6 +1853,418 @@
+@@ -1751,6 +1855,418 @@
  }
  
  /**
@@ -565,7 +567,7 @@
   * CEditGround::PickUpPoly at the player, except that buildings and bridges (Georama parts and the
   * town's fixed buildings, such as the Mayor's house in Norune) use UseModelWalls.
   */
-@@ -1765,12 +2274,17 @@
+@@ -1765,12 +2276,17 @@
      int count = 0;
      town_solid.clear();
      town_ground.clear();
@@ -587,7 +589,7 @@
          }
      }
      // The smaller fixed parts' model near the player, for the walls of the surroundings standing at their foot.
-@@ -1812,9 +2326,14 @@
+@@ -1812,9 +2328,14 @@
                  count = UseModelWalls(fixed, polys, first, count, box, pos);
              } else {
                  count = DropFootWalls(ground, polys, first, count, pos, inner);
@@ -605,7 +607,7 @@
      for (CEditArea *area : ground->areas) {
          if (area != nullptr) {
              count += area->PickUpPoly(&polys[count], box);
-@@ -2005,7 +2524,7 @@
+@@ -2005,7 +2526,7 @@
          chara->GetVelocity(&jump);
          jump.y = 2.0f;
          chara->SetVelocity(jump);
@@ -614,7 +616,7 @@
                 chara_fishing < ED_FISHING_CAST_START && EdMoveCharaInfo.fishing == 0) {
          CVector3_f_ jump;
          chara->GetVelocity(&jump);
-@@ -2037,13 +2556,9 @@
+@@ -2037,13 +2558,9 @@
          box.max[1] = 1000.0f + pos[1];
          box.min[1] = pos[1] - 1000.0f;
  
@@ -631,7 +633,7 @@
      }
  
      poly_count += EdEventPointCpPoly(pos, EdMoveCharaInfo.points, EdMoveCharaInfo.point_count, &polys[poly_count], time);
-@@ -2069,17 +2584,23 @@
+@@ -2069,17 +2586,23 @@
  
      // Modern Movement: his whole body has to fit where he goes (under a stair, he stops where it comes down
      // to his head). Blocked, he slides along one axis, or stays; a ceiling stops him rising.
@@ -658,7 +660,7 @@
              next[1] = std::min(next[1], pos[1]);
              fall.y = std::min(fall.y, 0.0f);
          }
-@@ -2102,6 +2623,9 @@
+@@ -2102,6 +2625,9 @@
      ahead[2] = 7.5f * cosf(rot[1]);
      int poly_event = GetEventPoly(eye, ahead, &event_poly, &event_index, event_hit, polys, poly_count, 0);
      sceVu0SubVector(move, next, pos);

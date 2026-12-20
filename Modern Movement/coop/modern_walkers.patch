@@ -409,59 +409,51 @@ diff --git a/port/src/game/modern_water.cpp b/port/src/game/modern_water.cpp
 index 96a4b68..fffc68c 100644
 --- a/port/src/game/modern_water.cpp
 +++ b/port/src/game/modern_water.cpp
-@@ -1175,19 +1175,46 @@ void ModernWaterPose(CFrame *frame) {
+@@ -1203,17 +1203,42 @@
+         return;
      }
-     if (posed_body != frame) {
-         posed_body = frame;
--        for (int j = 0; j < kJoints; j++) {
-+        // Modded co-op 0.3.1.20: a co-op walker's body is another member's skeleton, its bones named its own way. Each one's are
-+        // found by a bone only it has; Toan's, the rest.
-+        struct Rig {
-+            const char *only;            // a bone of this skeleton alone
-+            const char *joints[kJoints]; // kJointNames' joints in it (left: the body's +x)
-+            const char *pelvis, *hip_left, *hip_right;
-+        };
-+        static const Rig kRigs[] = {
-+            {"jnt25_2", {"jnt2_1", "jnt11_1", "jnt12_1", "jnt10_1", "jnt20_1", "jnt10_2", "jnt20_2", "jnt9_1", "jnt21_1", "jnt3_1", "jnt25_1",
-+                         "jnt3_2", "jnt25_2", "jnt4_1", "jnt26_1"}, "jnt1_1", "jnt3_1", "jnt25_1"}, // Xiao
-+            {"jnt18_2", {"jnt4_1", "jnt5_1", "jnt6_1", "jnt9_1", "jnt18_1", "jnt9_2", "jnt18_2", "jnt10_1", "jnt19_1", "jnt11_1", "jnt22_1",
-+                         "jnt11_2", "jnt22_2", "jnt24_1", "jnt28_1"}, "jnt3_1", "jnt11_1", "jnt22_1"}, // Goro
-+            {"jnt39_2", {"jnt27_1", "jnt3_1", "jnt4_1", "jnt32_1", "jnt39_1", "jnt32_2", "jnt39_2", "jnt29_1", "jnt40_1", "jnt12_1", "jnt22_1",
-+                         "jnt12_2", "jnt22_2", "jnt13_1", "jnt24_1"}, "jnt1_1", "jnt12_1", "jnt22_1"}, // Ungaga
-+            {"l_upleg", {"spine", "neck", "face", "l_arm", "r_arm", "l_farm", "r_farm", "l_hand", "r_hand", "l_upleg", "r_upleg", "l_leg",
-+                         "r_leg", "l_foot", "r_foot"}, "hip", "l_upleg", "r_upleg"}, // Ruby, Osmond (his neck: neck2)
-+        };
-+        const auto find = [frame](const char *bone) {
-             char name[32] = {};
--            std::snprintf(name, sizeof(name), "%s", kJointNames[j]);
-+            std::snprintf(name, sizeof(name), "%s", bone);
-+            return frame->SearchFrame(name);
-+        };
-+        const Rig *rig = nullptr;
-+        for (const Rig &r : kRigs) {
-+            if (find(r.only) != nullptr) {
-+                rig = &r;
-+                break;
-+            }
+     // looked up at each step: a body loaded anew can stand at the last one's address, its bones elsewhere
++    // Modded co-op 0.3.1.20: a co-op walker's body is another member's skeleton, its bones named its own way. Each one's are
++    // found by a bone only it has; Toan's, the rest.
++    struct Rig {
++        const char *only;            // a bone of this skeleton alone
++        const char *joints[kJoints]; // kJointNames' joints in it (left: the body's +x)
++        const char *pelvis, *hip_left, *hip_right;
++    };
++    static const Rig kRigs[] = {
++        {"jnt25_2", {"jnt2_1", "jnt11_1", "jnt12_1", "jnt10_1", "jnt20_1", "jnt10_2", "jnt20_2", "jnt9_1", "jnt21_1", "jnt3_1", "jnt25_1",
++                     "jnt3_2", "jnt25_2", "jnt4_1", "jnt26_1"}, "jnt1_1", "jnt3_1", "jnt25_1"}, // Xiao
++        {"jnt18_2", {"jnt4_1", "jnt5_1", "jnt6_1", "jnt9_1", "jnt18_1", "jnt9_2", "jnt18_2", "jnt10_1", "jnt19_1", "jnt11_1", "jnt22_1",
++                     "jnt11_2", "jnt22_2", "jnt24_1", "jnt28_1"}, "jnt3_1", "jnt11_1", "jnt22_1"}, // Goro
++        {"jnt39_2", {"jnt27_1", "jnt3_1", "jnt4_1", "jnt32_1", "jnt39_1", "jnt32_2", "jnt39_2", "jnt29_1", "jnt40_1", "jnt12_1", "jnt22_1",
++                     "jnt12_2", "jnt22_2", "jnt13_1", "jnt24_1"}, "jnt1_1", "jnt12_1", "jnt22_1"}, // Ungaga
++        {"l_upleg", {"spine", "neck", "face", "l_arm", "r_arm", "l_farm", "r_farm", "l_hand", "r_hand", "l_upleg", "r_upleg", "l_leg",
++                     "r_leg", "l_foot", "r_foot"}, "hip", "l_upleg", "r_upleg"}, // Ruby, Osmond (his neck: neck2)
++    };
+     const auto find = [frame](const char *bone) {
+         char name[32] = {};
+         std::snprintf(name, sizeof(name), "%s", bone);
+         return frame->SearchFrame(name);
+     };
++    const Rig *rig = nullptr;
++    for (const Rig &r : kRigs) {
++        if (find(r.only) != nullptr) {
++            rig = &r;
++            break;
 +        }
-+        for (int j = 0; j < kJoints; j++) {
-             posed[j] = Posed{};
--            posed[j].frame = frame->SearchFrame(name);
-+            posed[j].frame = find(rig != nullptr ? rig->joints[j] : kJointNames[j]);
-+        }
-+        if (rig != nullptr && posed[kNeck].frame == nullptr) {
-+            posed[kNeck].frame = find("neck2");
-         }
--        char name[32] = "jnt1_1";
-         pelvis = Posed{};
--        pelvis.frame = frame->SearchFrame(name);
--        std::snprintf(name, sizeof(name), "chn5");
--        hip_left = frame->SearchFrame(name);
--        std::snprintf(name, sizeof(name), "chn22");
--        hip_right = frame->SearchFrame(name);
-+        pelvis.frame = find(rig != nullptr ? rig->pelvis : "jnt1_1");
-+        hip_left = find(rig != nullptr ? rig->hip_left : "chn5");
-+        hip_right = find(rig != nullptr ? rig->hip_right : "chn22");
-     }
++    }
+     for (int j = 0; j < kJoints; j++) {
+-        posed[j].Of(find(kJointNames[j]));
+-    }
+-    pelvis.Of(find("jnt1_1"));
+-    hip_left = find("chn5");
+-    hip_right = find("chn22");
++        CFrame *now = find(rig != nullptr ? rig->joints[j] : kJointNames[j]);
++        posed[j].Of(now == nullptr && rig != nullptr && j == kNeck ? find("neck2") : now);
++    }
++    pelvis.Of(find(rig != nullptr ? rig->pelvis : "jnt1_1"));
++    hip_left = find(rig != nullptr ? rig->hip_left : "chn5");
++    hip_right = find(rig != nullptr ? rig->hip_right : "chn22");
      swim_clock += 1.0f;
      stroke_clock += 0.5f + 0.5f * stroke_weight; // strokes come quicker as he gets going
+     float phase = std::fmod(stroke_clock / 70.0f, 1.0f);
