@@ -1,0 +1,29 @@
+{
+  "id": "Celestial Terra",
+  "name": "Celestial Terra",
+  "version": "0.4.4",
+  "author": "rebel",
+  "tags": [
+    "graphics"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "picture",
+  "coop": true,
+  "optional": [
+    "Modern Sky",
+    "Shader Packs (Iris-style)",
+    "Water Remaster",
+    "Weather"
+  ],
+  "load_after": [
+    "Distant Hills",
+    "Seasons",
+    "Weather",
+    "Modern Sky",
+    "Water Remaster",
+    "Shader Packs (Iris-style)",
+    "Dev Tools",
+    "Holstered Weapons"
+  ],
+  "description": "Code mod. A living sky over every town, worked out in real time instead of painted. Sunlight scatters through the air, so each hour has its own colours, from the blue hour through golden evenings, and dusk keeps its glow on the sun's side while Terra's own shadow, with a rosy belt over it, climbs the other. No two days look quite the same. Clouds come in layers (thin high streaks, ripples, billowing white clouds, grey overcast, storm decks that roll and hang low), take the sunset's and the moons' light, grow and fade, and throw their own shadows on the land. At night the stars turn with their constellations and a galaxy band, and the two moons go their own ways with their own phases, lighting the land by how much of them shows. Each region has its own air: forest mist in Matataki, sea haze in Queens, hot shimmering air and hardly a cloud in Muska Lacka, and the moon's black sky with its green nebula and Terra hanging in it at Yellow Drops. Brownboo has no sky, but its lake glows: faint mist lies on the water and its light plays over the cave walls. Veils of violet and silent lightning cross the storm round the Dark Heaven Castle. The sun and the moons lay their path of light on the sea. Now and then something rare happens, without any message: shooting stars, meteor showers, auroras, rainbows after rain, halos, great low moons, eclipses of the sun and the moons, the two moons meeting, a comet, and a few things only Terra has. They come by the save's own day count, so they are there again after a reload, in the next town and for a friend in co-op. Only the look changes. Interiors and dungeons keep the game's own look, and the castle its own storm clouds. With the Weather, Water Remaster, Modern Sky or Shader Packs mod on it works together with them. Options > Display: Enhanced Sky on or off, and how finely clouds, colours, mist and rays, stars, auroras and weather in the sky are drawn, and how often rare events come. Needs a rebuild (Build & Play). To look at one thing (the events' real timing stays the same): console command sky (Dev Tools mod), or KZ_SKY=aurora and so on when starting the game; KZ_SKY=0 gives the old sky, KZ_SKY_LOG=1 logs what is up, KZ_SKY_CHECK=1 counts the events over 3000 days."
+}

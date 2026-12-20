@@ -1,0 +1,41 @@
+--- a/tools/kazarov/src/cpp/gfx/celestial.cpp
++++ b/tools/kazarov/src/cpp/gfx/celestial.cpp
+@@ -488,4 +488,7 @@
+ } // namespace
+ 
++static float g_eclipse = 0.0f;
++float        CelestialEclipse() { return std::exchange(g_eclipse, 0.0f); } // asked once a frame: none where no sky is drawn
++
+ void DrawCelestial(std::span<const Vertex3D> packed, const MeshConstants &constants) {
+     if (g.target != kMainTarget || packed.size_bytes() < sizeof(SkyLook)) {
+@@ -495,5 +498,14 @@
+     std::memcpy(&look, packed.data(), sizeof(look));
+     const bool air = look.air[2] > 0.5f;
++    if (!air) {
++        g_eclipse = look.light_color[3];
++    }
+     double     back[16];
++    if (air && ShaderPackActive() && look.kind[0] < 1.5f) { // a pack lays its own air: of this one only the light on the sea
++        if (look.terra[1] <= 0.0f) {
++            return;
++        }
++        look.kind[0] = 4.0f;
++    }
+     if (!Invert(back, constants.mvp) || std::fabs(back[11]) < 1e-12) {
+         return;
+--- a/tools/kazarov/src/cpp/gfx/shaderpack.cpp
++++ b/tools/kazarov/src/cpp/gfx/shaderpack.cpp
+@@ -70,4 +70,6 @@
+ 
+ namespace gfx::detail {
++
++float CelestialEclipse(); // Celestial Terra mod, celestial.cpp
+ 
+ namespace {
+@@ -1661,5 +1663,5 @@
+         u.dc_sun[3] = moon ? 1.0f : 0.0f;
+     }
+-    u.dc_weather[0] = place.overcast, u.dc_weather[1] = place.rain, u.dc_weather[2] = place.snow, u.dc_weather[3] = place.sand;
++    u.dc_weather[0] = std::max(place.overcast, CelestialEclipse()), u.dc_weather[1] = place.rain, u.dc_weather[2] = place.snow, u.dc_weather[3] = place.sand;
+     NoteGameLight(u);
+     EaseLook(u.frameTime);

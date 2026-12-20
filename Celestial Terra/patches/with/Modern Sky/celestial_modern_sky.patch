@@ -1,0 +1,9 @@
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -1940,5 +1940,5 @@
+ 
+     bool ModernSkyDraw(int town); // Modern Sky mod, render/modern_sky.cpp: the sky as one smooth dome
+-    if (ModernSkyDraw(NowEditMap)) {
++    if (clouds != nullptr && ModernSkyDraw(NowEditMap)) { // (not under Celestial Terra's, which leaves no clouds)
+         clouds = nullptr; // the game's sky models and cloud layer are left out
+         current_sky = following_sky = nullptr;

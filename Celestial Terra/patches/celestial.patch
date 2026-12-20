@@ -1,0 +1,165 @@
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -1900,4 +1900,12 @@
+     }
+ 
++    bool CelestialDraw(int town, float clock, CFrame **sun); // Celestial Terra mod, render/celestial.cpp: its own sky
++    static CFrame *no_sun[4] = {};
++    if (CelestialDraw(NowEditMap, clock, sun)) {
++        clouds = nullptr; // the game's sky, clouds, sun and moon are left out
++        current_sky = following_sky = nullptr;
++        sun = no_sun;
++    }
++
+     sceVu0CopyVector(cloud_position, position);
+     cloud_position[1] -= 50.0f;
+@@ -2106,4 +2114,9 @@
+ void EdDrawLensFlare(float time, CFrame **sky) {
+     int sky_index = static_cast<int>(time / 3.0f);
++
++    bool CelestialOn(int town);
++    if (CelestialOn(NowEditMap)) { // Celestial Terra mod: its sun has its own glare, and this would paint the sunset over
++        return;
++    }
+ 
+     if (!EdCheckTime(time, (0, 10.0f), 4.0f)) {
+@@ -2276,4 +2289,9 @@
+     sceVu0TransposeMatrix(direction, direction);
+     MGSetPLight(direction, colour);
++    if (fixed == 0) { // Celestial Terra mod, render/celestial.cpp: the moons' light, an eclipse's, an evening's
++        void        CelestialLight(float (*direction)[4], float (*colour)[4], float *ambient, float fog_near, float fog_far, const float fog[3], float intensity, float exponent);
++        const float fog[3] = {fog_red, fog_green, fog_blue};
++        CelestialLight(direction, colour, ambient, fog_near, fog_far, fog, fog_intensity, fog_exponent);
++    }
+ 
+     if (sky != nullptr) {
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -35,4 +35,5 @@
+ #include "dataalloc.hpp"
+ #include "dataread.hpp"
++#include "render/celestial.hpp"
+ #include "dataset.hpp"
+ #include "debugfont.hpp"
+@@ -2453,4 +2454,5 @@
+ 
+                 far_drawn = EdDrawBeyondRetailReach(far_marks.get(), draw_trace);
++                CelestialFarHaze(); // Celestial Terra mod, render/celestial.cpp
+ 
+                 const auto dof_start = draw_trace.Start();
+@@ -2706,4 +2708,5 @@
+             }
+             draw_trace.Finish(GameDrawPhase::Effects, effects_start);
++            CelestialAir(); // Celestial Terra mod, render/celestial.cpp: mist and distance over the world, under the HUD
+         }
+ 
+--- a/tools/kazarov/src/cpp/gfx/displaylist.cpp
++++ b/tools/kazarov/src/cpp/gfx/displaylist.cpp
+@@ -13,4 +13,5 @@
+ #include <unordered_set>
+ 
++#include "gfx/celestial.hpp"
+ #include "gfx/context.hpp"
+ #include "gfx/profile.hpp"
+@@ -1551,4 +1552,8 @@
+                     Draw2DSided(e.primitive, vertices, GrabbedBinding(e.binding, canonical), *state, side);
+                 } else if constexpr (std::is_same_v<T, MeshEntry>) {
++                    if ((e.constants.flags & kMeshSky) != 0) { // Celestial Terra mod, celestial.cpp
++                        DrawCelestial(e.vertices, overrides != nullptr && overrides->index[e.record] >= 0 ? overrides->constants[overrides->index[e.record]] : e.constants);
++                        return;
++                    }
+                     if (tint && !canonical && CurrentRenderTarget() == kMainTarget) {
+                         tls.interpolation_tint = MeshTint(e, list, overrides);
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -72,4 +72,5 @@
+     ConfigGameOptions options;
+     bool              discord_rich_presence = true;
++    int               sky[8] = {1, 2, 1, 1, 2, 2, 1, 2}; /**< video.sky and video.sky_* (config.cpp kSkyKeys): Celestial Terra mod, render/celestial.cpp. */
+     /**
+      * game.language: 0 asks at start-up, as retail does; 2 to 6 is the language to start in
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -29,4 +29,6 @@
+ bool g_saved = false;
+ bool g_changing = false;
++// Celestial Terra mod: Config::sky's keys under video, and how many choices each has.
++constexpr std::pair<const char *, int> kSkyKeys[8] = {{"sky", 2}, {"sky_clouds", 4}, {"sky_scattering", 3}, {"sky_volume", 2}, {"sky_stars", 4}, {"sky_aurora", 4}, {"sky_weather", 2}, {"sky_events", 4}};
+ 
+ constexpr std::string_view kSpace = " \t\r\n";
+@@ -606,4 +608,14 @@
+         config.shadow_distance = distance;
+         return true;
++    }
++    for (int i = 0; i < 8; i++) {
++        if (name == std::string("video.") + kSkyKeys[i].first) {
++            const int choice = value.is_number_integer() ? value.get<int>() : -1;
++            if (choice < 0 || choice >= kSkyKeys[i].second) {
++                return false;
++            }
++            config.sky[i] = choice;
++            return true;
++        }
+     }
+     if (name == "discord.rich_presence") {
+@@ -772,4 +784,7 @@
+     root["video"]["detail_distance"] = Shortest(config.detail_distance);
+     root["video"]["shadow_distance"] = Shortest(config.shadow_distance);
++    for (int i = 0; i < 8; i++) {
++        root["video"][kSkyKeys[i].first] = config.sky[i];
++    }
+     root["video"]["anisotropy"] = config.anisotropy;
+     root["video"]["soft_focus"] = options.soft_focus;
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -648,2 +648,34 @@
++    SettingRow("video.sky", "Enhanced Sky",
++               "\"Enhanced Sky\"\nThe living sky of\nCelestial Terra.\nOff: the game's own.",
++               [](const Config &) { return 2; }, [](const Config &config) { return config.sky[0]; },
++               [](Config &config, int choice) { config.sky[0] = choice; }, nullptr, "Off|On"),
++    SettingRow("video.sky_clouds", "Sky: Clouds",
++               "\"Sky: Clouds\"\nHow finely the clouds\nare drawn.",
++               [](const Config &) { return 4; }, [](const Config &config) { return config.sky[1]; },
++               [](Config &config, int choice) { config.sky[1] = choice; }, nullptr, "Low|Medium|High|Ultra"),
++    SettingRow("video.sky_scattering", "Sky: Colours",
++               "\"Sky: Colours\"\nHow finely sunlight in\nthe air is worked out.",
++               [](const Config &) { return 3; }, [](const Config &config) { return config.sky[2]; },
++               [](Config &config, int choice) { config.sky[2] = choice; }, nullptr, "Low|Medium|High"),
++    SettingRow("video.sky_volume", "Sky: Mist and Rays",
++               "\"Sky: Mist and Rays\"\nMorning mist, haze and\nshafts of sunlight.",
++               [](const Config &) { return 2; }, [](const Config &config) { return config.sky[3]; },
++               [](Config &config, int choice) { config.sky[3] = choice; }, nullptr, "Off|On"),
++    SettingRow("video.sky_stars", "Sky: Stars",
++               "\"Sky: Stars\"\nHow many stars\nthere are.",
++               [](const Config &) { return 4; }, [](const Config &config) { return config.sky[4]; },
++               [](Config &config, int choice) { config.sky[4] = choice; }, nullptr, "Few|Some|Many|Most"),
++    SettingRow("video.sky_aurora", "Sky: Aurora",
++               "\"Sky: Aurora\"\nHow finely the\naurora is drawn.",
++               [](const Config &) { return 4; }, [](const Config &config) { return config.sky[5]; },
++               [](Config &config, int choice) { config.sky[5] = choice; }, nullptr, "Off|Low|Medium|High"),
++    SettingRow("video.sky_weather", "Sky: Weather",
++               "\"Sky: Weather\"\nRainbows, distant rain\nand far lightning.",
++               [](const Config &) { return 2; }, [](const Config &config) { return config.sky[6]; },
++               [](Config &config, int choice) { config.sky[6] = choice; }, nullptr, "Off|On"),
++    SettingRow("video.sky_events", "Sky: Rare Events",
++               "\"Sky: Rare Events\"\nHow often something\nrare is in the sky.",
++               [](const Config &) { return 4; }, [](const Config &config) { return config.sky[7]; },
++               [](Config &config, int choice) { config.sky[7] = choice; }, nullptr, "Never|Seldom|Normal|Often"),
+     SettingRow("video.anisotropy", "Anisotropic Filter",
+                "\"Anisotropic Filter\"\nSharper textures on\nsurfaces seen at a\nslant.", AnisotropyCount,
+--- a/port/src/game/effectmacro.cpp
++++ b/port/src/game/effectmacro.cpp
+@@ -264,4 +264,5 @@
+         return true;
+     }
++    state.blend = false; // Celestial Terra mod: each plane writes all there is up to it, rounded once (a smooth sky showed the steps)
+     for (int i = 0; i < samples; i++) {
+         float                        depth = plane_depth(i);
+@@ -271,6 +272,5 @@
+         if (feather) {
+             for (gfx::Vertex2D &vertex : quad) {
+-                vertex.color[0] = vertex.color[1] = vertex.color[2] = 0x10;
+-                vertex.color[3] = static_cast<u_char>((i + 1) * 0x10);
++                vertex.color[0] = vertex.color[1] = vertex.color[2] = vertex.color[3] = static_cast<u_char>((i + 1) * 0x10);
+             }
+         }

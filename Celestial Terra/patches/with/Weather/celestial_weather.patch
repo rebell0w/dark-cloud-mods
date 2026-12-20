@@ -1,0 +1,119 @@
+--- a/port/src/render/celestial.cpp
++++ b/port/src/render/celestial.cpp
+@@ -39,4 +39,6 @@
+ 
+ namespace dc::game {
++
++void WeatherForSky(int town, float out[10]); // Weather mod, render/weather.cpp
+ 
+ namespace {
+@@ -265,9 +267,8 @@
+ int g_ticks = 0; // times the sky was drawn, 60 a second
+ 
+-SkyWeather ReadWeather([[maybe_unused]] int town) {
+-    SkyWeather w; // the Weather mod's, with it (patches/with/Weather)
+-    w.drift[0] = static_cast<float>(g_ticks) * 0.4f;
+-    w.drift[1] = static_cast<float>(g_ticks) * 0.13f;
+-    return w;
++SkyWeather ReadWeather(int town) {
++    float f[10];
++    WeatherForSky(town, f);
++    return {f[0], f[1], f[2], f[3], f[4], f[5], {f[6], f[7]}, f[8], f[9]};
+ }
+ 
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -57,4 +57,5 @@
+ #include "mglib.hpp"
+ #include "npcharacter.hpp"
++#include "render/celestial.hpp"
+ #include "render/draw3d.hpp"
+ #include "render/gs_state.hpp"
+@@ -2359,4 +2360,7 @@
+ // Where the game's sun or moon stands (the frames EdDrawLensFlare uses), from `cam`; false while it is down.
+ bool SunDirection(const float cam[3], float dir[3], bool &moon) {
++    if (CelestialOn(NowEditMap)) {
++        return CelestialLightFrom(dir, moon);
++    }
+     const int index = std::clamp(static_cast<int>(NowTime / 3.0f), 0, 3);
+     CFrame   *frame = SunFrame[index];
+@@ -2384,4 +2388,8 @@
+ // How much of the sun's light reaches the point (x, y, z) past the cloud layers (not the even overcast).
+ float CloudClear(float x, float y, float z) {
++    if (g_shadow.amount[0] < 0.0f) { // Celestial Terra's clouds (SetCloudShadow)
++        const float cover = CelestialCover(x - g_shadow.k[0] * y + g_shadow.offset[0] * 4000.0f, z - g_shadow.k[1] * y + g_shadow.offset[1] * 4000.0f, -1.0f - g_shadow.amount[0]);
++        return 1.0f - Smooth(0.05f, 0.5f, cover);
++    }
+     const float u = (x - g_shadow.k[0] * y) / 4000.0f, v = (z - g_shadow.k[1] * y) / 4000.0f;
+     const float rain = FieldAt(u + g_shadow.offset[2], v + g_shadow.offset[3]);
+@@ -2431,4 +2439,12 @@
+     g_shadow.amount[1] = w.cloud * (1.0f - w.storm);
+     g_shadow.amount[2] = w.cloud * w.storm;
++    if (CelestialOn(town)) { // its clouds' own shadows: the place above in world units, and their cover as a negative amount
++        const CelestialClouds clouds = CelestialCloudsNow();
++        for (int c = 0; c < 2; c++) {
++            g_shadow.offset[c] = (g_shadow.k[c] * (view.cam[1] + clouds.height) + clouds.drift[c]) / 4000.0f;
++        }
++        g_shadow.amount[0] = -1.0f - clouds.cover;
++        g_shadow.amount[1] = g_shadow.amount[2] = 0.0f;
++    }
+     // A cloud takes most of the sun's light; under an even overcast there is little left to take.
+     g_shadow.amount[3] = (moon ? 0.6f : 0.8f) * Smooth(0.03f, 0.2f, dir[1]) * (1.0f - 0.92f * overcast);
+@@ -2493,2 +2509,14 @@
++// Celestial Terra mod (render/celestial.cpp): the weather over a town's land, the wind's way with its clouds and the
++// lightning. The places by a town (its harbour) have its clouds, but no rain of their own.
++void WeatherForSky(int town, float out[10]) {
++    const Weather w = Current(town);
++    const bool    here = InTown(NowEditMap);
++    float         azimuth = 0.0f;
++    const float   flash = here && w.snow < 0.5f ? Lightning(g_motion.tick, w.storm * w.wet, &azimuth) : 0.0f;
++    const float   values[10] = {here ? w.wet : 0.0f, here ? w.storm : 0.0f, w.snow, here ? w.sand : 0.0f, w.cloud * (here ? 1.0f : 0.6f), w.soaked,
++                                static_cast<float>(g_motion.cloud[0]), static_cast<float>(g_motion.cloud[1]), flash, 0.5f * kPi - azimuth};
++    std::copy(values, values + 10, out);
++}
++
+ void WeatherSky(int town) {
+     g_figures_soaked = 0.0f;
+@@ -2515,5 +2543,6 @@
+     // The overcast: the painted sky goes under a grey (paler with snow coming, a sandy haze in the desert),
+     // lighter at the horizon.
+-    if (overcast > 0.0f) {
++    const bool celestial = CelestialOn(town); // Celestial Terra's clouds are in its own sky
++    if (overcast > 0.0f && !celestial) {
+         const float zero[2] = {0.0f, 0.0f};
+         Dome(m, view.cam, 1.0f, zero, [&](const float *dir, float *rgb, float &a) {
+@@ -2532,5 +2561,5 @@
+     // fair-weather puffs to grey rain cloud and on to a dark storm deck.
+     auto layer = [&](int look, float scale, float speed, float alpha, float brightness) {
+-        if (alpha <= 0.01f) {
++        if (alpha <= 0.01f || celestial) {
+             return;
+         }
+@@ -2568,4 +2597,8 @@
+             const float zero[2] = {0.0f, 0.0f};
+             Dome(m, view.cam, 1.0f, zero, [&](const float *dir, float *rgb, float &a) {
++                if (celestial) { // it lights the clouds from within
++                    a = 0.0f;
++                    return;
++                }
+                 rgb[0] = 210.0f;
+                 rgb[1] = 220.0f;
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
+@@ -261,4 +261,6 @@
+ }
+ 
++#include "celestial_cover.glsl"
++
+ // One cloud look's thickness from the field (render/weather.cpp Make: its cover and soft edge).
+ float CloudCover(float n, float cover, float soft) {
+@@ -290,5 +292,8 @@
+     }
+ 
+-    if (v_cloud_amount.w > 0.0) {
++    if (v_cloud_amount.w > 0.0 && v_cloud_amount.x < 0.0) { // Celestial Terra's clouds (render/weather.cpp SetCloudShadow)
++        float clear = 1.0 - smoothstep(0.05, 0.5, Cover((v_cloud.xy + v_cloud_offset.xy) * 4000.0, -1.0 - v_cloud_amount.x));
++        color.rgb *= 1.0 - v_cloud_amount.w * (1.0 - clear) * clamp(v_cloud.z, 0.0, 1.0) * vec3(1.0, 0.94, 0.82);
++    } else if (v_cloud_amount.w > 0.0) {
+         float rain  = CloudField(v_cloud.xy + v_cloud_offset.zw);
+         float clear = (1.0 - v_cloud_amount.y * CloudCover(rain, 0.36, 0.35)) * (1.0 - v_cloud_amount.z * CloudCover(rain, 0.16, 0.4));

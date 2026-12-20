@@ -1,0 +1,66 @@
+--- a/tools/kazarov/src/cpp/gfx/displaylist.cpp
++++ b/tools/kazarov/src/cpp/gfx/displaylist.cpp
+@@ -1579,4 +1579,5 @@
+                 } else if constexpr (std::is_same_v<T, MeshEntry>) {
+                     if ((e.constants.flags & kMeshSky) != 0) { // Celestial Terra mod, celestial.cpp
++                        FlushWater(); // the mist lies over the water too
+                         DrawCelestial(e.vertices, overrides != nullptr && overrides->index[e.record] >= 0 ? overrides->constants[overrides->index[e.record]] : e.constants);
+                         return;
+--- a/port/src/render/water_remaster.cpp
++++ b/port/src/render/water_remaster.cpp
+@@ -23,4 +23,5 @@
+ #include "game/mainselect.hpp"
+ #include "gfx/water.hpp"
++#include "render/celestial.hpp"
+ #include "render/draw3d.hpp"
+ #include "renderinfo.hpp"
+@@ -128,4 +129,37 @@
+ }
+ 
++// Under Celestial Terra's sky the water mirrors that, and glitters with its sun or its brighter moon.
++void Celestial(gfx::WaterLook &look, gfx::MeshConstants &constants) {
++    float horizon[3], zenith[3], from[3], light[3], grey = 0.0f;
++    if (!dc::game::CelestialWater(horizon, zenith, from, light, grey)) {
++        return;
++    }
++    float most = 0.0f;
++    int   best = 0;
++    for (int i = 0; i < 4; i++) {
++        const float *c = constants.light_color[i];
++        if (const float power = c[0] + c[1] + c[2]; power > most) {
++            most = power;
++            best = i;
++        }
++    }
++    const bool up = light[0] + light[1] + light[2] > 0.0f;
++    if (!up) {
++        look.glitter = 0.0f;
++    }
++    for (int i = 0; i < 3; i++) {
++        for (uint8_t *water : {look.shallow, look.deep}) { // under closed clouds the sea is dark and grey
++            const float dull[3] = {0.36f, 0.42f, 0.46f};
++            water[i] = static_cast<uint8_t>(water[i] + grey * 0.6f * (255.0f * dull[i] * 0.6f - water[i]));
++        }
++        look.horizon[i] = static_cast<uint8_t>(std::clamp(horizon[i], 0.0f, 1.0f) * 255.0f);
++        look.zenith[i] = static_cast<uint8_t>(std::clamp(zenith[i], 0.0f, 1.0f) * 255.0f);
++        if (up) { // at least the game's light, so the water never darkens for it
++            constants.light_direction[best][i] = -from[i];
++            constants.light_color[best][i] = std::max(light[i], most / 3.0f);
++        }
++    }
++}
++
+ // The ground the rivers and ponds drawn since the last sheet lie on: lowest x and z, highest x and z.
+ constexpr std::array<float, 4> kNowhere = {1e9f, 1e9f, -1e9f, -1e9f};
+@@ -201,4 +235,5 @@
+     look.waves = kind->waves;
+     Sky(look, info);
++    Celestial(look, constants);
+     gfx::SetWater(constants, model, look);
+ }
+@@ -277,4 +312,5 @@
+     }
+     Sky(look, info);
++    Celestial(look, constants);
+     gfx::SetWater(constants, model, look);
+ }
