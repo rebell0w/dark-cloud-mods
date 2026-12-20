@@ -8,7 +8,19 @@
  #include "hitvalue.hpp"
  #include "input/camera_zoom.hpp"
  #include "input/first_person_walk.hpp"
-@@ -1326,6 +1327,9 @@
+@@ -1314,18 +1315,21 @@
+                                                                     colPolyNum = NowDngMap->CreateCollision(polys, bound, colPolyNum);
+                                                                     NowMonstorUnit->MoveCheck(pos, velo__2, lockOnTargetFlag);
+                                                                     int mode = 1;
+ 
+                                                                     if (UserStatus->cur_chara == CHARA_OSMOND) {
+                                                                         mode = 8;
+                                                                     }
+ 
+                                                                     MoveCheck(pos, velo__2, moved, &info, polys, colPolyNum, mode);
+ 
+                                                                     if (colPolyNum >= 0x190) {
+                                                                         printf("er -> %d\n", colPolyNum);
                                                                      }
  
                                                                      sceVu0SubVector(ref_off, moved, pos);
@@ -170,7 +182,11 @@
 @@ -3291,1 +3329,1 @@
 -    retry = 0;
 +    retry = boss ? 0x200 : 0;
-@@ -3297,4 +3335,4 @@
+@@ -3293,8 +3331,8 @@
+     while (roomStackCnt < 2 && retry < 0x40) {
+         done = 0;
+         retry = 0;
+ 
          while (done == 0) {
 -            w = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
 -            h = static_cast<int>((2.0f * static_cast<float>(rand())) / 2147483648.0f) + 3;
@@ -192,12 +208,14 @@
 +    if (!boss) {
 +        setRoomObject();
 +    }
-@@ -3368,1 +3408,1 @@
+@@ -3368,2 +3408,2 @@
 -    if (first_build != 0) {
 +    if (first_build != 0 && !boss) {
-@@ -3374,1 +3414,1 @@
+         setRoomDivid();
+@@ -3374,2 +3414,2 @@
 -    if (first_build != 0) {
 +    if (first_build != 0 && !boss) {
+         setStair();
 @@ -3394,1 +3434,1 @@
 -    if (static_cast<int>((100.0f * static_cast<float>(rand())) / 2147483648.0f) < 0x33 && first_build != 0) {
 +    if (static_cast<int>((100.0f * static_cast<float>(rand())) / 2147483648.0f) < 0x33 && first_build != 0 && !BackroomsBossLevel()) { // no locked doors in the hall (not `boss`: Dungeon Floors scopes it)
@@ -207,23 +225,27 @@
  #include "btactstatus.hpp"
 +#include "backrooms.hpp"
  #include "character.hpp"
-@@ -791,1 +792,3 @@
+@@ -791,1 +792,7 @@
 -            character->Draw();
 +            if (monster[i].palette_alpha > 0.0f) { // Beyond the Walls: entities draw unblended, so one faded all the way out is not drawn
 +                character->Draw();
++            } else if (character->frame != nullptr) { // (its bones still go where it stands: its lock-on, hit and walking points are read off them below)
++                character->frame->SetPosition(character->pos[0], character->pos[1], character->pos[2]);
++                character->frame->SetRotation(character->rotation.x, character->rotation.y, character->rotation.z);
++                character->frame->SetScale(character->scale[0], character->scale[1], character->scale[2]);
 +            }
-@@ -2389,1 +2392,2 @@
+@@ -2389,1 +2396,2 @@
 -    std::string filename = MonstorFilePath(description->model_name[0], "chr");
 +    // Beyond the Walls: in the Backrooms an entity's copy (dun/monstor/btw_<name>.chr) where there is one
 +    std::string filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[0], "chr"));
-@@ -2400,1 +2404,1 @@
+@@ -2400,1 +2408,1 @@
 -            filename = MonstorFilePath(description->model_name[j + 1], "chr");
 +            filename = BackroomsMonsterFile(MonstorFilePath(description->model_name[j + 1], "chr"));
-@@ -2409,1 +2413,2 @@
+@@ -2409,1 +2417,2 @@
 -    filename = MonstorFilePath(description->script_name, "stb");
 +    // Beyond the Walls: the Stilt's own boss fight (dun/monstor/btw_e55a.stb) in place of the Living Armor's
 +    filename = BackroomsMonsterFile(MonstorFilePath(description->script_name, "stb"));
-@@ -2441,2 +2446,3 @@
+@@ -2441,2 +2450,3 @@
  
 +    BackroomsMonsterLoaded(model[slot], base_chara[slot][0]); // Beyond the Walls: an entity's name, life and size
      model_count++;
@@ -232,7 +254,7 @@
 @@ -17,1 +17,2 @@
  #include "character.hpp"
 +#include "data/model_gltf.hpp"
-@@ -627,2 +628,52 @@
+@@ -627,3 +628,53 @@
  }
  
 +// Beyond the Walls: a mod's mesh in place of this shadow mesh (model_gltf::Replacement), as triangles of three
@@ -285,6 +307,7 @@
 +    return true;
 +}
 +
+ int BuildSelectedShadowVolume(Volume &volume, const Projection &projection, unsigned int *model_data,
 @@ -820,1 +871,14 @@
      Draw3DVisual &visual = Draw3DRegisterVisual(block, false);
 +    if (std::vector<std::array<Vec3, 3>> replaced; ReplacementTriangles(model_data, replaced)) {
