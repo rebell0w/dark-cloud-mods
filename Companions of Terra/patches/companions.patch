@@ -14,32 +14,6 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
       * Adds a value to the play time.
       */
      void AddPlayTime(int time);
-diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/data/model_gltf.cpp b/port/src/data/model_gltf.cpp
---- a/port/src/data/model_gltf.cpp	2026-12-07 16:11:05.479827200 -0600
-+++ b/port/src/data/model_gltf.cpp	2026-12-07 16:11:13.330720700 -0600
-@@ -191,6 +191,22 @@
-     for (const auto &[alias, entry] : index.items()) {
-         state.index.emplace(Key(alias), entry);
-     }
-+    // A mod's <name>.models.json beside it adds sources in the same form: a model copied under a new name
-+    // (with its own bundle, and so its own .mod.gltf). The disc's entries stay as they are.
-+    for (const std::string &file : DataReadListFiles()) {
-+        if (file.find('/') != std::string::npos || !file.ends_with(".models.json")) {
-+            continue;
-+        }
-+        std::vector<std::uint8_t> text;
-+        const Json added = DataReadReadFile(file, text) ? Json::parse(text.begin(), text.end(), nullptr, false) : Json();
-+        if (!added.is_object()) {
-+            std::fprintf(stderr, "%s: not a source index\n", file.c_str());
-+            continue;
-+        }
-+        for (const auto &[alias, entry] : added.items()) {
-+            state.index.emplace(Key(alias), entry);
-+        }
-+    }
- }
- 
- // Reads the index, again when the data has been indexed again since.
 diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/battle_globals.cpp b/port/src/game/battle_globals.cpp
 --- a/port/src/game/battle_globals.cpp	2026-12-09 18:23:46.247923300 -0600
 +++ b/port/src/game/battle_globals.cpp	2026-12-09 18:49:28.556562500 -0600
@@ -167,7 +141,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
 diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=companions_town.cpp' a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
 --- a/port/src/game/dun/gameloop.cpp	2026-12-07 13:59:23.000253200 -0600
 +++ b/port/src/game/dun/gameloop.cpp	2026-12-08 13:08:39.306551400 -0600
-@@ -318,6 +318,555 @@
+@@ -318,6 +318,558 @@
  
  } // namespace
  
@@ -503,7 +477,10 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
 +
 +    CompanionModelBuffer.used = 0;
 +    CompanionDog.Initialize();
-+    LoadFile(const_cast<char *>(companionLook.model), read_buffer, nullptr);
++    if (!LoadFile2(const_cast<char *>(companionLook.model), read_buffer, nullptr, 0)) {
++        std::println("companions: no {}", companionLook.model);
++        return;
++    }
 +    wait_now_loading_vsync();
 +    CompanionDog.LoadPackData2(read_buffer, "info.cfg", &CompanionModelBuffer, kDogTextureBlock, &CompanionModelBuffer, 0);
 +
@@ -723,7 +700,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
  /* The effect that plays as the player escapes the dungeon. */
  CCharacter EscapeEffect;
  
-@@ -1324,6 +1873,8 @@
+@@ -1324,6 +1876,8 @@
      SetDataBuffer(&MotionData, 10000);
      SetDataBuffer(&CharaModelBuffer, 0x33450);
      SetDataBuffer(&MasekiModelBuffer, 0xFDE8);
@@ -732,7 +709,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
      SetDataBuffer(&TextureData, 0xB3B0);
      SetDataBuffer(&BtSystemScriptFileBuffer, 0x88B8);
      SetDataBuffer(&BtMesBuffer, 0x2904);
-@@ -1870,6 +2421,7 @@
+@@ -1870,6 +2424,7 @@
                  }
  
                  BtEventInfo.entrance_result = nullptr;
@@ -740,7 +717,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                  static_cast<CDngStatusData *>(UserStatus)->SetNowFloor(floor);
                  BtGameModeFlag = BT_GAME_MODE_PLAY;
              }
-@@ -2296,6 +2848,8 @@
+@@ -2296,6 +2851,8 @@
      }
  
      NowDngMap->DrawNPCDraw();
@@ -749,7 +726,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
      mainItemModel.Draw();
      TexManager.ReloadTexture(Vif1Packet, 6);
      DrawWaterLing();
-@@ -2328,6 +2882,8 @@
+@@ -2328,6 +2885,8 @@
              bomb.Draw(NowCamera__3);
          }
  
@@ -758,7 +735,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
          for (int i = 0; i < 5; i++) {
              MasekiEffect[i].Draw();
          }
-@@ -2592,6 +3148,7 @@
+@@ -2592,6 +3151,7 @@
          topStatusInfo(rogoY3, itemNowSel, UserStatus->cur_floor);
          BtStatusErrDraw(rogoY3);
          gfx::SetUiAnchor({});
@@ -766,7 +743,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
  
          for (CHitValue &value : HitValue) {
              value.Draw();
-@@ -2929,6 +3486,8 @@
+@@ -2929,6 +3489,8 @@
      StepWaterLing();
      NowDngMap->StepTrapCircle();
      Trap_Circle.Step();
@@ -775,7 +752,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
  
      if (EscapeFlag != 0) {
          EscapeEffect.Step();
-@@ -3751,6 +4310,8 @@
+@@ -3751,6 +4313,8 @@
      std::string   steal_model_name = std::format("kara0{}.mds", selectMapNo + 1);
      unsigned int *steal_model_data = GetPackFile(read_buffer, steal_model_name.data(), nullptr);
      StealModel = static_cast<CFrameVu1 *>(LoadMDSFile(steal_model_data, &MainModelBuffer, 0, nullptr, nullptr));
@@ -784,7 +761,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
  
      MasekiModelBuffer.used = 0;
      LoadFile("dun/effect/maseki_ex.chr", read_buffer, nullptr);
-@@ -3907,15 +4468,16 @@
+@@ -3907,15 +4471,16 @@
                  }
              }
  
@@ -804,7 +781,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                  int slot = static_cast<CDngStatusData *>(UserStatus)->CheckActItemSlot(ITEM_ANTI_FREEZE_AMULET);
  
                  if (slot == -1) {
-@@ -3925,7 +4487,8 @@
+@@ -3925,7 +4490,8 @@
                  }
              }
  
@@ -814,7 +791,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                  int slot = static_cast<CDngStatusData *>(UserStatus)->CheckActItemSlot(ITEM_ANTIDOTE_AMULET);
  
                  if (slot == -1) {
-@@ -3938,7 +4501,8 @@
+@@ -3938,7 +4504,8 @@
                  }
              }
  
@@ -824,7 +801,7 @@ diff -ruN '--exclude=companions.cpp' '--exclude=companions.hpp' '--exclude=compa
                  int slot = static_cast<CDngStatusData *>(UserStatus)->CheckActItemSlot(ITEM_ANTICURSEAMULET);
  
                  if (slot == -1) {
-@@ -3951,7 +4515,8 @@
+@@ -3951,7 +4518,8 @@
                  }
              }
  

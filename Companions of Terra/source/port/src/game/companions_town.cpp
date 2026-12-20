@@ -667,7 +667,10 @@ void LoadModel(TownPet &pet, int index) {
     SetDataBuffer(&pet.buffer, 0x10000);
     pet.chara.Initialize();
     char info[] = "info.cfg";
-    LoadFile(const_cast<char *>(pet.look.model), read_buffer, nullptr);
+    if (!LoadFile2(const_cast<char *>(pet.look.model), read_buffer, nullptr, 0)) {
+        std::println("companions: no {}", pet.look.model);
+        return;
+    }
     pet.chara.LoadPackData2(read_buffer, info, &pet.buffer, pet.block, &pet.buffer, 0);
     if (pet.chara.frame == nullptr) {
         std::println("companions: {} model failed to load in town", Id(index));
@@ -969,7 +972,10 @@ void OpeningDogLoad() {
     SetDataBuffer(&dog.buffer, 0x10000);
     dog.chara.Initialize();
     char info[] = "info.cfg";
-    LoadFile(const_cast<char *>("gedit/e01/chara/c04dogbed.chr"), read_buffer, nullptr);
+    if (!LoadFile2(const_cast<char *>("gedit/e01/chara/c04dogbed.chr"), read_buffer, nullptr, 0)) {
+        std::println("companions: no gedit/e01/chara/c04dogbed.chr");
+        return;
+    }
     dog.chara.LoadPackData2(read_buffer, info, &dog.buffer, dog.block, &dog.buffer, 0);
     if (dog.chara.frame == nullptr) {
         std::println("companions: the dog's bed model failed to load in the opening");
