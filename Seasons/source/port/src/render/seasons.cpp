@@ -489,14 +489,15 @@ int SeasonNow() {
     return dc::game::SaveData->GetDay() / kDaysPerSeason % 4;
 }
 
-// The picture of `texture_name` is the one `document` describes (textures/gedit/s23/s2302_img-....json).
+// The picture of `texture_name` is the one `document` describes (textures/gedit/s23/s2302_img-....json), unless a place
+// loaded one of that name itself: towns share e01b24, and a second one would be painted while the game waits.
 void SeasonSource(std::string_view texture_name, std::string_view document) {
-    g_document[Lower(texture_name)] = std::string(document);
+    g_document.try_emplace(Lower(texture_name), document);
 }
 
 // texture.cpp: it was just loaded for the place coming up. Its painting starts now, on threads.
 void SeasonLoaded(std::string_view texture_name, std::string_view document) {
-    SeasonSource(texture_name, document);
+    g_document[Lower(texture_name)] = std::string(document);
     const int season = SeasonNow();
     if (season == kSpring) {
         return;

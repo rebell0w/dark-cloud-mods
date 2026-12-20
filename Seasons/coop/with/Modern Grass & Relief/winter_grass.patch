@@ -19,7 +19,7 @@
  Settings         g_settings;
  std::uint64_t    g_settings_generation = ~0ull;
  float            g_player[3] = {};
-@@ -1807,8 +1812,12 @@
+@@ -1830,8 +1835,12 @@
      // A clump's own colour: the ground's (through its texture), or the kind's; heads one of the kind's.
      std::uint32_t pick = c.seed ^ 0xa511e9b3u;
      // (Untextured, a vertex's colour is 255 for full, not 128 as under a texture: the kind's colours count double.)
@@ -34,7 +34,7 @@
      Rgb           head = k.heads.empty() ? own : k.heads[static_cast<std::size_t>(Unit(pick) * k.heads.size()) % k.heads.size()];
      if (!k.heads.empty()) {
          head = {head[0] * unit, head[1] * unit, head[2] * unit};
-@@ -1821,7 +1830,7 @@
+@@ -1844,7 +1853,7 @@
          const float angle = Unit(state_seed) * 6.2831853f;
          const float radius = std::sqrt(Unit(state_seed)) * k.spread / scale;
          const float tall = Unit(state_seed);
@@ -43,7 +43,7 @@
          const float width = k.width * (0.7f + 0.6f * Unit(state_seed)) / scale * (simple ? 1.6f : 1.0f) * widen;
          const float facing = Unit(state_seed) * 6.2831853f;
          const float lean_amount = (0.15f + 0.35f * Unit(state_seed)) * k.lean;
-@@ -1905,9 +1914,16 @@
+@@ -1931,9 +1940,16 @@
          auto add = [&](const float p[3], float s) {
              const float f = (k.base + (k.tip - k.base) * s) * shade * (1.0f + 0.10f * dry * s) * sheen;
              // A little greener and less yellow than the ground, more so at the tip: living blades.
@@ -63,44 +63,34 @@
              vertices.push_back(Vert(p, lit, c, rgb, f));
          };
          const uint32_t first = static_cast<uint32_t>(vertices.size());
-@@ -2767,6 +2783,7 @@
+@@ -2806,6 +2822,7 @@
      if (!shown) {
          return;
      }
 +    g_winter = SeasonNow() == 3;
      const double started = Now();
-     float        distance = 0.0f;
-     float        player_world[3];
-@@ -2882,7 +2899,8 @@
-         const Kind &k = grass.kind;
-         const int   halves = level == 0 ? 2 : 1;
-         cell.used = started;
--        if (cell.mesh[0] != gfx::kNullMesh && cell.detail == static_cast<float>(level + 1)) {
-+        const float detail = static_cast<float>(level + 1 + (g_winter ? 10 : 0)); // Seasons mod: winter meshes apart
-+        if (cell.mesh[0] != gfx::kNullMesh && cell.detail == detail) {
-             return true;
-         }
-         if (Now() - started > 0.0025 && (built > 0 || !must)) {
-@@ -2902,7 +2920,8 @@
-                     if (g < halves) {
-                         int sq = 0;
-                         static std::array<Bundle, kHands> bundles;
--                        const auto grow = [&](int part) {
-+                        const auto grow = [&, winter = g_winter](int part) {
-+                            g_winter = winter; // Seasons mod: each thread has its own
-                             Bundle             &bundle = bundles[part];
-                             const std::uint32_t from = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * part / kHands);
-                             const std::uint32_t to = cell.begin + static_cast<std::uint32_t>(std::uint64_t{kept} * (part + 1) / kHands);
-@@ -2956,7 +2975,7 @@
-                         cell.mesh[g] = gfx::CreateMesh(build_vertices, build_indices);
-                     }
-                 }
--                cell.detail = static_cast<float>(level + 1);
-+                cell.detail = detail;
-             }
-         }
-         return cell.mesh[0] != gfx::kNullMesh;
-@@ -3029,10 +3048,13 @@
+     g_grown = std::max(0.0, g_grown - (started - g_grown_at) * 0.5);
+     g_grown_at = started;
+@@ -2917,7 +2934,7 @@
+         JudgeCovers(planes, camera, model_inverse, scale, fine_reach, started);
+     }
+     int waits = 0, holes = 0; // squares drawn as before while their level is built; squares with nothing to draw
+-    const auto detail_of = [](int level) { return static_cast<float>(level + 1); };
++    const auto detail_of = [](int level) { return static_cast<float>(level + 1 + (g_winter ? 10 : 0)); }; // Seasons mod: winter meshes apart
+     const auto ready = [](const Cell &cell) { return cell.mesh[0] != gfx::kNullMesh || cell.detail != 0.0f; };
+     struct Want {
+         const Cell          *cell;
+@@ -2955,7 +2972,8 @@
+         Motion rest;
+         rest.scale = scale;
+         std::atomic<std::size_t> next = 0;
+-        Together([&](int) {
++        Together([&, winter = g_winter](int) {
++            g_winter = winter; // Seasons mod: each thread has its own
+             for (std::size_t n = next++; n < count; n = next++) {
+                 Bundle &b = bundles[n];
+                 const auto &[cell, picks, level] = wants[b.want];
+@@ -3101,10 +3119,13 @@
              continue;
          }
          const Kind &k = grass.kind;
@@ -116,7 +106,7 @@
              grass_constants.flags &= ~gfx::kMeshWorldUv;
          }
          if (k.glow) {
-@@ -3276,7 +3298,7 @@
+@@ -3400,7 +3421,7 @@
      }
      // The town's air, once a frame: with the strip of its main ground.
      const GrassField &field = self;
