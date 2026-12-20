@@ -1,0 +1,70 @@
+--- a/port/include/game/nowload.hpp
++++ b/port/include/game/nowload.hpp
+@@ -18,6 +18,11 @@
+  * Reports whether the loading-screen operation has ended.
+  */
+ int check_now_loading();
++
++/**
++ * Keeps the area card moving through a long load: pumps the clock when a frame's time has passed, never waits.
++ */
++void now_loading_pump();
+ 
+ /**
+  * Clears the flag set after the loading screen completes a field.
+--- a/port/src/game/nowload.cpp
++++ b/port/src/game/nowload.cpp
+@@ -247,6 +247,14 @@
+     return end_flag;
+ }
+ 
++void now_loading_pump() {
++    static std::chrono::steady_clock::time_point last;
++    if (const auto now = std::chrono::steady_clock::now(); end_flag == 0 && now - last > std::chrono::milliseconds(16)) {
++        ClockPump();
++        last = std::chrono::steady_clock::now();
++    }
++}
++
+ void clear_now_loading_vsync_end() {
+     now_loading_vsync_end = 0;
+ }
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -4844,9 +4844,6 @@
+         parts_read_buffer = read_buffer;
+     }
+ 
+-    while (check_now_loading() == 0) {
+-    }
+-
+     EditPartsInfo.Initialize(NowEditMap);
+     LoadObjectParts();
+     pEditGround->plot_parts = ObjParts;
+@@ -4864,6 +4861,8 @@
+         if (info->name[0][0] == '\0' && info->name[1][0] == '\0' && info->name[2][0] == '\0' && info->name[3][0] == '\0') {
+             break;
+         }
++
++        now_loading_pump(); // the area card plays on while the objects load
+ 
+         CMapParts *parts = &pEditGround->fixed_parts[i];
+ 
+@@ -4966,6 +4965,9 @@
+         water->SetSize(info->grid_rows, info->grid_columns, &DataBuffer__2);
+         water->SetParam(info->ripple_params[0], info->ripple_params[1], info->ripple_params[2], info->ripple_params[3]);
+         water->SetColor(info->red, info->green, info->blue, 0x80);
++    }
++
++    while (check_now_loading() == 0) {
+     }
+ }
+ 
+@@ -5022,6 +5024,7 @@
+             slot = i;
+         }
+ 
++        now_loading_pump();
+         for (const LOADED_PARTS &entry : loaded) {
+             if (entry.name == info->name[0]) {
+                 shared = entry.parts;

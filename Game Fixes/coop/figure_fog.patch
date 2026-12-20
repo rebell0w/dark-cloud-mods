@@ -1,0 +1,66 @@
+--- a/port/include/game/mglib.hpp
++++ b/port/include/game/mglib.hpp
+@@ -254,6 +254,10 @@
+  */
+ void MGSetFogParm(float near_z, float far_z, unsigned char r, unsigned char g, unsigned char b, float far_fog, float near_fog);
+ 
++// Game Fixes mod, character.cpp: figures take the town's fog.
++extern bool TownFigureFog; // the town is drawing (EditMainDraw); its menus and the title's scenes are not
++extern bool DrawingFigure; // a figure's frames and cloth are
++
+ /**
+  * Sets the register that names how a primitive blends with the frame; null
+  * sends `mgAlpha`.
+--- a/port/src/game/character.cpp
++++ b/port/src/game/character.cpp
+@@ -744,6 +744,11 @@
+     CCharacter::SetScale(scale[0], scale[1], scale[2]);
+ }
+ 
++// Game Fixes mod: people, pets and other figures take a town's fog like the rest of it. The game asks for it when it loads
++// them, but with SetAttr's mask for clipping only, so far off they stood out of the haze at full colour.
++bool TownFigureFog = false;
++bool DrawingFigure = false;
++
+ void CCharacter::Draw() {
+     sceVu0FVECTOR ambient;
+     sceVu0FVECTOR saved_ambient;
+@@ -841,6 +846,7 @@
+ 
+     MGSetAmbient(ambient);
+     MGSetPLight(light_direction, light_colour);
++    DrawingFigure = TownFigureFog;
+     MGDraw(this->frame);
+ 
+     for (int cloth_no = 0; cloth_no < CHARA_CLOTH_MAX; cloth_no++) {
+@@ -848,6 +854,7 @@
+             this->cloth[cloth_no]->Draw();
+         }
+     }
++    DrawingFigure = false;
+ 
+     MGSetAmbient(saved_ambient);
+     MGSetPLight(saved_light_direction, saved_light_colour);
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -2335,4 +2335,9 @@
+     const GameDrawTrace draw_trace;
+     auto                far_marks = std::make_unique<int[]>(10);
+     bool                far_drawn = false;
++
++    TownFigureFog = true; // Game Fixes mod
++    const struct FigureFogEnd {
++        ~FigureFogEnd() { TownFigureFog = false; }
++    } figure_fog_end;
+ 
+--- a/port/src/game/frame.cpp
++++ b/port/src/game/frame.cpp
+@@ -882,7 +882,7 @@
+ 
+     info->frame_far_z = attr.clip_depth;
+     info->scissor = (near_clip && far_clip < 8) && (attr.clip_enable || info->scissoring);
+-    info->fog_enabled = attr.fog_enable;
++    info->fog_enabled = attr.fog_enable || (DrawingFigure && attr.blend_mode == 0); // Game Fixes mod: not glows, which add their light
+     info->eye_in_model = attr.eye_relative;
+     info->clip_flags = 0;
+     if (far_clip < 8 || attr.remake_pending) {

@@ -1,0 +1,146 @@
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -4230,6 +4230,17 @@
+ int _LOAD_VILLAGER(RS_STACKDATA *stack, int argument_count) {
+     EdVillagerBuffer.used = 0;
+     EdSelectVillager(EdVillagerInfo, EdEventInfo.current_time, EditMapInfo);
++
++    // Game Fixes mod: everyone out is loaded again in this one frame, so their pictures are unpacked side by side.
++    char directory[64];
++    GetEditDataDir(directory);
++    std::vector<std::string> packs;
++    for (const VILLAGER_INFO &villager : EdVillagerInfo) {
++        if (villager.name[0] != '\0') {
++            packs.push_back(std::format("{}chara/{}", directory, villager.name));
++        }
++    }
++    render::PortPicturesAhead(packs);
+     EdInitVilager(EdVillagerInfo, EdEventInfo.edit_ground, nullptr);
+     EdInitVilagerPosition(EdVillager, EdVillagerInfo, EdEventInfo.edit_ground, nullptr);
+     return 1;
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -836,8 +836,10 @@
+         for (size_t level = 0; entry.texture != gfx::kNullTexture && level < decoded.levels.size(); level++) {
+             const uint32_t level_width = std::max(1u, decoded.width >> level);
+             const uint32_t level_height = std::max(1u, decoded.height >> level);
+-            gfx::UpdateTexture(entry.texture, static_cast<uint32_t>(level), 0, 0, level_width, level_height,
+-                               decoded.levels[level].data());
++            // Game Fixes mod: nothing drew it yet, so it needs no place in the frame being recorded: a town's 700 MB went
++            // to the GPU in its first frame.
++            gfx::UpdateTextureNow(entry.texture, static_cast<uint32_t>(level), 0, 0, level_width, level_height,
++                                  decoded.levels[level].data());
+         }
+     }
+     if (decoded.format == gfx::TextureFormat::Index8) {
+--- a/tools/kazarov/include/gfx/context.hpp
++++ b/tools/kazarov/include/gfx/context.hpp
+@@ -586,6 +586,7 @@
+ void            DeferDestroy(std::function<void()> destroy);
+ // Submits recorded uploads outside a frame and waits for them.
+ void   SubmitUploadsAndWait();
++void   SubmitUploadsIfMany(); // Game Fixes mod
+ void   RetireDeletions();
+ void   RunOneShot(const std::function<void(VkCommandBuffer)> &record);
+ Image &CurrentMainColor();
+@@ -608,6 +609,7 @@
+ // The source of a copy into a buffer or image.
+ TransientSpan AllocateStaging(VkDeviceSize size);
+ void          ResetTransients(Frame &frame);
++VkDeviceSize  StagedBytes(const Frame &frame); // Game Fixes mod
+ void          DestroyTransients(Frame &frame);
+ 
+ // resources.cpp
+--- a/tools/kazarov/src/cpp/gfx/memory.cpp
++++ b/tools/kazarov/src/cpp/gfx/memory.cpp
+@@ -231,16 +231,20 @@
+         }
+     }
+ 
+-    Block block;
++    // Allocations know their block by its index, so a new one takes the place of one given back (FreeMemory). Game Fixes mod.
++    auto place = std::ranges::find(pool.blocks, VkDeviceMemory{VK_NULL_HANDLE}, &Block::memory);
++    if (place == pool.blocks.end()) {
++        place = pool.blocks.emplace(place);
++    }
++    Block &block = *place;
+     block.memory = AllocateRaw(kBlockSize, type, &block.mapped);
+     block.free.push_back(Range{0, kBlockSize});
+     VkDeviceSize offset = 0;
+     AllocateFromBlock(block, requirements.size, requirements.alignment, &offset);
+-    pool.blocks.push_back(std::move(block));
+-    allocation.block = static_cast<uint32_t>(pool.blocks.size() - 1);
++    allocation.block = static_cast<uint32_t>(place - pool.blocks.begin());
+     allocation.offset = offset;
+-    allocation.memory = pool.blocks.back().memory;
+-    allocation.mapped = pool.blocks.back().mapped ? pool.blocks.back().mapped + offset : nullptr;
++    allocation.memory = block.memory;
++    allocation.mapped = block.mapped ? block.mapped + offset : nullptr;
+     return allocation;
+ }
+ 
+@@ -252,7 +256,16 @@
+     if (allocation.block == UINT32_MAX) {
+         vkFreeMemory(g.device, allocation.memory, nullptr);
+     } else {
+-        ReturnToBlock(g_pools[allocation.pool].blocks[allocation.block], allocation.offset, allocation.size);
++        std::vector<Block> &blocks = g_pools[allocation.pool].blocks;
++        Block              &block = blocks[allocation.block];
++        ReturnToBlock(block, allocation.offset, allocation.size);
++        // Game Fixes mod: a block nothing is left in goes back to the driver, or a tour of the towns keeps its largest use
++        // for good. One stays for what comes next.
++        const auto empty = [](const Block &each) { return each.free.size() == 1 && each.free[0].size == kBlockSize; };
++        if (empty(block) && std::ranges::count_if(blocks, empty) > 1) {
++            vkFreeMemory(g.device, block.memory, nullptr);
++            block = {};
++        }
+     }
+     allocation = {};
+ }
+@@ -460,6 +473,14 @@
+                               VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
+ }
+ 
++VkDeviceSize StagedBytes(const Frame &frame) {
++    VkDeviceSize bytes = 0;
++    for (const TransientChunk &chunk : frame.staging_chunks) {
++        bytes += chunk.used;
++    }
++    return bytes;
++}
++
+ void ResetTransients(Frame &frame) {
+     KZ_PROFILE_ZONE("Kazarov ResetTransients");
+     ResetChunks(frame.chunks, frame.chunk, kTransientChunkSize, kKeptChunks);
+--- a/tools/kazarov/src/cpp/gfx/renderer.cpp
++++ b/tools/kazarov/src/cpp/gfx/renderer.cpp
+@@ -1345,6 +1345,17 @@
+     CurrentFrame().deletions.push_back(std::move(destroy));
+ }
+ 
++// Hands the uploads so far to the GPU once they are many, so that a load does not end in one long copy. Only between
++// uploads: what was staged before belongs to the frame slot left here. Game Fixes mod.
++void SubmitUploadsIfMany() {
++    constexpr VkDeviceSize kMany = 64ull << 20;
++    if (g.in_frame || !CurrentFrame().upload_open || StagedBytes(CurrentFrame()) < kMany) {
++        return;
++    }
++    Submit(false, VK_NULL_HANDLE, VK_NULL_HANDLE);
++    AdvanceSlot();
++}
++
+ void SubmitUploadsAndWait() {
+     if (g.in_frame || !CurrentFrame().upload_open) {
+         return;
+--- a/tools/kazarov/src/cpp/gfx/resources.cpp
++++ b/tools/kazarov/src/cpp/gfx/resources.cpp
+@@ -885,6 +885,9 @@
+             }
+         }
+         ToRest(cmd, image);
++        if (!record) {
++            SubmitUploadsIfMany();
++        }
+     });
+     return true;
+ }

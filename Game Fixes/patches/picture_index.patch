@@ -1,0 +1,61 @@
+--- a/port/src/data/data_read.cpp
++++ b/port/src/data/data_read.cpp
+@@ -61,6 +61,7 @@
+     std::string                                      source_key;
+     std::shared_ptr<const std::vector<std::uint8_t>> bytes;
+     std::uint64_t                                    epoch = 0;
++    std::filesystem::file_time_type                  written{}; // of a loose file. Game Fixes mod
+ };
+ 
+ std::array<MetadataSnapshot, kMetadataCacheFiles> metadata_snapshots;
+@@ -621,11 +622,23 @@
+     if (!data_indexed) {
+         DataReadIndex();
+     }
+-    const bool        cache = MetadataSnapshotsEnabled() && data_archive != nullptr;
++    const bool        cache = MetadataSnapshotsEnabled();
+     const std::string key = FoldArchivePath(source_path);
+-    if (cache) {
++    // Game Fixes mod: a loose file is kept too (there was nothing but loose files here, so each picture of a town read
++    // its whole pack again), as long as its date and size stay the same; one written just now is read again each time.
++    const IndexedFile              *resolved = ResolveSource(key);
++    std::filesystem::file_time_type written{};
++    bool                            settled = true;
++    if (resolved != nullptr && !resolved->archived) {
++        std::error_code error;
++        written = std::filesystem::last_write_time(resolved->path, error);
++        settled = !error && std::filesystem::file_size(resolved->path, error) == resolved->size && !error &&
++                  std::filesystem::file_time_type::clock::now() - written > std::chrono::seconds(2);
++    }
++    if (cache && settled) {
+         for (std::size_t index = 0; index < metadata_snapshot_count; ++index) {
+-            if (metadata_snapshots[index].epoch == data_index_epoch && metadata_snapshots[index].source_key == key) {
++            if (metadata_snapshots[index].epoch == data_index_epoch && metadata_snapshots[index].source_key == key &&
++                metadata_snapshots[index].written == written) {
+                 auto bytes = metadata_snapshots[index].bytes;
+                 std::rotate(metadata_snapshots.begin(), metadata_snapshots.begin() + static_cast<std::ptrdiff_t>(index),
+                             metadata_snapshots.begin() + static_cast<std::ptrdiff_t>(index + 1));
+@@ -633,12 +646,11 @@
+             }
+         }
+     }
+-    const IndexedFile *resolved = ResolveSource(key);
+-    auto               bytes = std::make_shared<std::vector<std::uint8_t>>();
++    auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+     if (!ReadResolved(resolved, *bytes)) {
+         return nullptr;
+     }
+-    if (cache && resolved->archived && bytes->size() <= kMetadataCacheBytes) {
++    if (cache && settled && bytes->size() <= kMetadataCacheBytes) {
+         while (metadata_snapshot_count != 0 &&
+                (metadata_snapshot_count == kMetadataCacheFiles ||
+                 metadata_snapshot_bytes > kMetadataCacheBytes - bytes->size())) {
+@@ -649,7 +661,7 @@
+         std::move_backward(metadata_snapshots.begin(),
+                            metadata_snapshots.begin() + static_cast<std::ptrdiff_t>(metadata_snapshot_count),
+                            metadata_snapshots.begin() + static_cast<std::ptrdiff_t>(metadata_snapshot_count + 1));
+-        metadata_snapshots[0] = {key, bytes, data_index_epoch};
++        metadata_snapshots[0] = {key, bytes, data_index_epoch, written};
+         ++metadata_snapshot_count;
+         metadata_snapshot_bytes += bytes->size();
+     }

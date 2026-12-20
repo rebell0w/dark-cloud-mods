@@ -1,0 +1,402 @@
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -79,7 +79,9 @@
+ #include "platform/arena.hpp"
+ #include "platform/input.hpp"
+ #include "rect.hpp"
++#include "data/model_gltf.hpp"
+ #include "render/draw2d.hpp"
++#include "render/texture_registry.hpp"
+ #include "runeffect.hpp"
+ #include "savedata.hpp"
+ #include "snd.hpp"
+@@ -278,6 +280,8 @@
+ void                LoadPTS(CMapParts *parts, MAP_PARTS_INFO *info, OBJ_ANIME_SEQ *anime, EDIT_EFFECT_INFO *effects, EDIT_OBJECT_TIMER *timers, ED_EVENT_POINT *points);
+ void                LoadObjectParts();
+ void                LoadGroundData();
++void                EdVillagersAhead();
++void                EdVillagerModelsAhead();
+ int                 LoadTexture();
+ int                 CheckEditToWalk(float *position);
+ int                 GotoInterior(char *name, int entrance, int direction, ED_EVENT_PARAM *param, int start_event);
+@@ -1763,6 +1767,7 @@
+             if (chg_time_cnt == 0x8C) {
+                 EdVillagerBuffer.used = 0;
+                 StartReadBG();
++                EdVillagersAhead();
+                 EdSelectVillager(EdVillagerInfo, NowTime, EditMapInfo);
+                 EdInitVilager(EdVillagerInfo, pEditGround, EdNPCReadBuffer);
+             }
+@@ -1778,6 +1783,9 @@
+             Chara->ShadowStep();
+             MainEditMode();
+             chg_time_cnt--;
++            if (chg_time_cnt < 0x8C) {
++                EdVillagerModelsAhead();
++            }
+             NowCamera->Step(1);
+ 
+             if (chg_time_cnt < 0) {
+@@ -1800,6 +1808,7 @@
+                     }
+                 }
+ 
++                render::PortPicturesAhead({});
+                 EdInitVilagerPosition(EdVillager, EdVillagerInfo, pEditGround, nullptr);
+                 chg_time_cnt = 0;
+                 GameMode = ED_MODE_WALK;
+@@ -4747,8 +4756,16 @@
+         image_count++;
+     }
+ 
++    std::vector<std::string> pictures; // Game Fixes mod: the town's own are unpacked meanwhile
++    for (std::size_t image = 0; image < image_count; image++) {
++        const std::string_view name = EditMapInfo->images[image].name; // gedit/e01/img/e01b01.img
++        pictures.push_back(std::string(EditDataDir).append(name.substr(name.rfind('/') + 1)));
++        std::ranges::replace(pictures.back(), '.', '_');
++    }
++    render::PortPicturesAhead(pictures);
++
+     auto *buffer = reinterpret_cast<u_long128 *>(DataBuffer__2.base + DataBuffer__2.used * 16);
+ 
+     TexManager.Initialize(0x3FE0);
+     TexManager.SetBuffer(buffer, 0x4E200);
+ 
+@@ -4967,7 +4976,33 @@
+         water->SetColor(info->red, info->green, info->blue, 0x80);
+     }
+ 
++    EdVillagersAhead();
+     while (check_now_loading() == 0) {
++        EdVillagerModelsAhead();
++    }
++}
++
++namespace {
++
++std::vector<std::string> villagers_ahead; // the packs of the town's people whose models are not all rebuilt yet
++
++} // namespace
++
++/** The pictures of the town's people made ready before any is loaded: who is out, its scripts decide. Game Fixes mod. */
++void EdVillagersAhead() {
++    villagers_ahead.clear();
++    for (const auto &villager : EditMapInfo->villagers) {
++        if (villager.name[0] != '\0') {
++            villagers_ahead.push_back(std::format("{}chara/{}", EditDataDir, villager.name));
++        }
++    }
++    render::PortPicturesAhead(villagers_ahead);
++}
++
++/** And their models, one part a tick. */
++void EdVillagerModelsAhead() {
++    while (!villagers_ahead.empty() && !data::model_gltf::RebuildNext(villagers_ahead.back() + ".chr")) {
++        villagers_ahead.pop_back();
+     }
+ }
+ 
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -68,6 +68,7 @@
+ #include "sysmes.hpp"
+ #include "textureanime.hpp"
+ #include "visualvu1.hpp"
++#include "render/texture_registry.hpp"
+ 
+ namespace dc::game {
+ 
+@@ -1032,6 +1033,10 @@
+         } else {
+             EdLoadVillager(info[i]->name, &EdVillager[i], &EdVillagerBuffer);
+         }
++    }
++
++    if (buffer == nullptr) {
++        render::PortPicturesAhead({}); // Game Fixes mod: those of the people who stayed home
+     }
+ }
+ 
+@@ -3821,6 +3826,16 @@
+     for (i = 0; i < 16; i++) {
+         chr_file[i] = nullptr;
+     }
++
++    // Game Fixes mod: a scene's pictures are unpacked on spare threads while its models are read.
++    std::vector<std::string> packs;
++    for (int name = 0; name < argument_count; name++) {
++        if (const char *file = GetStackString(stack + name); file != nullptr) {
++            const std::string path = GetFileName(file);
++            packs.push_back(path.substr(0, path.rfind('.')));
++        }
++    }
++    render::PortPicturesAhead(packs, true); // the townspeople's wait for _LOAD_VILLAGER
+ 
+     for (i = 0; i < argument_count; i++) {
+         char *name = GetStackString(stack++);
+--- a/port/src/data/model_gltf.cpp
++++ b/port/src/data/model_gltf.cpp
+@@ -11,6 +11,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <deque>
++#include <future>
+ #include <map>
+ #include <memory>
+ #include <mutex>
+@@ -262,7 +263,10 @@
+     if (!DataReadReadFile(OnDisk(path), gltf) || !DataReadReadFile(OnDisk(stem + ".game.json"), sidecar)) {
+         throw std::runtime_error("missing bundle " + path);
+     }
+-    auto bundle = std::make_shared<Bundle>(Bundle{ReadGltf(path, gltf), Json::parse(sidecar.begin(), sidecar.end())});
++    // Game Fixes mod: both take about as long, so the second is read beside the first.
++    auto       game = std::async(std::launch::async, [&sidecar] { return Json::parse(sidecar.begin(), sidecar.end()); });
++    auto       asset = ReadGltf(path, gltf);
++    const auto bundle = std::make_shared<Bundle>(Bundle{std::move(asset), game.get()});
+     // Holders keep their bundles alive past an eviction.
+     while (state.recent.size() >= kKeptBundles) {
+         state.bundles.erase(state.recent.front());
+@@ -956,6 +960,21 @@
+     State                      &state = Shared();
+     std::lock_guard<std::mutex> lock(state.mutex);
+     return RebuildLocked(state, alias);
++}
++
++bool RebuildNext(std::string_view path) {
++    State                      &state = Shared();
++    std::lock_guard<std::mutex> lock(state.mutex);
++    Refresh(state);
++    const std::string file = Key(path) + "/";
++    for (auto it = state.index.lower_bound(file); it != state.index.end() && it->first.starts_with(file); ++it) {
++        if (KindOf(it->second) != SourceKind::Other && !state.rebuilt.contains(it->first) && !state.failed.contains(it->first) &&
++            state.rebuilt_bytes < kKeptRebuiltBytes / 4 * 3) {
++            RebuildLocked(state, it->first);
++            return true;
++        }
++    }
++    return false;
+ }
+ 
+ namespace {
+--- a/port/src/data/model_gltf.hpp
++++ b/port/src/data/model_gltf.hpp
+@@ -26,6 +26,12 @@
+  * bundle can't rebuild it. The bytes live until the next call.
+  */
+ const std::vector<std::uint8_t> *Rebuild(std::string_view alias);
++
++/**
++ * Rebuilds the next source inside the file `path` that isn't kept yet, for when the game reads it; false: none is left,
++ * or there is no more room to keep one. Game Fixes mod.
++ */
++bool RebuildNext(std::string_view path);
+ 
+ /**
+  * Writes every published source inside the file `path`, just read into `bytes`, back where the
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -9,2 +9,4 @@
+ #include <array>
++#include <atomic>
++#include <mutex>
+ #include <bit>
+@@ -24,2 +26,3 @@
+ #include <string_view>
++#include <thread>
+ #include <unordered_map>
+@@ -429,2 +432,45 @@
+ 
++namespace {
++
++// A picture unpacked ahead (PortPicturesAhead), until what it was for loads it.
++struct Ahead {
++    std::vector<std::uint8_t> png, rgba;
++    int                       width = 0, height = 0;
++    std::atomic<bool>         taken = false, done = false; // taken: someone unpacks it
++};
++std::mutex                                              ahead_mutex;
++std::unordered_map<std::string, std::shared_ptr<Ahead>> ahead_pictures; // by path
++
++void Unpack(Ahead &picture) {
++    if (!PngDecodeRgba(picture.png, picture.width, picture.height, picture.rgba)) {
++        picture.rgba.clear();
++    }
++    picture.done.store(true);
++    picture.done.notify_all();
++}
++
++// The picture at `path`, if it was unpacked ahead from these very bytes; waits for it if a hand is at it.
++bool TakeAhead(const std::string &path, const std::vector<std::uint8_t> &png, int &width, int &height, std::vector<std::uint8_t> &rgba) {
++    std::shared_ptr<Ahead> picture;
++    {
++        const std::lock_guard lock(ahead_mutex);
++        const auto            found = ahead_pictures.find(path);
++        if (found == ahead_pictures.end()) {
++            return false;
++        }
++        picture = std::move(found->second);
++        ahead_pictures.erase(found);
++    }
++    if (picture->png != png || !picture->taken.exchange(true)) {
++        return false;
++    }
++    picture->done.wait(false);
++    width = picture->width;
++    height = picture->height;
++    rgba = std::move(picture->rgba);
++    return !rgba.empty();
++}
++
++} // namespace
++
+ bool PortLoadBakedTexture(std::string_view document, std::string_view name, unsigned picture_index,
+@@ -566,3 +612,4 @@
+         bool                      png_cache_hit = false;
+-        if (!PngDecodeRgba(png_bytes, decoded_width, decoded_height, rgba, &png_cache_hit)) {
++        if (!TakeAhead(png_path, png_bytes, decoded_width, decoded_height, rgba) &&
++            !PngDecodeRgba(png_bytes, decoded_width, decoded_height, rgba, &png_cache_hit)) {
+             error = "invalid baked PNG " + png_path;
+@@ -592,4 +639,83 @@
+     return true;
++}
++
++void PortPicturesAhead(const std::vector<std::string> &packs, bool keep) {
++    static std::vector<std::thread> hands;
++    static struct Rest { // when the game ends: before the cache they fill is gone
++        ~Rest() { End(); }
++        static void End() {
++            for (std::thread &hand : hands) {
++                hand.join();
++            }
++            hands.clear();
++        }
++    } rest;
++    std::unordered_map<std::string, std::shared_ptr<Ahead>> before; // those of last time nobody came for yet
++    {
++        const std::lock_guard lock(ahead_mutex);
++        before.swap(ahead_pictures);
++    }
++    if (packs.empty()) {
++        for (auto &[path, picture] : before) {
++            picture->taken.store(true); // not begun: nobody needs it
++        }
++        rest.End();
++        return;
++    }
++    static std::vector<std::string> documents; // of people and towns
++    static std::uint64_t            generation = ~0ull;
++    if (generation != DataReadGeneration()) {
++        generation = DataReadGeneration();
++        documents = DataReadListFiles();
++        std::erase_if(documents, [](const std::string &path) { return (!path.contains("/chara/") && !path.starts_with("textures/gedit/")) || !path.ends_with(".json"); });
++    }
++    const auto list = [](const nlohmann::json &of, const char *name) {
++        return of.is_object() && of.contains(name) && of[name].is_array() ? of[name] : nlohmann::json::array();
++    };
++    std::vector<std::shared_ptr<Ahead>> work;
++    std::unordered_map<std::string, std::shared_ptr<Ahead>> pictures;
++    // Files are read here: the data index is the game thread's.
++    for (const std::string &path : documents) {
++        std::vector<std::uint8_t> bytes;
++        if (std::ranges::none_of(packs, [&](const std::string &pack) { return path.starts_with("textures/" + pack + "-"); }) || !DataReadReadFile(path, bytes)) {
++            continue;
++        }
++        for (const auto &entry : list(nlohmann::json::parse(bytes.begin(), bytes.end(), nullptr, false), "entries")) {
++            for (const auto &picture : list(entry, "pictures")) {
++                for (const auto &level : list(picture, "levels")) {
++                    const std::string png = level.is_string() ? path.substr(0, path.rfind('/') + 1) + level.get<std::string>() : std::string();
++                    if (png.empty() || pictures.contains(png)) {
++                        continue;
++                    }
++                    if (const auto ready = before.find(png); ready != before.end()) { // still wanted: its hands go on with it
++                        pictures.insert(before.extract(ready));
++                    } else if (DataReadReadFile(png, bytes)) {
++                        work.push_back(pictures[png] = std::make_shared<Ahead>());
++                        work.back()->png = std::move(bytes);
++                    }
++                }
++            }
++        }
++    }
++    if (keep) {
++        pictures.merge(before);
++    }
++    for (auto &[path, picture] : before) {
++        picture->taken.store(true);
++    }
++    {
++        const std::lock_guard lock(ahead_mutex);
++        ahead_pictures = std::move(pictures);
++    }
++    for (std::size_t hand = 0; hand < std::min<std::size_t>(4, work.size()); hand++) {
++        hands.emplace_back([work] {
++            for (const std::shared_ptr<Ahead> &picture : work) {
++                if (!picture->taken.exchange(true)) {
++                    Unpack(*picture);
++                }
++            }
++        });
++    }
+ }
+ 
+ void PortUnswizzle8(int width, int height, const u_char *swizzled, u_char *linear) {
+--- a/port/src/render/texture_registry.hpp
++++ b/port/src/render/texture_registry.hpp
+@@ -104,6 +104,13 @@
+                           int                     source_bpp = -1);
+ 
+ /**
++ * Unpacks the pictures of these people (data paths of their packs, without the ending) on threads of their own: what
++ * loads them soon after takes them from there. Those ready from last time stay if they are among these, or all with
++ * `keep`. No packs: what nobody came for is let go. Game Fixes mod.
++ */
++void PortPicturesAhead(const std::vector<std::string> &packs, bool keep = false);
++
++/**
+  * Remembers the CLUT bytes of a named texture so baked palette variants can be matched against
+  * the CLUT a later texture is loaded with.
+  */
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -728,10 +728,15 @@
+     };
+     std::vector<std::shared_ptr<Ahead>> work;
+     std::unordered_map<std::string, std::shared_ptr<Ahead>> pictures;
++    const auto wanted = [&packs](const std::string &path) {
++        return std::ranges::any_of(packs, [&](const std::string &pack) { return path.starts_with("textures/" + pack + "-"); });
++    };
++    // A scene's own Toan brings only his face (c01d01an): his clothes are those of chara/c01d.
++    const bool toan = std::ranges::any_of(documents, [&](const std::string &path) { return path.contains("-c01d01an") && wanted(path); });
+     // Files are read here: the data index is the game thread's.
+     for (const std::string &path : documents) {
+         std::vector<std::uint8_t> bytes;
+-        if (std::ranges::none_of(packs, [&](const std::string &pack) { return path.starts_with("textures/" + pack + "-"); }) || !DataReadReadFile(path, bytes)) {
++        if ((!wanted(path) && !(toan && path.starts_with("textures/chara/c01d-"))) || !DataReadReadFile(path, bytes)) {
+             continue;
+         }
+         for (const auto &entry : list(nlohmann::json::parse(bytes.begin(), bytes.end(), nullptr, false), "entries")) {
+--- a/port/src/data/model_gltf.cpp
++++ b/port/src/data/model_gltf.cpp
+@@ -268,7 +268,11 @@
+ }
+ 
+ std::shared_ptr<const Bundle> LoadBundle(State &state, const std::string &path) {
++    const bool stays = path == "chara/c01d.gltf"; // Game Fixes mod: Toan's own, the motions of 85 scenes are placed into it
+     if (auto found = state.bundles.find(path); found != state.bundles.end()) {
++        if (stays) {
++            return found->second;
++        }
+         std::erase(state.recent, path);
+         state.recent.push_back(path);
+         return found->second;
+@@ -288,7 +292,9 @@
+         state.bundles.erase(state.recent.front());
+         state.recent.pop_front();
+     }
+-    state.recent.push_back(path);
++    if (!stays) {
++        state.recent.push_back(path);
++    }
+     state.bundles[path] = bundle;
+     return bundle;
+ }

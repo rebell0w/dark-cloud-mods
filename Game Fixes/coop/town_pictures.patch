@@ -1,0 +1,75 @@
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -962,8 +962,10 @@
+         for (size_t level = 0; entry.texture != gfx::kNullTexture && level < decoded.levels.size(); level++) {
+             const uint32_t level_width = std::max(1u, decoded.width >> level);
+             const uint32_t level_height = std::max(1u, decoded.height >> level);
+-            gfx::UpdateTexture(entry.texture, static_cast<uint32_t>(level), 0, 0, level_width, level_height,
+-                               decoded.levels[level].data());
++            // Game Fixes mod: nothing drew it yet, so it needs no place in the frame being recorded: a town's 700 MB went
++            // to the GPU in its first frame.
++            gfx::UpdateTextureNow(entry.texture, static_cast<uint32_t>(level), 0, 0, level_width, level_height,
++                                  decoded.levels[level].data());
+         }
+     }
+     if (decoded.format == gfx::TextureFormat::Index8) {
+@@ -1104,8 +1106,10 @@
+         for (size_t level = 0; entry.texture != gfx::kNullTexture && level < decoded.levels.size(); level++) {
+             const uint32_t level_width = std::max(1u, decoded.width >> level);
+             const uint32_t level_height = std::max(1u, decoded.height >> level);
+-            gfx::UpdateTexture(entry.texture, static_cast<uint32_t>(level), 0, 0, level_width, level_height,
+-                               decoded.levels[level].data());
++            // Game Fixes mod: nothing drew it yet, so it needs no place in the frame being recorded: a town's 700 MB went
++            // to the GPU in its first frame.
++            gfx::UpdateTextureNow(entry.texture, static_cast<uint32_t>(level), 0, 0, level_width, level_height,
++                                  decoded.levels[level].data());
+         }
+     }
+ }
+--- a/tools/kazarov/src/cpp/gfx/memory.cpp
++++ b/tools/kazarov/src/cpp/gfx/memory.cpp
+@@ -254,17 +254,21 @@
+         }
+     }
+ 
+-    Block block;
++    // Allocations know their block by its index, so a new one takes the place of one given back (FreeMemory). Game Fixes mod.
++    auto place = std::ranges::find(pool.blocks, VkDeviceMemory{VK_NULL_HANDLE}, &Block::memory);
++    if (place == pool.blocks.end()) {
++        place = pool.blocks.emplace(place);
++    }
++    Block &block = *place;
+     block.size = IsHostVisible(type) && !RingKeptMutated() ? std::max(kHostBlockSize, AlignUp(requirements.size, 1 << 20)) : kBlockSize;
+     block.memory = AllocateRaw(block.size, type, &block.mapped);
+     block.free.push_back(Range{0, block.size});
+     VkDeviceSize offset = 0;
+     AllocateFromBlock(block, requirements.size, requirements.alignment, &offset);
+-    pool.blocks.push_back(std::move(block));
+-    allocation.block = static_cast<uint32_t>(pool.blocks.size() - 1);
++    allocation.block = static_cast<uint32_t>(place - pool.blocks.begin());
+     allocation.offset = offset;
+-    allocation.memory = pool.blocks.back().memory;
+-    allocation.mapped = pool.blocks.back().mapped ? pool.blocks.back().mapped + offset : nullptr;
++    allocation.memory = block.memory;
++    allocation.mapped = block.mapped ? block.mapped + offset : nullptr;
+     return allocation;
+ }
+ 
+@@ -276,7 +280,16 @@
+     if (allocation.block == UINT32_MAX) {
+         vkFreeMemory(g.device, allocation.memory, nullptr);
+     } else {
+-        ReturnToBlock(g_pools[allocation.pool].blocks[allocation.block], allocation.offset, allocation.size);
++        std::vector<Block> &blocks = g_pools[allocation.pool].blocks;
++        Block              &block = blocks[allocation.block];
++        ReturnToBlock(block, allocation.offset, allocation.size);
++        // Game Fixes mod: a block nothing is left in goes back to the driver, or a tour of the towns keeps its largest use
++        // for good. One stays for what comes next.
++        const auto empty = [](const Block &each) { return each.free.size() == 1 && each.free[0].size == each.size; };
++        if (empty(block) && std::ranges::count_if(blocks, empty) > 1) {
++            vkFreeMemory(g.device, block.memory, nullptr);
++            block = {};
++        }
+     }
+     allocation = {};
+ }
