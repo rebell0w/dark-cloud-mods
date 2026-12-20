@@ -20,3 +20,8 @@
 +            ClothSwayDraw(visual, static_cast<std::size_t>(&strip - visual.strips.data()), strip_index, constants, binding, strip_state, transform);
 +        }
          if (visual.immediate) {
+--- a/port/src/render/draw3d.hpp
++++ b/port/src/render/draw3d.hpp
+@@ -255,1 +255,2 @@
+     bool                                strip_runs_cached = false;          /**< Whether cached runs match the current strips. */
++    std::shared_ptr<const struct SwayingCloth> cloth;                       /**< Waving Cloth: what waves of it (cloth_sway.cpp), or null. */

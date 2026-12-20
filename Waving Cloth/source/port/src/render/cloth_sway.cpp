@@ -10,7 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <mutex>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -76,13 +76,6 @@ struct Piece {
     std::vector<uint32_t>      indices;
 };
 
-struct Cloth {
-    const gfx::Vertex3D *vertices = nullptr; // the visual's vertices it was taken from (another visual at its address has others)
-    std::vector<Piece>   pieces;
-};
-
-std::mutex                                           g_mutex;
-std::unordered_map<const Draw3DVisual *, Cloth>      g_cloths;
 
 bool Enabled() {
     static const bool on = [] {
@@ -370,16 +363,18 @@ void Sway(const Piece &piece, float time, const float model[16], std::vector<gfx
 
 } // namespace
 
+struct SwayingCloth {
+    std::vector<Piece> pieces;
+};
+
 // Draw3DFinishVisual, before the mesh is made: takes the cloth out of the visual's triangle list, and keeps the
 // list as it was in `whole` (put back after the mesh is made: walking, ladders and seats still find the trees).
 void ClothSwayCapture(Draw3DVisual &visual, std::vector<uint32_t> &whole) {
-    std::lock_guard lock(g_mutex);
-    g_cloths.erase(&visual);
+    visual.cloth.reset();
     if (!Enabled()) {
         return;
     }
-    Cloth cloth;
-    cloth.vertices = visual.vertices.data();
+    SwayingCloth cloth;
     struct Taken {
         std::size_t      strip;
         const ClothKind *kind;
@@ -443,7 +438,7 @@ void ClothSwayCapture(Draw3DVisual &visual, std::vector<uint32_t> &whole) {
         }
     }
     if (!cloth.pieces.empty()) {
-        g_cloths[&visual] = std::move(cloth);
+        visual.cloth = std::make_shared<const SwayingCloth>(std::move(cloth)); // goes with the model
     } else {
         whole.clear();
     }
@@ -453,14 +448,12 @@ void ClothSwayCapture(Draw3DVisual &visual, std::vector<uint32_t> &whole) {
 // with their constants, texture and state.
 void ClothSwayDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t end_strip, const gfx::MeshConstants &constants,
                    const gfx::TextureBinding &texture, const gfx::DrawState &state, const gfx::MeshTransform &transform) {
-    std::vector<gfx::Vertex3D> bent;
-    std::lock_guard            lock(g_mutex);
-    auto it = g_cloths.find(&visual);
-    if (it == g_cloths.end() || it->second.vertices != visual.vertices.data()) {
+    if (!visual.cloth) {
         return;
     }
+    std::vector<gfx::Vertex3D> bent;
     const float time = static_cast<float>(Now());
-    for (const Piece &piece : it->second.pieces) {
+    for (const Piece &piece : visual.cloth->pieces) {
         if (piece.strip < first_strip || piece.strip >= end_strip) {
             continue;
         }
