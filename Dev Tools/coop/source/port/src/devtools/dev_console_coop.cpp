@@ -141,7 +141,7 @@ constexpr std::array<std::string_view, 6> kCharaNames = {"toan", "xiao", "goro",
 constexpr std::array<std::string_view, 3> kStats = {"hp", "water", "def"};
 constexpr std::array<std::string_view, 7> kWeaponWords = {"fix", "abs", "level", "attack", "endurance", "speed", "magic"};
 
-constexpr std::array<std::string_view, 9> kWeathers = {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
+constexpr std::array<std::string_view, 10> kWeathers = {"clear", "cloudy", "fog", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
 constexpr std::array<std::string_view, 5> kSeasons = {"spring", "summer", "autumn", "winter", "auto"};
 
 // KZ_WEATHER / KZ_SEASON: the Weather and Seasons mods read them each frame; empty is "not held".
@@ -658,6 +658,8 @@ int SpawnBeside(int player, int count, unsigned kinds) {
         if (NowMonstorUnit->SetupViewMonstor(pick[static_cast<std::size_t>(made) % pick.size()], at, -1) == 0) {
             break;
         }
+        NowMonstorUnit->monster[NowMonstorUnit->current_monster].palette_alpha = 128.0f; // (an enemy that fell in this place left it faded out)
+        NowMonstorUnit->monster[NowMonstorUnit->current_monster].palette_alpha_step = 0.0f;
     }
     return made;
 }
@@ -1810,7 +1812,7 @@ constexpr std::array<Usage, 48> kUsage = {{
     {"heal", "heal: everyone's life and water full, ailments cured"},
     {"gold", "gold [player|all] <0-65535>: sets purses (player 1's is the party's money)"},
     {"kill", "kill: on a floor: every monster falls the game's way as it comes near"},
-    {"weather", "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: everyone's weather"},
+    {"weather", "weather [clear|cloudy|fog|drizzle|rain|storm|snow|blizzard|sand|auto]: everyone's weather"},
     {"season", "season [spring|summer|autumn|winter|auto]: everyone's season (textures on the next map)"},
     {"day", "day [0-99999]: the Adventure Day (alone: shows it), everyone's"},
     {"god regen", "god: everyone's life and water stay full until god again"},
@@ -1940,7 +1942,7 @@ void Execute(std::string_view line) {
         const auto       &names = weather ? std::span<const std::string_view>(kWeathers) : std::span<const std::string_view>(kSeasons);
         const auto        found = std::ranges::find(names, want);
         if (found == names.end()) {
-            Print(weather ? "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: everyone's (sand only in Muska Lacka)"
+            Print(weather ? "weather [clear|cloudy|fog|drizzle|rain|storm|snow|blizzard|sand|auto]: everyone's (sand only in Muska Lacka)"
                           : "season [spring|summer|autumn|winter|auto]: everyone's (a town's textures change on the next map)");
         } else if (Admin()) {
             const int index = static_cast<int>(found - names.begin());

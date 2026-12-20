@@ -1,110 +1,94 @@
-diff --git a/port/src/coop/coop_town.cpp b/port/src/coop/coop_town.cpp
-index d80db92..e3d5a68 100644
 --- a/port/src/coop/coop_town.cpp
 +++ b/port/src/coop/coop_town.cpp
-@@ -12375,2 +12375,5 @@ static bool LockIsOthers() {
+@@ -12375,2 +12375,5 @@
  int CoopTownOverlayShown(int drawn, int unlocked, int which) {
 +    if (devtools::CoopConsoleHidesHud()) { // Dev Tools mod: hud
 +        return 0;
 +    }
      const int shown = drawn != 0 || unlocked == 0 || !LockIsOthers() ? drawn : 1;
-diff --git a/port/src/coop/coop_whereis.cpp b/port/src/coop/coop_whereis.cpp
-index cbe53c0..b4275ac 100644
 --- a/port/src/coop/coop_whereis.cpp
 +++ b/port/src/coop/coop_whereis.cpp
 @@ -29,2 +29,3 @@
  #include "savedata.hpp" // coop-six5 U6: the save's name for Toan // coop-six5 U6: BtGetFloorLevel (the Gallery of Time's years)
 +#include "devtools/dev_console_coop.hpp" // Dev Tools mod
  #include "coop/coop_state.hpp" // R2: COOP_LOCAL
-@@ -576,2 +577,5 @@ void WhereIsHudDrawn() {
+@@ -576,2 +577,5 @@
  void DrawWhereIs() {
 +    if (devtools::CoopConsoleHidesHud()) { // Dev Tools mod: hud
 +        return;
 +    }
      const char *why = "";
-diff --git a/port/src/game/dun/gameloop.cpp b/port/src/game/dun/gameloop.cpp
-index f746858..f4d25b0 100644
 --- a/port/src/game/dun/gameloop.cpp
 +++ b/port/src/game/dun/gameloop.cpp
 @@ -111,2 +111,3 @@
  #include "weaponelement.hpp"
 +#include "devtools/dev_console_coop.hpp" // Dev Tools mod
  #include "wind.hpp"
-@@ -2863,3 +2864,3 @@ static void DrawDungeon(CFrameVu1 *centre) {
+@@ -2863,3 +2864,3 @@
  
 -    if (BtEventMode != 0) {
 +    if (!devtools::CoopConsoleDepthOfField() && BtEventMode != 0) { // Dev Tools mod: its free camera's own, instead
          sceVu0FVECTOR focus = {200.0f, 500.0f, 0.0f, 0.0f};
-@@ -3100,3 +3101,3 @@ static void DrawDungeon(CFrameVu1 *centre) {
+@@ -3100,3 +3101,3 @@
  
 -    if (BtAllClear == 0 && DebugStatus[10] == 0) {
 +    if (BtAllClear == 0 && DebugStatus[10] == 0 && !devtools::CoopConsoleHidesHud()) { // (Dev Tools mod: hud)
          setbilinear(0);
-@@ -3275,3 +3276,3 @@ static void DrawDungeon(CFrameVu1 *centre) {
+@@ -3275,3 +3276,3 @@
  
 -    if (MonstorNameOff == 0) {
 +    if (MonstorNameOff == 0 && !devtools::CoopConsoleHidesHud()) { // (Dev Tools mod: hud)
          MonsterNameDraw();
-diff --git a/port/src/game/dun/movechara.cpp b/port/src/game/dun/movechara.cpp
-index 36f5581..ebdc95e 100644
 --- a/port/src/game/dun/movechara.cpp
 +++ b/port/src/game/dun/movechara.cpp
-@@ -107,2 +107,3 @@ bool CoopKnockoutEndsForPartner(); // coop-kojoin (port/src/coop/coop_combat.cpp
+@@ -107,2 +107,3 @@
  #include "weaponelement.hpp"
 +#include "devtools/dev_console_coop.hpp" // Dev Tools mod
  #include "wind.hpp"
-@@ -141,2 +142,5 @@ namespace {
+@@ -141,2 +142,5 @@
  int DungeonExitMap() {
 +    if (const int map = devtools::CoopConsoleExitMap(); map >= 0) { // Dev Tools mod: its warp
 +        return map;
 +    }
      switch (selectMapNo) {
-diff --git a/port/src/game/edit_in.cpp b/port/src/game/edit_in.cpp
-index 1b8e712..af90ae5 100644
 --- a/port/src/game/edit_in.cpp
 +++ b/port/src/game/edit_in.cpp
-@@ -1161,3 +1161,3 @@ int EditInLoop() {
+@@ -1161,3 +1161,3 @@
      // coop-stage4 4b: his local menu's way out of the room, on every copy on its close command's tick (as retail's close).
 -    if (GameMode == EdInMode::WALK && CoopTownP1MenuTakeRoomOut()) {
 +    if (GameMode == EdInMode::WALK && (CoopTownP1MenuTakeRoomOut() || devtools::CoopConsoleRoomOut())) { // (Dev Tools mod: its warp)
          EdViewModeOff();
-diff --git a/port/src/game/editloop.cpp b/port/src/game/editloop.cpp
-index 280b254..ad12603 100644
 --- a/port/src/game/editloop.cpp
 +++ b/port/src/game/editloop.cpp
-@@ -2647,2 +2647,5 @@ int EditLoop() {
-     }
+@@ -2648,2 +2648,5 @@
 +    if (int map = GameMode == ED_MODE_WALK ? devtools::CoopConsoleTownWarp() : -1; map >= 0) { // Dev Tools mod: its warp, the same way
 +        TownMapJump(map);
 +    }
  
-@@ -3475,3 +3478,5 @@ void EditMainDraw() {
+     // coop-worlds: a town menu's way out of town (its "go to the dungeon"), on the first tick the town walks: players 2-6's each
+@@ -3475,3 +3478,5 @@
  
 -                EdDrawDOF(dof_level);
 +                if (!devtools::CoopConsoleDepthOfField()) { // Dev Tools mod: its free camera's own, instead
 +                    EdDrawDOF(dof_level);
 +                }
                  draw_trace.Finish(GameDrawPhase::DofRecord, dof_start);
-diff --git a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
-index 4d0946d..f7f3365 100644
 --- a/port/src/game/gamepad.cpp
 +++ b/port/src/game/gamepad.cpp
-@@ -210,2 +210,6 @@ int pad_button_read(PAD_STATUS *status, int port, int slot) {
+@@ -210,2 +210,6 @@
          mode = data[1] >> 4;
 +        if (port == 0 && devtools::CoopConsoleNoclip()) { // Dev Tools mod: unlinked, noclip's keys walk and talk nowhere either
 +            status->left_x = status->left_y = 0x80;
 +            status->button &= ~(PAD_CROSS | PAD_SELECT | PAD_START);
 +        }
      }
-diff --git a/port/src/game/main.cpp b/port/src/game/main.cpp
-index 76b414d..c098bd3 100644
 --- a/port/src/game/main.cpp
 +++ b/port/src/game/main.cpp
 @@ -54,2 +54,3 @@
  #include "vutext.hpp"
 +#include "devtools/dev_console_coop.hpp" // Dev Tools mod
  #include "water.hpp"
-@@ -288,2 +289,5 @@ void AppendDebugText(std::format_string<Args...> format, Args &&...args) {
+@@ -288,2 +289,5 @@
  void MapJump(int map_no, int event_no) {
 +    if (const int map = devtools::CoopConsoleExitMap(); map >= 0) { // Dev Tools mod: its warp off a floor, whatever dungeon a mod made of it
 +        map_no = map;

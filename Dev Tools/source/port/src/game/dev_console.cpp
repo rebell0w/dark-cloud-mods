@@ -418,7 +418,7 @@ constexpr std::array<Usage, 48> kUsage = {{
     {"spawn", "spawn [count] [monster]: this floor's monsters beside you (spawn list: which this floor has)"},
     {"stat stats", "stat [who|all|0-5] [hp|water|def <n>]: the party's max HP, water, defense"},
     {"weapon wep", "weapon [fix | abs | level <n> | attack|endurance|speed|magic <n>]: the active character's weapon"},
-    {"weather", "weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]: holds one (Weather mod)"},
+    {"weather", "weather [clear|cloudy|fog|drizzle|rain|storm|snow|blizzard|sand|auto]: holds one (Weather mod)"},
     {"season", "season [spring|summer|autumn|winter|auto]: holds one (Seasons mod; textures change on the next map)"},
     {"day", "day [n]: the Adventure Day (the Seasons mod's calendar runs from it)"},
     {"exec", "exec <file>: runs its commands, one a line (# comments, wait N); dev_autoexec.txt runs at the start"},
@@ -998,9 +998,15 @@ struct PosedJoint {
     CFrame *frame = nullptr;
     float   game[4][4] = {}; // the game's pose of it, as its motion left it
     float   ours[4][4] = {}; // ours, as put on it
+
+    void Of(CFrame *now) { // another bone: nothing of the last one's pose is kept
+        if (now != frame) {
+            *this = {};
+            frame = now;
+        }
+    }
 };
 PosedJoint g_posed[std::size(kPose)];
-CFrame    *g_posed_body = nullptr; // the character frame g_posed is of
 
 // Turns each joint of the pose by its angles, in its own axes, over the game's pose of it. Run inside his motion step
 // (DevConsolePoseMotion), after the motion has set the joints and before it bends his skin by them; a joint no motion
@@ -1009,14 +1015,10 @@ void PoseJoints(CCharacter *chara, float time) {
     if (chara->frame == nullptr) {
         return;
     }
-    if (g_posed_body != chara->frame) {
-        g_posed_body = chara->frame;
-        for (std::size_t j = 0; j < std::size(kPose); j++) {
-            char name[32] = {};
-            std::snprintf(name, sizeof(name), "%s", kPose[j].name);
-            g_posed[j] = PosedJoint{};
-            g_posed[j].frame = chara->frame->SearchFrame(name);
-        }
+    for (std::size_t j = 0; j < std::size(kPose); j++) { // looked up at each step: a body loaded anew can stand at the last one's address, its bones elsewhere
+        char name[32] = {};
+        std::snprintf(name, sizeof(name), "%s", kPose[j].name);
+        g_posed[j].Of(chara->frame->SearchFrame(name));
     }
     const float w = V.pose_weight;
     for (std::size_t j = 0; j < std::size(kPose); j++) {
@@ -1716,10 +1718,10 @@ std::string SwitchNow(const char *name) {
 }
 
 void WeatherCommand(const std::vector<std::string_view> &args) {
-    constexpr std::array<std::string_view, 9> kinds = {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
+    constexpr std::array<std::string_view, 10> kinds = {"clear", "cloudy", "fog", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"};
     if (args.size() != 2 || std::ranges::find(kinds, Lower(args[1])) == kinds.end()) {
         const std::string now = SwitchNow("KZ_WEATHER");
-        Print(std::format("weather [clear|cloudy|drizzle|rain|storm|snow|blizzard|sand|auto]  (now: {}; needs the Weather mod; sand only in Muska Lacka)",
+        Print(std::format("weather [clear|cloudy|fog|drizzle|rain|storm|snow|blizzard|sand|auto]  (now: {}; needs the Weather mod; sand only in Muska Lacka)",
                           now.empty() ? "the forecast's" : "held " + now));
         return;
     }
@@ -1821,6 +1823,8 @@ void Spawn(const std::vector<std::string_view> &args) {
         if (unit.SetupViewMonstor(kinds[static_cast<std::size_t>(n) % kinds.size()], at_pos, -1) == 0) {
             break; // all 16 places taken
         }
+        unit.monster[unit.current_monster].palette_alpha = 128.0f; // (an enemy that fell in this place left it faded out)
+        unit.monster[unit.current_monster].palette_alpha_step = 0.0f;
         ++made;
     }
     Print(made == 0 ? std::string("the floor already has 16 monsters (kill some first)")
@@ -2103,7 +2107,7 @@ Fill Choices(const std::string &input) {
             }
             pool.push_back("keys");
         } else if (command == "weather") {
-            for (const std::string_view name : {"clear", "cloudy", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"}) {
+            for (const std::string_view name : {"clear", "cloudy", "fog", "drizzle", "rain", "storm", "snow", "blizzard", "sand", "auto"}) {
                 pool.push_back(name);
             }
         } else if (command == "season") {
