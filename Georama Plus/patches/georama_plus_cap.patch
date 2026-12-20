@@ -66,20 +66,27 @@
 +    if (plot < 0 || plot >= kGeoramaPlots) {
          sceVu0CopyVector(model_pos, position);
          return;
-@@ -1687,5 +1687,5 @@
+@@ -1687,7 +1687,7 @@
          int                parts_id = record->part_id;
  
 -        if (parts_id < 0 || parts_id >= 24) {
 +        if (parts_id < 0 || parts_id >= kGeoramaPlots) {
              break;
          }
-@@ -1702,5 +1702,5 @@
+ 
+         if (plot_parts[parts_id].ChangeAltData()) {
+@@ -1702,10 +1702,10 @@
          int                parts_id = record->part_id;
  
 -        if (parts_id < 0 || parts_id >= 24) {
 +        if (parts_id < 0 || parts_id >= kGeoramaPlots) {
              break;
          }
+ 
+         int kind = plot_parts[parts_id].subtype;
+ 
+         if (kind == MAP_PARTS_SUBTYPE_BRIDGE || kind == MAP_PARTS_SUBTYPE_ON_RIVER) {
+             for (int j = 0; j < 24; j++) {
 @@ -1724,5 +1724,5 @@
          int                parts_id = record->part_id;
  
@@ -211,7 +218,8 @@
 +
      edit_info->images[texture_list].name[0] = '\0';
      edit_info->images[texture_list].type = -1;
-@@ -1058,10 +1079,10 @@
+@@ -1057,11 +1078,11 @@
+ void CommandBLD_PARTS(void **arguments) {
      int index = *static_cast<int *>(arguments[0]);
  
 -    if (index < 0 || index >= 24) {
@@ -224,7 +232,8 @@
 +    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
      char           *source_name = static_cast<char *>(arguments[1]);
  
-@@ -1087,10 +1108,10 @@
+@@ -1086,11 +1107,11 @@
+ void CommandGRD_PARTS(void **arguments) {
      int index = *static_cast<int *>(arguments[0]);
  
 -    if (index < 0 || index >= 24) {
@@ -249,7 +258,8 @@
 +    EDIT_PARTS_DEF *def = EdPlotPartsDef(edit_info, index);
      def->width = *static_cast<int *>(arguments[0]);
      def->height = *static_cast<int *>(arguments[1]);
-@@ -1174,10 +1195,10 @@
+@@ -1173,11 +1194,11 @@
+ void CommandROAD_PARTS(void **arguments) {
      int index = *static_cast<int *>(arguments[0]);
  
 -    if (index < 0 || index >= 24) {
@@ -262,7 +272,8 @@
 +    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
      char           *source_name = static_cast<char *>(arguments[1]);
  
-@@ -1231,10 +1252,10 @@
+@@ -1230,11 +1251,11 @@
+ void CommandRIVER_PARTS(void **arguments) {
      int index = *static_cast<int *>(arguments[0]);
  
 -    if (index < 0 || index >= 24) {
@@ -275,7 +286,8 @@
 +    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
      char           *source_name = static_cast<char *>(arguments[1]);
  
-@@ -1308,10 +1329,10 @@
+@@ -1307,11 +1328,11 @@
+ void CommandBRIDGE_PARTS(void **arguments) {
      int index = *static_cast<int *>(arguments[0]);
  
 -    if (index < 0 || index >= 24) {
@@ -288,7 +300,8 @@
 +    MAP_PARTS_INFO *parts = EdPlotPartsInfo(edit_info, index);
      char           *source_name = static_cast<char *>(arguments[1]);
  
-@@ -1337,10 +1358,10 @@
+@@ -1336,11 +1357,11 @@
+ void CommandLAKE_PARTS(void **arguments) {
      int index = *static_cast<int *>(arguments[0]);
  
 -    if (index < 0 || index >= 24) {

@@ -304,11 +304,6 @@
  
  namespace dc::game {
  
-@@ -99,6 +100,7 @@
-     auto *save = reinterpret_cast<CSaveData *>(image);
-     std::memcpy(save, SaveData, sizeof(CSaveData));
-     ExtraDungeonsPrepareImage(save); // More Dungeons
+@@ -102,1 +103,2 @@
 +    GeoramaPlusExtraStrip(*save); // Georama Plus: its parts stay beside the save (georama_plus.json)
      CoopDebugLoanScrub(save); // Jep (co-op), coop-debugunlock: debug mode's lent members never in the save
-     GameOptionsClear(*save);
-     save->ConvertConfig(&sys_config);

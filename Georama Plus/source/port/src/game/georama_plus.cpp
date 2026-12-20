@@ -102,6 +102,10 @@ void Say(std::string text, bool bad) {
     }
 }
 
+#if !__has_include("dev_console.hpp") // Dev Tools tells whether a menu has the mouse; without it, what this file asked for last
+[[maybe_unused]] bool InputMenuMouseOn() { return S.mouse; }
+#endif
+
 void TakeMouse(bool on) {
     if (on) {
         if (!S.mouse) {

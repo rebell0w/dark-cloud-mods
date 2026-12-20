@@ -40,7 +40,6 @@
 #include "text/textwipe.hpp"
 #include "platform/files.hpp"
 #include "platform/paths.hpp"
-#include "platform/vfs.hpp"
 #include "savedata.hpp"
 
 namespace dc::game {
@@ -102,15 +101,9 @@ Town &TownData(int georama) {
     town.read = true;
     town.atra.fill(EmptyAtra());
     const std::string path = std::format("gedit/e0{}/georama_plus.json", georama + 1);
-    auto              mount = vfs::Base();
-
-    if (!mount) {
-        mount = vfs::OpenDirectory(PathsDataRoot());
-    }
-
     std::vector<std::uint8_t> bytes;
 
-    if (!vfs::Read(vfs::Find(mount, path), bytes, 1 << 20)) {
+    if (!dc::data::DataReadReadFile(path, bytes)) {
         return town; // no extra parts in this town
     }
 
