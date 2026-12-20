@@ -1,6 +1,15 @@
 {
+  "id": "Shader Packs (Iris-style)",
   "name": "Shader Packs (Iris-style)",
-  "version": "0.7",
+  "version": "0.10.2",
   "author": "rebel",
-  "description": "Code mod: runs OptiFine/Iris shader packs in the PC port (dungeons, towns and interiors), between the 3D world and the HUD: the pack's own lighting per pixel from the game's real surfaces, real sun shadows from the game's models, the pack's water (waves and reflections) on the towns' rivers, canals and ponds, its own sky, clouds and stars, and its screen passes, with the town clock as the sun. Install a pack by dragging its .zip onto 'Dark Cloud Shader Pack.bat'. Needs a rebuild (Build & Play). v0.6: optional ray tracing (RTX) - packs with a ray-traced pass variant (the Dark Cloud pack) get ray-traced sun shadows and AO on GPUs with Vulkan ray queries; KZ_RAYTRACING=0 turns it off. v0.7: dungeon torches light the scene - the game hands each torch's position to the pack (dc_lights), and the Dark Cloud pack lights walls, floors and characters from them, with ray-traced shadows on RTX."
+  "tags": [
+    "graphics"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "picture",
+  "optional": [
+    "Weather"
+  ],
+  "description": "Code mod: runs OptiFine/Iris shader packs in the PC port (dungeons, towns and interiors), between the 3D world and the HUD: the pack's own lighting per pixel from the game's real surfaces, real sun shadows from the game's models, the pack's water (waves and reflections) on the towns' rivers, canals and ponds, its own sky, clouds and stars, and its screen passes, with the town clock as the sun. Install a pack by dragging its .zip onto 'Dark Cloud Shader Pack.bat'. Needs a rebuild (Build & Play). v0.6: optional ray tracing (RTX) - packs with a ray-traced pass variant (the Dark Cloud pack) get ray-traced sun shadows and AO on GPUs with Vulkan ray queries; KZ_RAYTRACING=0 turns it off. v0.7: dungeon torches light the scene - the game hands each torch's position to the pack (dc_lights), and the Dark Cloud pack lights walls, floors and characters from them, with ray-traced shadows on RTX. v0.8: the Dark Cloud Shaders pack with seven looks (Vanilla Plus, Terra Reimagined, Enchanted Realms, Forgotten Kingdoms, Celestial, Chronicle Cinematic, Performance Plus) and five quality levels, picked in Options > Display while you play; soft sun and moon shadows, bounced light, mist and light shafts, torches and fireflies, with settings for every town and dungeon in plain text files that reload when saved. v0.9: wet ground in that pack - rain fills puddles that mirror the town and its lamps and dry after it stops, damp dungeon floors catch the torches, and low sun glows through grass and leaves. v0.10: light in houses - the game tells the pack where a room's windows and lamps are (dc_windows, dc_lights), and the Dark Cloud pack lets daylight in through the glass: soft light from every pane, the sun's patch on the floor and its beam in the dusty air, red evenings, grey rain, and lamps that light the walls at night. In the towns, lit windows and lamps shine on the ground outside after dark, and Muska Lacka's sandstorms have the colour of sand instead of white. In dungeons a soft light goes with the hero, and it shows the relief of the stones and timbers around them, while the far end of a hall falls back into the dark."
 }

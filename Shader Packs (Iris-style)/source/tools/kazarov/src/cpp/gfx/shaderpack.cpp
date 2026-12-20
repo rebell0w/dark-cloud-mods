@@ -18,6 +18,16 @@
 //                          acceleration structure (raytrace.cpp) at binding 35
 //   water NAME VERT FRAG T..     its gbuffers_water, one point per water pixel, blended as Iris blends
 //                          translucents; from here on depthtex0 includes the water (depthtex1 never does)
+//   sunpath game           the sun and moon stand where the game's sky has them (SunFrame's arc)
+//   scale INDEX DIV        colortexINDEX is 1/DIV the frame's size (at least one pixel)
+//   param NAME V [V V V]   a number the shaders read from dc_p, in the order given; looks set it (below) and it
+//                          eases to what the next place asks. "option": the same, but it jumps (sample counts)
+//   when PASS NAME         PASS is left out while param NAME is 0 (its targets hold their clear colour)
+//   worldonly              leave frames without a ShaderPackPoint (menus, title, films) alone
+// Looks: styles/*.txt, regions.txt and quality.txt beside pack.txt hold "NAME V.." lines under [section] headings;
+// "NAME *V" scales what stands so far. In order: pack.txt's values, quality.txt's chosen section, regions.txt and the
+// chosen style (lines above any heading, then the sections naming this place, as "town" or "norune"), and what the
+// console set. All of them are read again when they change; nothing is compiled for it.
 // Editing pack.txt reloads the pack within a second, so the tool can rebuild it while the game runs.
 //
 // Bindings (set 0; dcshaders.py uses the same table): 0 the uniform block (struct Uniforms),
@@ -25,12 +35,14 @@
 // 25 anything else, 26 the raw depth (the depth pass only), 27 the surfaces' colour without the game's lighting,
 // 28 their world normals (w 1 where known; the water's from the water pass on), 29 the frame as the game drew
 // it, 30 the surface pass's draws, 31-34 the pack's customTexture images, 35 the scene's acceleration structure
-// (only with ray tracing on).
+// (only with ray tracing on), 36 the game's light on each surface (w its fog), 37 the water's normals (w 1 on
+// water) and 38 depthtex0 with the water in it, whether or not the pack draws the water itself.
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -50,6 +62,7 @@
 #include "platform/imagefile.hpp"
 #include "shaders/kz_fullscreen.vert.spv.hpp"
 #include "shaders/kz_pack_depth.frag.spv.hpp"
+#include "shaders/kz_shadow.frag.spv.hpp"
 #include "shaders/kz_shadow.vert.spv.hpp"
 #include "shaders/kz_surface.frag.spv.hpp"
 #include "shaders/kz_surface.vert.spv.hpp"
@@ -75,7 +88,13 @@ constexpr uint32_t kBindingSurfaceDraws = 30; // a storage buffer
 constexpr uint32_t kBindingCustom = 31; // 4 of them
 constexpr uint32_t kBindingCount = 35;
 constexpr uint32_t kBindingScene = 35; // with g.ray_query only
-uint32_t BindingCount() { return kBindingCount + (g.ray_query ? 1u : 0u); }
+constexpr uint32_t kBindingLit = 36;
+constexpr uint32_t kBindingWater = 37;
+constexpr uint32_t kBindingWaterDepth = 38;
+constexpr uint32_t kBindingEnd = 39;
+bool HasBinding(uint32_t i) { return i != kBindingScene || g.ray_query; }
+constexpr uint32_t kMaxParams = 96;
+constexpr uint32_t kMeshGrassFade = 1u << 20; // MeshConstants::flags of the Grass mod's clumps (mesh.vert)
 constexpr uint32_t kMaxPasses = 64;
 constexpr uint32_t kMaxTargets = 8;
 constexpr uint32_t kNoiseSize = 256;
@@ -84,6 +103,8 @@ constexpr VkFormat kBufferFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 // Torches a pack gets (dc_lights), the nearest to the eye.
 constexpr uint32_t kPackLights = 32;
+// Window panes a pack gets (dc_windows), the nearest to the eye.
+constexpr uint32_t kPackPanes = 16;
 
 // std140; dcshaders.py declares the same block (KZ_UNIFORMS), member for member.
 struct Uniforms {
@@ -105,8 +126,18 @@ struct Uniforms {
     int32_t eyeBrightness[2], eyeBrightnessSmooth[2];
     int32_t dc_light_count, dc_light_pad[3];
     float   dc_lights[kPackLights][4]; // torches: the pack's world (camera-relative blocks), w strength
+    float   dc_light_color[kPackLights][4];
+    float   dc_weather[4];   // overcast, rain, snow, sand
+    float   dc_sun[4];       // towards the light the shadow map is drawn from (world); w 1: the moon
+    float   dc_key[4];       // the game's strongest light here, and the rest of its light; w 1 where known
+    float   dc_ambient[4];
+    float   dc_fog_color[4]; // the game's fog; w 1 where known
+    float   dc_fog[4];
+    float   dc_p[kMaxParams][4];
+    float   dc_room[4];                   // in a house: the clock outside, how many panes, and the level way (x, z) its sun shines from
+    float   dc_windows[kPackPanes * 2][4]; // a pane: middle (camera-relative blocks) and half its width; facing and half its height
 };
-static_assert(sizeof(Uniforms) == 1376, "std140 layout of KZ_UNIFORMS");
+static_assert(sizeof(Uniforms) == 1376 + 512 + 96 + kMaxParams * 16 + 16 + kPackPanes * 32, "std140 layout of KZ_UNIFORMS");
 
 struct Pass {
     std::string                                 name;
@@ -117,7 +148,31 @@ struct Pass {
     // over the targets' current halves so pixels without a surface keep what they hold.
     bool                                        points = false;
     bool                                        water = false; // points over the water, blended
+    int                                         when = -1;     // the param that switches it
     std::array<VkDescriptorSet, kFramesInFlight> sets = {};
+};
+
+struct Param {
+    std::string          name;
+    std::array<float, 4> value = {};
+    bool                 option = false; // jumps
+};
+
+// One "NAME V.." line of a look file.
+struct LookLine {
+    std::string          section;
+    uint32_t             param = 0;
+    bool                 scale = false;
+    int                  count = 0;
+    std::array<float, 4> value = {};
+};
+
+struct LookFile {
+    fs::path                 path;
+    fs::file_time_type       stamp;
+    std::string              name;
+    std::vector<LookLine>    lines;
+    std::vector<std::string> sections;
 };
 
 struct Pack {
@@ -128,10 +183,10 @@ struct Pack {
     VkSampler                            linear = VK_NULL_HANDLE, nearest = VK_NULL_HANDLE, repeat = VK_NULL_HANDLE;
     VkPipeline                           depth_pipeline = VK_NULL_HANDLE;
     VkPipelineLayout                     shadow_layout = VK_NULL_HANDLE;
-    VkPipeline                           shadow_pipeline = VK_NULL_HANDLE;
+    VkPipeline                           shadow_pipeline = VK_NULL_HANDLE, cutout_pipeline = VK_NULL_HANDLE;
     VkPipeline                           surface_pipeline = VK_NULL_HANDLE, water_pipeline = VK_NULL_HANDLE;
     std::array<Buffer, kFramesInFlight>  surface_draws;
-    Image                                dummy, noise;
+    Image                                dummy, black, noise;
     std::array<Buffer, kFramesInFlight>  ubo;
     // The loaded pack.
     bool                                 loaded = false;
@@ -143,6 +198,13 @@ struct Pack {
     uint32_t                             used = 1; // colortex bit mask
     uint32_t                             keep = 0; // colortex not cleared each frame
     float                                sun_path = 0.0f; // the pack's sunPathRotation, degrees
+    bool                                 sun_game = false, world_only = false;
+    std::array<uint32_t, kColortexCount> scale = {}; // 0: the frame's size
+    std::vector<Param>                   params;
+    std::vector<LookFile>                looks; // styles, then regions, then quality
+    std::vector<std::array<float, 4>>    target, eased;
+    bool                                 fresh = true; // eased jumps to target
+    bool                                 off = false;
     uint32_t                             shadow_size = 0;  // 0: the pack reads no shadow map
     float                                shadow_distance = 0.0f;
     std::array<std::array<float, 4>, kColortexCount> clear = {};
@@ -160,10 +222,12 @@ struct Pack {
     std::array<std::array<Image, 2>, kColortexCount> buffers;
     std::array<uint8_t, kColortexCount>  current = {};
     Image                                depth_gl, output, albedo, shadow, surface_normal, frame;
+    Image                                lit;
     Image                                water_normal, depth_water; // the water pass's (depth_water: depthtex0 with water)
     // This frame: the shadow map is drawn (casters and a pack that reads it), and the game's clip space
     // to the pack's shadow clip space (double: it undoes a perspective projection).
     bool                                 shadow_on = false;
+    bool                                 water_seen = false;  // water_normal and depth_water are this frame's
     bool                                 water_drawn = false; // the water pass ran: depthtex0 and binding 28 are the water's
     double                               clip_to_shadow[16] = {};
     double                               clip_to_world[16] = {};
@@ -177,14 +241,40 @@ struct Pack {
 };
 
 Pack p;
+bool                       at_point = false; // ShaderPackApply runs from ExecutePackPoint
 std::span<const SceneMesh> scene, water; // during ExecutePackPoint's ShaderPackApply
+
+// What the game asked for (any thread).
+std::mutex                                              look_mutex;
+std::string                                             want_style, want_quality;
+std::vector<std::pair<std::string, std::vector<float>>> tweaks;
+std::vector<std::string>                                style_names, quality_names, param_names;
+std::atomic<uint32_t>                                   look_serial = 1;
+std::atomic<float>                                      game_shadows = 1.0f;
+std::atomic<bool>                                       pack_on = false; // ShaderPackActive said yes last
+uint32_t                                                look_seen = 0;
+ShaderPackPlace                                         place, place_seen;
+
+// GPU time per pass (KZ_SHADERPACK_TIMES=1): a line of milliseconds every 240 frames.
+struct Times {
+    VkQueryPool                                           pool = VK_NULL_HANDLE;
+    std::array<std::vector<std::string>, kFramesInFlight> names;
+    std::vector<std::pair<std::string, double>>           sums;
+    uint32_t                                              frames = 0;
+} times;
+constexpr uint32_t kTimeQueries = 80;
 
 std::mutex    camera_mutex;
 MeshTransform camera;
 bool          have_camera = false;
 uint64_t      camera_serial = 0;
 // gfx::ShaderPackLight's torches (world units, under camera_mutex): the tick being recorded, and the last whole one.
-std::vector<std::array<float, 3>> lights_recording, lights;
+struct PackLight {
+    float at[3], strength, color[3], way; // way: 0, 5 the hero, or a window's: 10 + the level angle it faces
+};
+std::vector<PackLight>      lights_recording, lights;
+float ParamNow(std::string_view name, float otherwise);
+std::vector<ShaderPackPane> panes_recording, panes; // gfx::ShaderPackWindow, the same way
 
 // ---- Matrices (column-major, m[column * 4 + row]) ----------------------------------------------
 
@@ -257,12 +347,14 @@ constexpr float kGroundLevel = 64.0f;
 void FillCamera(Uniforms &u) {
     MeshTransform                     cam;
     bool                              have;
-    std::vector<std::array<float, 3>> torches;
+    std::vector<PackLight>            torches;
+    std::vector<ShaderPackPane>       glass;
     {
         std::lock_guard lock(camera_mutex);
         cam = camera;
         have = have_camera;
         torches = lights;
+        glass = panes;
     }
     if (!have) {
         // No 3D yet (title, menus): a plain 70-degree perspective so packs get sane numbers.
@@ -315,17 +407,46 @@ void FillCamera(Uniforms &u) {
     u.cameraPosition[1] = inverse_view[13] * kBlocksPerUnit + kGroundLevel;
     u.cameraPosition[2] = inverse_view[14] * kBlocksPerUnit;
     // Torches, nearest first, moved into the pack's world: (world - eye) in blocks.
-    auto from_eye = [&](const std::array<float, 3> &l) {
-        float x = l[0] - inverse_view[12], y = l[1] - inverse_view[13], z = l[2] - inverse_view[14];
+    auto from_eye = [&](const auto &l) {
+        float x = l.at[0] - inverse_view[12], y = l.at[1] - inverse_view[13], z = l.at[2] - inverse_view[14];
         return x * x + y * y + z * z;
     };
+    if (ParamNow("hero", 0.0f) <= 0.0f) { // only for a pack that knows what it is
+        std::erase_if(torches, [](const PackLight &l) { return l.way == 5.0f; });
+    }
     std::ranges::sort(torches, {}, from_eye);
     u.dc_light_count = static_cast<int32_t>(std::min<size_t>(torches.size(), kPackLights));
     for (int32_t i = 0; i < u.dc_light_count; i++) {
         for (int k = 0; k < 3; k++) {
-            u.dc_lights[i][k] = (torches[i][k] - inverse_view[12 + k]) * kBlocksPerUnit;
+            u.dc_lights[i][k] = (torches[i].at[k] - inverse_view[12 + k]) * kBlocksPerUnit;
+            u.dc_light_color[i][k] = torches[i].color[k];
         }
-        u.dc_lights[i][3] = 1.0f;
+        u.dc_lights[i][3] = torches[i].strength;
+        u.dc_light_color[i][3] = torches[i].way;
+    }
+    // The room's windows. Which way the house stands to the sun the game does not say: it stands where it
+    // shines in through the most glass, so the light through all of them comes from one side.
+    float most = 0.0f;
+    for (const ShaderPackPane &way : glass) {
+        float in = 0.0f;
+        for (const ShaderPackPane &pane : glass) {
+            in += std::max(way.facing[0] * pane.facing[0] + way.facing[2] * pane.facing[2], 0.0f) * pane.half_width * pane.half_height;
+        }
+        if (in > most * 1.001f) {
+            most = in;
+            u.dc_room[2] = -way.facing[0], u.dc_room[3] = -way.facing[2];
+        }
+    }
+    std::ranges::sort(glass, {}, from_eye);
+    const size_t panes_seen = std::min<size_t>(glass.size(), kPackPanes);
+    u.dc_room[0] = place.room_hour, u.dc_room[1] = static_cast<float>(panes_seen);
+    for (size_t i = 0; i < panes_seen; i++) {
+        for (int k = 0; k < 3; k++) {
+            u.dc_windows[i * 2][k] = (glass[i].at[k] - inverse_view[12 + k]) * kBlocksPerUnit;
+            u.dc_windows[i * 2 + 1][k] = glass[i].facing[k];
+        }
+        u.dc_windows[i * 2][3] = glass[i].half_width * kBlocksPerUnit;
+        u.dc_windows[i * 2 + 1][3] = glass[i].half_height * kBlocksPerUnit;
     }
     // Depth is a + b / z: near where it is 1, far where it is 0.
     float a = cam.projection[10], b = cam.projection[14];
@@ -439,24 +560,29 @@ VkPipeline MakePipeline(VkShaderModule vs, VkShaderModule fs_module, const std::
     info.pDynamicState = &dynamic;
     info.layout = p.layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
+    if (vkCreateGraphicsPipelines(g.device, g.pipeline_cache, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
         return VK_NULL_HANDLE;
     }
     return pipeline;
 }
 
 struct ShadowPush {
-    float to_shadow[16];
-    float bias;
+    float    to_shadow[16];
+    float    bias;
+    uint32_t texture, palette, sampler, flags; // kz_shadow.frag
 };
 
 // Depth only, from Vertex3D positions; to_shadow and the pack's bias in push constants.
 void MakeShadowPipeline() {
-    VkPushConstantRange range = {VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(ShadowPush)};
+    VkPushConstantRange range = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ShadowPush)};
     VkPipelineLayoutCreateInfo layout_info = {};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layout_info.pushConstantRangeCount = 1;
     layout_info.pPushConstantRanges = &range;
+    if (g.bindless) { // cutouts read their textures where the game's draws do
+        layout_info.setLayoutCount = 1;
+        layout_info.pSetLayouts = &g.texture_set_layout;
+    }
     Check(vkCreatePipelineLayout(g.device, &layout_info, nullptr, &p.shadow_layout), "vkCreatePipelineLayout");
     VkShaderModule                  vs = Module(kz_shadow_vert, sizeof(kz_shadow_vert));
     VkPipelineShaderStageCreateInfo stage = {};
@@ -465,13 +591,14 @@ void MakeShadowPipeline() {
     stage.module = vs;
     stage.pName = "main";
     VkVertexInputBindingDescription   binding = {0, sizeof(Vertex3D), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription attribute = {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0};
+    VkVertexInputAttributeDescription attribute[2] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+                                                      {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex3D, uv)}};
     VkPipelineVertexInputStateCreateInfo vertex = {};
     vertex.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertex.vertexBindingDescriptionCount = 1;
     vertex.pVertexBindingDescriptions = &binding;
-    vertex.vertexAttributeDescriptionCount = 1;
-    vertex.pVertexAttributeDescriptions = &attribute;
+    vertex.vertexAttributeDescriptionCount = 2;
+    vertex.pVertexAttributeDescriptions = attribute;
     VkPipelineInputAssemblyStateCreateInfo assembly = {};
     assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -516,8 +643,20 @@ void MakeShadowPipeline() {
     info.pColorBlendState = &blending;
     info.pDynamicState = &dynamic;
     info.layout = p.shadow_layout;
-    if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &info, nullptr, &p.shadow_pipeline) != VK_SUCCESS) {
+    if (vkCreateGraphicsPipelines(g.device, g.pipeline_cache, 1, &info, nullptr, &p.shadow_pipeline) != VK_SUCCESS) {
         Fatal("shaderpack: cannot create the shadow pipeline");
+    }
+    if (g.bindless) {
+        VkShaderModule                  holes = Module(kz_shadow_frag, sizeof(kz_shadow_frag));
+        VkPipelineShaderStageCreateInfo stages[2] = {stage, stage};
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = holes;
+        info.stageCount = 2;
+        info.pStages = stages;
+        if (vkCreateGraphicsPipelines(g.device, g.pipeline_cache, 1, &info, nullptr, &p.cutout_pipeline) != VK_SUCCESS) {
+            p.cutout_pipeline = VK_NULL_HANDLE; // leaves cast whole cards
+        }
+        vkDestroyShaderModule(g.device, holes, nullptr);
     }
     vkDestroyShaderModule(g.device, vs, nullptr);
 }
@@ -574,7 +713,10 @@ void DrawShadows(VkCommandBuffer cmd) {
     rendering.layerCount = 1;
     rendering.pDepthAttachment = &attachment;
     vkCmdBeginRendering(cmd, &rendering);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.shadow_pipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.cutout_pipeline != VK_NULL_HANDLE ? p.cutout_pipeline : p.shadow_pipeline);
+    if (p.cutout_pipeline != VK_NULL_HANDLE) {
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.shadow_layout, 0, 1, &g.texture_set, 0, nullptr);
+    }
     const float size = static_cast<float>(p.shadow_size);
     VkViewport  viewport = {0.0f, 0.0f, size, size, 0.0f, 1.0f};
     VkRect2D    scissor = {{0, 0}, {p.shadow_size, p.shadow_size}};
@@ -585,6 +727,9 @@ void DrawShadows(VkCommandBuffer cmd) {
     push.bias = 1.0f - 25.6f / p.shadow_distance;
     uint32_t drawn = 0;
     for (const SceneMesh &mesh : scene) {
+        if ((mesh.constants->flags & (kMeshGrassFade | kMeshShadow)) != 0) {
+            continue; // blades are too fine to show a shadow, and far too many
+        }
         double mvp[16], to_shadow[16];
         std::copy(mesh.constants->mvp, mesh.constants->mvp + 16, mvp);
         Multiply(to_shadow, p.clip_to_shadow, mvp);
@@ -595,7 +740,12 @@ void DrawShadows(VkCommandBuffer cmd) {
         if (!BindSceneMesh(cmd, mesh, first, count)) {
             continue;
         }
-        vkCmdPushConstants(cmd, p.shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
+        bool       texa = false;
+        const bool cut = p.cutout_pipeline != VK_NULL_HANDLE && SceneMeshCutout(mesh) &&
+                         BindingSlots(mesh.binding, push.texture, push.palette, push.sampler, texa);
+        push.flags = texa ? 1u | (mesh.state->texa_aem ? 2u : 0u) : 0u;
+        push.flags |= cut ? 0u : 4u;
+        vkCmdPushConstants(cmd, p.shadow_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
         vkCmdDrawIndexed(cmd, count, 1, first, 0, 0);
         drawn++;
     }
@@ -623,7 +773,7 @@ static_assert(sizeof(SurfaceDraw) == 400, "std430 layout of kz_surface.vert's Su
 
 // Scene meshes over the frame, kz_surface.vert and a fragment stage writing two images, the pack's layout
 // and set: the surfaces (albedo LOAD, normal cleared) or the water (normal cleared, depth LOAD).
-VkPipeline MakeSurfacePipeline(const uint32_t *frag, size_t frag_bytes, VkFormat second) {
+VkPipeline MakeSurfacePipeline(const uint32_t *frag, size_t frag_bytes, const std::vector<VkFormat> &formats) {
     VkShaderModule vs = Module(kz_surface_vert, sizeof(kz_surface_vert));
     VkShaderModule fs_module = Module(frag, frag_bytes);
     VkPipelineShaderStageCreateInfo stages[2] = {};
@@ -662,25 +812,24 @@ VkPipeline MakeSurfacePipeline(const uint32_t *frag, size_t frag_bytes, VkFormat
     VkPipelineMultisampleStateCreateInfo multisample = {};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    std::array<VkPipelineColorBlendAttachmentState, 2> blend = {};
+    std::vector<VkPipelineColorBlendAttachmentState> blend(formats.size());
     for (auto &attachment : blend) {
         attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
                                     VK_COLOR_COMPONENT_A_BIT;
     }
     VkPipelineColorBlendStateCreateInfo blending = {};
     blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blending.attachmentCount = 2;
+    blending.attachmentCount = static_cast<uint32_t>(blend.size());
     blending.pAttachments = blend.data();
     VkDynamicState                   dynamic_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic = {};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     dynamic.dynamicStateCount = 2;
     dynamic.pDynamicStates = dynamic_states;
-    VkFormat                      formats[2] = {kBufferFormat, second};
     VkPipelineRenderingCreateInfo rendering = {};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = 2;
-    rendering.pColorAttachmentFormats = formats;
+    rendering.colorAttachmentCount = static_cast<uint32_t>(formats.size());
+    rendering.pColorAttachmentFormats = formats.data();
     VkGraphicsPipelineCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     info.pNext = &rendering;
@@ -695,7 +844,7 @@ VkPipeline MakeSurfacePipeline(const uint32_t *frag, size_t frag_bytes, VkFormat
     info.pDynamicState = &dynamic;
     info.layout = p.layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
+    if (vkCreateGraphicsPipelines(g.device, g.pipeline_cache, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
         Fatal("shaderpack: cannot create the surface pipeline");
     }
     vkDestroyShaderModule(g.device, vs, nullptr);
@@ -759,22 +908,23 @@ void DrawSurfaces(VkCommandBuffer cmd, uint32_t slot, VkImageView raw_depth) {
     }
     WriteSet(p.surface_sets[slot], slot, raw_depth, 0, true);
     const ImageState attachment = {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                   VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
-    Transition(cmd, p.albedo, attachment);
-    Transition(cmd, p.surface_normal, attachment);
-    std::array<VkRenderingAttachmentInfo, 2> attachments = {};
-    for (int i = 0; i < 2; i++) {
+                                   VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+    Image *const images[3] = {&p.albedo, &p.surface_normal, &p.lit};
+    std::array<VkRenderingAttachmentInfo, 3> attachments = {};
+    for (int i = 0; i < 3; i++) {
+        Transition(cmd, *images[i], attachment);
         attachments[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        attachments[i].imageView = (i == 0 ? p.albedo : p.surface_normal).view;
+        attachments[i].imageView = images[i]->view;
         attachments[i].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         attachments[i].loadOp = i == 0 ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
         attachments[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     }
+    attachments[2].clearValue.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
     VkRenderingInfo rendering = {};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     rendering.renderArea = {{0, 0}, {p.width, p.height}};
     rendering.layerCount = 1;
-    rendering.colorAttachmentCount = 2;
+    rendering.colorAttachmentCount = 3;
     rendering.pColorAttachments = attachments.data();
     vkCmdBeginRendering(cmd, &rendering);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.surface_pipeline);
@@ -790,8 +940,9 @@ void DrawSurfaces(VkCommandBuffer cmd, uint32_t slot, VkImageView raw_depth) {
         }
     }
     vkCmdEndRendering(cmd);
-    ToRest(cmd, p.albedo);
-    ToRest(cmd, p.surface_normal);
+    for (Image *image : images) {
+        ToRest(cmd, *image);
+    }
 }
 
 // The water in front of the scene: its normals (w 1 on water, cleared elsewhere) and depth_water, the scene's
@@ -806,7 +957,7 @@ void DrawWater(VkCommandBuffer cmd, uint32_t slot) {
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     ToRest(cmd, p.depth_gl);
     const ImageState attachment = {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                   VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+                                   VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
     Transition(cmd, p.water_normal, attachment);
     Transition(cmd, p.depth_water, attachment);
     std::array<VkRenderingAttachmentInfo, 2> attachments = {};
@@ -856,19 +1007,24 @@ VkSampler MakeSampler(VkFilter filter, VkSamplerAddressMode mode) {
 }
 
 void MakeShared() {
-    std::array<VkDescriptorSetLayoutBinding, kBindingCount + 1> bindings = {};
-    for (uint32_t i = 0; i < BindingCount(); i++) {
-        bindings[i].binding = i;
-        bindings[i].descriptorType = i == 0                      ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+    std::array<VkDescriptorSetLayoutBinding, kBindingEnd> bindings = {};
+    uint32_t                                              made = 0;
+    for (uint32_t i = 0; i < kBindingEnd; i++) {
+        if (!HasBinding(i)) {
+            continue;
+        }
+        VkDescriptorSetLayoutBinding &b = bindings[made++];
+        b.binding = i;
+        b.descriptorType = i == 0                      ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                                      : i == kBindingSurfaceDraws ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
                                      : i == kBindingScene        ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
                                                                  : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        bindings[i].descriptorCount = 1;
-        bindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        b.descriptorCount = 1;
+        b.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     }
     VkDescriptorSetLayoutCreateInfo set_info = {};
     set_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    set_info.bindingCount = BindingCount();
+    set_info.bindingCount = made;
     set_info.pBindings = bindings.data();
     Check(vkCreateDescriptorSetLayout(g.device, &set_info, nullptr, &p.set_layout), "vkCreateDescriptorSetLayout");
     VkPipelineLayoutCreateInfo layout_info = {};
@@ -890,8 +1046,8 @@ void MakeShared() {
         Fatal("shaderpack: cannot create the depth pipeline");
     }
     MakeShadowPipeline();
-    p.surface_pipeline = MakeSurfacePipeline(kz_surface_frag, sizeof(kz_surface_frag), kBufferFormat);
-    p.water_pipeline = MakeSurfacePipeline(kz_water_frag, sizeof(kz_water_frag), VK_FORMAT_R32_SFLOAT);
+    p.surface_pipeline = MakeSurfacePipeline(kz_surface_frag, sizeof(kz_surface_frag), {kBufferFormat, kBufferFormat, kBufferFormat});
+    p.water_pipeline = MakeSurfacePipeline(kz_water_frag, sizeof(kz_water_frag), {kBufferFormat, VK_FORMAT_R32_SFLOAT});
 
     for (Buffer &ubo : p.ubo) {
         ubo = CreateBuffer(sizeof(Uniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
@@ -904,6 +1060,7 @@ void MakeShared() {
     p.dummy = CreateImage(1, 1, 1, kColorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     p.noise = CreateImage(kNoiseSize, kNoiseSize, 1, kColorFormat,
                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    p.black = CreateImage(1, 1, 1, kColorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     Buffer staging = CreateBuffer(kNoiseSize * kNoiseSize * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
     std::mt19937 random(1234);
     for (uint32_t i = 0; i < kNoiseSize * kNoiseSize * 4; i++) {
@@ -915,6 +1072,10 @@ void MakeShared() {
         VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdClearColorImage(cmd, p.dummy.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &white, 1, &range);
         ToRest(cmd, p.dummy);
+        Transition(cmd, p.black, TransferDst());
+        VkClearColorValue black = {{0.0f, 0.0f, 0.0f, 0.0f}};
+        vkCmdClearColorImage(cmd, p.black.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+        ToRest(cmd, p.black);
         Transition(cmd, p.noise, TransferDst());
         VkBufferImageCopy copy = {};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -957,6 +1118,195 @@ fs::path PackFile() {
     return fs::path(base ? base : "") / "shaderpack" / "pack.txt";
 }
 
+std::string Lower(std::string text) {
+    std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
+// The names the player sees: "2 Terra Reimagined.txt" (the number is its place in the list).
+std::string StyleName(const fs::path &path) {
+    const std::u8string u8 = path.stem().u8string();
+    std::string         name(u8.begin(), u8.end());
+    return name.substr(std::min(name.find_first_not_of("0123456789 "), name.size()));
+}
+
+LookFile ReadLook(const fs::path &path) {
+    LookFile        look = {path, {}, StyleName(path), {}, {}};
+    std::error_code error;
+    look.stamp = fs::last_write_time(path, error);
+    std::ifstream in(path);
+    std::string   line, section;
+    while (std::getline(in, line)) {
+        line = line.substr(0, line.find('#'));
+        std::istringstream words(line);
+        std::string        word;
+        if (!(words >> word)) {
+            continue;
+        }
+        if (word[0] == '[') {
+            section = line.substr(line.find('[') + 1);
+            section = section.substr(0, section.find(']'));
+            look.sections.push_back(section);
+            section = Lower(section);
+            continue;
+        }
+        LookLine entry;
+        entry.section = section;
+        auto param = std::ranges::find(p.params, word, &Param::name);
+        if (param == p.params.end()) {
+            Error("shaderpack: %s: no parameter %s", look.name.c_str(), word.c_str());
+            continue;
+        }
+        entry.param = static_cast<uint32_t>(param - p.params.begin());
+        while (entry.count < 4 && words >> word) {
+            if (word[0] == '*') {
+                entry.scale = true;
+                word.erase(0, 1);
+            }
+            char       *end = nullptr;
+            const float value = std::strtof(word.c_str(), &end);
+            if (end == word.c_str() || !std::isfinite(value)) {
+                Error("shaderpack: %s: %s is not a number", look.name.c_str(), word.c_str());
+                entry.count = 0;
+                break;
+            }
+            entry.value[entry.count++] = value;
+        }
+        if (entry.count > 0) {
+            look.lines.push_back(entry);
+        }
+    }
+    return look;
+}
+
+void LoadLooks() {
+    p.looks.clear();
+    const fs::path  dir = p.file.parent_path();
+    std::error_code error;
+    for (const auto &entry : fs::directory_iterator(dir / "styles", error)) {
+        if (entry.path().extension() == ".txt") {
+            p.looks.push_back(ReadLook(entry.path()));
+        }
+    }
+    std::ranges::sort(p.looks, {}, &LookFile::path);
+    std::lock_guard lock(look_mutex);
+    style_names.clear();
+    for (const LookFile &look : p.looks) {
+        style_names.push_back(look.name);
+    }
+    for (const char *name : {"regions.txt", "quality.txt"}) {
+        p.looks.push_back(ReadLook(dir / name));
+    }
+    quality_names = p.looks.back().sections;
+    param_names.clear();
+    for (const Param &param : p.params) {
+        param_names.push_back(param.name);
+    }
+    look_serial++;
+}
+
+bool LooksChanged() {
+    std::error_code error;
+    size_t          styles = 0;
+    for (const auto &entry : fs::directory_iterator(p.file.parent_path() / "styles", error)) {
+        styles += entry.path().extension() == ".txt";
+    }
+    if (p.looks.size() != styles + 2) {
+        return true;
+    }
+    return std::ranges::any_of(p.looks, [](const LookFile &look) {
+        std::error_code          missing;
+        const fs::file_time_type stamp = fs::last_write_time(look.path, missing);
+        return !missing && stamp != look.stamp;
+    });
+}
+
+// The params' values for the chosen style and quality at this place.
+void ResolveLook() {
+    const uint32_t serial = look_serial;
+    if (serial == look_seen && std::strcmp(place.name, place_seen.name) == 0) {
+        return;
+    }
+    std::lock_guard lock(look_mutex);
+    p.fresh |= serial != look_seen || std::strstr(place.name, "town") == nullptr || std::strstr(place_seen.name, "town") == nullptr;
+    look_seen = serial;
+    place_seen = place;
+    static const char *test_style = std::getenv("KZ_SHADERS"), *test_quality = std::getenv("KZ_SHADER_QUALITY");
+    const std::string  style = Lower(test_style ? test_style : want_style), quality = Lower(test_quality ? test_quality : want_quality);
+    p.off = style == "off";
+    p.target.resize(p.params.size());
+    for (size_t i = 0; i < p.params.size(); i++) {
+        p.target[i] = p.params[i].value;
+    }
+    if (p.looks.size() < 3) {
+        return; // a pack without looks: as it is
+    }
+    std::vector<std::string> here = {""};
+    std::istringstream       words(place.name);
+    for (std::string word; words >> word;) {
+        here.insert(here.begin() + 1, word); // the widest first, so "norune" has the last word over "town"
+    }
+    auto apply = [&](const LookFile &look, const std::vector<std::string> &sections) {
+        for (const std::string &section : sections) {
+            for (const LookLine &line : look.lines) {
+                if (line.section != section) {
+                    continue;
+                }
+                for (int k = 0; k < 4; k++) {
+                    float &v = p.target[line.param][k];
+                    if (line.scale) {
+                        v *= line.value[std::min(k, line.count - 1)];
+                    } else if (k < line.count) {
+                        v = line.value[k];
+                    }
+                }
+            }
+        }
+    };
+    const size_t styles = p.looks.size() - 2;
+    // A style or quality that is gone: the second style (the flagship) and the third quality.
+    size_t chosen = std::min<size_t>(1, styles - 1);
+    for (size_t i = 0; i < styles; i++) {
+        chosen = Lower(p.looks[i].name) == style ? i : chosen;
+    }
+    const std::vector<std::string> &qualities = p.looks.back().sections;
+    std::string                     level = qualities.empty() ? "" : Lower(qualities[std::min<size_t>(2, qualities.size() - 1)]);
+    for (const std::string &name : qualities) {
+        level = Lower(name) == quality ? quality : level;
+    }
+    apply(p.looks[styles + 1], {"", level});
+    apply(p.looks[styles], here);
+    apply(p.looks[chosen], here);
+    for (const auto &[name, values] : tweaks) {
+        for (size_t i = 0; i < p.params.size(); i++) {
+            for (size_t k = 0; p.params[i].name == name && k < std::min<size_t>(values.size(), 4); k++) {
+                p.target[i][k] = values[k];
+            }
+        }
+    }
+}
+
+void EaseLook(float seconds) {
+    p.fresh |= p.eased.size() != p.target.size();
+    const float share = p.fresh ? 1.0f : 1.0f - std::exp(-2.5f * std::min(seconds, 0.1f));
+    p.eased.resize(p.target.size());
+    for (size_t i = 0; i < p.target.size(); i++) {
+        for (int k = 0; k < 4; k++) {
+            p.eased[i][k] = p.fresh || p.params[i].option ? p.target[i][k] : p.eased[i][k] + (p.target[i][k] - p.eased[i][k]) * share;
+        }
+    }
+    p.fresh = false;
+}
+
+float ParamNow(std::string_view name, float otherwise) {
+    for (size_t i = 0; i < p.params.size() && i < p.target.size(); i++) {
+        if (p.params[i].name == name) {
+            return p.target[i][0];
+        }
+    }
+    return otherwise;
+}
+
 // Reads pack.txt and builds its pipelines; false (and the frame passes through) on any error.
 bool LoadPack() {
     std::ifstream in(p.file);
@@ -974,6 +1324,11 @@ bool LoadPack() {
     p.shadow_size = 0;
     p.clear = {};
     p.ray_trace = false;
+    p.sun_game = p.world_only = false;
+    p.scale = {};
+    p.params.clear();
+    p.made_used = 0; // the buffers' sizes may have changed
+    std::vector<std::pair<std::string, std::string>> whens;
     std::vector<std::pair<std::string, std::string>> ray_traced; // pass name -> its raytrace fragment stage
     while (std::getline(in, line)) {
         std::istringstream words(line);
@@ -994,7 +1349,34 @@ bool LoadPack() {
                 }
             }
         } else if (kind == "sunpath") {
-            words >> p.sun_path;
+            std::string how;
+            words >> how;
+            p.sun_game = how == "game";
+            p.sun_path = p.sun_game ? 0.0f : std::strtof(how.c_str(), nullptr);
+        } else if (kind == "worldonly") {
+            p.world_only = true;
+        } else if (kind == "scale") {
+            uint32_t index, by;
+            if (words >> index >> by && index > 0 && index < kColortexCount && by > 0) {
+                p.scale[index] = by;
+            }
+        } else if (kind == "param" || kind == "option") {
+            Param param;
+            words >> param.name;
+            for (float &v : param.value) {
+                if (!(words >> v)) {
+                    v = 0.0f;
+                }
+            }
+            param.option = kind == "option";
+            if (p.params.size() < kMaxParams) {
+                p.params.push_back(param);
+            }
+        } else if (kind == "when") {
+            std::string pass, param;
+            if (words >> pass >> param) {
+                whens.emplace_back(pass, param);
+            }
         } else if (kind == "texture") {
             Pack::PackTexture texture;
             std::string       file;
@@ -1067,6 +1449,13 @@ bool LoadPack() {
                 continue;
             }
             p.ray_trace |= traced;
+            for (const auto &[name, param] : whens) {
+                for (size_t i = 0; name == pass.name && i < p.params.size(); i++) {
+                    if (p.params[i].name == param) {
+                        pass.when = static_cast<int>(i);
+                    }
+                }
+            }
             p.passes.push_back(std::move(pass));
             if (p.passes.size() == kMaxPasses || p.passes.back().final) {
                 break;
@@ -1078,7 +1467,7 @@ bool LoadPack() {
     const uint32_t                      sets_all = sets + kFramesInFlight; // and the surface pass's
     std::array<VkDescriptorPoolSize, 4> sizes = {{{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets_all},
                                                   {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets_all},
-                                                  {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets_all * (kBindingCount - 2)},
+                                                  {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets_all * kBindingEnd},
                                                   {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, sets_all}}};
     VkDescriptorPoolCreateInfo          pool_info = {};
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1099,6 +1488,7 @@ bool LoadPack() {
         Check(vkAllocateDescriptorSets(g.device, &allocate, pass.sets.data()), "vkAllocateDescriptorSets");
     }
     p.loaded = true;
+    LoadLooks();
     kz::Logf(kz::LogLevel::Info, "gfx", "shaderpack: {} passes from {}{}", p.passes.size(), dir.string(),
              p.ray_trace ? ", ray traced" : !ray_traced.empty() ? " (ray tracing off: its plain passes)" : "");
     return true;
@@ -1121,6 +1511,9 @@ void MaybeReload() {
         return;
     }
     if (stamp == p.stamp) {
+        if (p.loaded && !p.params.empty() && LooksChanged()) {
+            LoadLooks();
+        }
         return;
     }
     p.stamp = stamp;
@@ -1150,14 +1543,16 @@ void EnsureTargets(uint32_t width, uint32_t height) {
     DeferImage(p.albedo);
     DeferImage(p.surface_normal);
     DeferImage(p.frame);
+    DeferImage(p.lit);
     DeferImage(p.water_normal);
     DeferImage(p.depth_water);
     const VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                     VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     for (uint32_t i = 0; i < kColortexCount; i++) {
         if (p.used & (1u << i)) {
-            p.buffers[i][0] = CreateImage(width, height, 1, kBufferFormat, usage);
-            p.buffers[i][1] = CreateImage(width, height, 1, kBufferFormat, usage);
+            const uint32_t by = std::max(p.scale[i], 1u), w = std::max(width / by, 1u), h = std::max(height / by, 1u);
+            p.buffers[i][0] = CreateImage(w, h, 1, kBufferFormat, usage);
+            p.buffers[i][1] = CreateImage(w, h, 1, kBufferFormat, usage);
         }
         p.current[i] = 0;
     }
@@ -1173,10 +1568,48 @@ void EnsureTargets(uint32_t width, uint32_t height) {
                            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     p.surface_normal = CreateImage(width, height, 1, kBufferFormat,
                                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+    p.lit = CreateImage(width, height, 1, kBufferFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
     p.frame = CreateImage(width, height, 1, kColorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     p.width = width;
     p.height = height;
     p.made_used = p.used;
+}
+
+// The light and fog the game draws this scene under, from its first lit mesh (the ground) and first fogged one.
+void NoteGameLight(Uniforms &u) {
+    for (const SceneMesh &mesh : scene) {
+        const MeshConstants &c = *mesh.constants;
+        const uint32_t       count = std::min(c.light_count, 4u);
+        if (u.dc_key[3] == 0.0f && (c.flags & kMeshLit) != 0 && count > 0) {
+            uint32_t best = 0;
+            float    most = -1.0f;
+            for (uint32_t i = 0; i < count; i++) {
+                const float power = c.light_color[i][0] + c.light_color[i][1] + c.light_color[i][2];
+                if (power > most) {
+                    most = power;
+                    best = i;
+                }
+            }
+            for (int k = 0; k < 3; k++) {
+                u.dc_key[k] = c.light_color[best][k];
+                u.dc_ambient[k] = c.ambient[k];
+                for (uint32_t i = 0; i < count; i++) {
+                    u.dc_ambient[k] += i == best ? 0.0f : 0.35f * c.light_color[i][k];
+                }
+            }
+            u.dc_key[3] = u.dc_ambient[3] = 1.0f;
+        }
+        if (u.dc_fog_color[3] == 0.0f && mesh.state->fog && c.fog[1] != 0.0f) {
+            for (int k = 0; k < 3; k++) {
+                u.dc_fog_color[k] = mesh.state->fog_color[k] / 255.0f;
+            }
+            std::memcpy(u.dc_fog, c.fog, sizeof(u.dc_fog));
+            u.dc_fog_color[3] = 1.0f;
+        }
+        if (u.dc_key[3] + u.dc_fog_color[3] == 2.0f) {
+            break;
+        }
+    }
 }
 
 void UpdateUniforms(Uniforms &u) {
@@ -1201,12 +1634,37 @@ void UpdateUniforms(Uniforms &u) {
     // Minecraft's Y(-90) Z(sunPathRotation) X(angle) rotations of straight up, as Iris hands packs the sun.
     float tilt = p.sun_path * 3.14159265f / 180.0f;
     float sx = -std::sin(turn), sy = std::cos(turn) * std::cos(tilt), sz = -std::cos(turn) * std::sin(tilt);
+    if (p.sun_game) {
+        // The game's own arc (SunFrame turns about an axis leant half a radian): up in +x at 6:00, the moon twelve
+        // hours behind.
+        turn = (hour - 6.0f) / 12.0f * 3.14159265f;
+        sx = std::cos(turn), sy = std::sin(turn) * std::cos(0.5f), sz = std::sin(turn) * std::sin(0.5f);
+    }
     TransformDirection(u.sunPosition, u.gbufferModelView, sx, sy, sz, 100.0f);
     TransformDirection(u.moonPosition, u.gbufferModelView, -sx, -sy, -sz, 100.0f);
     TransformDirection(u.upPosition, u.gbufferModelView, 0.0f, 1.0f, 0.0f, 100.0f);
     u.sunAngle = celestial < 0.75f ? celestial + 0.25f : celestial - 0.75f;
     u.shadowAngle = u.sunAngle > 0.5f ? u.sunAngle - 0.5f : u.sunAngle;
     std::memcpy(u.shadowLightPosition, u.sunAngle <= 0.5f ? u.sunPosition : u.moonPosition, sizeof(u.sunPosition));
+    {
+        const bool moon = p.sun_game ? sy < 0.0f : u.sunAngle > 0.5f;
+        if (p.sun_game) {
+            std::memcpy(u.shadowLightPosition, moon ? u.moonPosition : u.sunPosition, sizeof(u.sunPosition));
+        }
+        float l[3] = {moon ? -sx : sx, moon ? -sy : sy, moon ? -sz : sz};
+        if (p.sun_game) {
+            l[1] = std::max(l[1], 0.16f); // at the horizon shadows would run for ever; the pack fades its light there
+        }
+        const float n = std::sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+        for (int k = 0; k < 3; k++) {
+            u.dc_sun[k] = l[k] / n;
+        }
+        u.dc_sun[3] = moon ? 1.0f : 0.0f;
+    }
+    u.dc_weather[0] = place.overcast, u.dc_weather[1] = place.rain, u.dc_weather[2] = place.snow, u.dc_weather[3] = place.sand;
+    NoteGameLight(u);
+    EaseLook(u.frameTime);
+    std::memcpy(u.dc_p, p.eased.data(), std::min(sizeof(u.dc_p), p.eased.size() * sizeof(p.eased[0])));
     u.skyColor[0] = 0.5f, u.skyColor[1] = 0.7f, u.skyColor[2] = 1.0f;
     u.fogColor[0] = 0.6f, u.fogColor[1] = 0.7f, u.fogColor[2] = 0.8f;
     u.screenBrightness = 1.0f;
@@ -1218,11 +1676,7 @@ void UpdateUniforms(Uniforms &u) {
     if (p.shadow_on) {
         // Iris's shadow camera: 100 blocks out towards the light, looking back at the player, with an
         // orthographic box shadowDistance blocks across each way and 0.05 to 256 deep.
-        // shortcut: no snapping of the box to texels, so shadow edges may shimmer while the camera moves.
-        double l[3] = {sx, sy, sz};
-        if (u.sunAngle > 0.5f) {
-            l[0] = -l[0], l[1] = -l[1], l[2] = -l[2]; // the moon
-        }
+        double l[3] = {u.dc_sun[0], u.dc_sun[1], u.dc_sun[2]};
         double fwd[3] = {-l[0], -l[1], -l[2]};
         double up[3] = {0.0, 1.0, 0.0};
         if (std::fabs(fwd[1]) > 0.99) {
@@ -1239,6 +1693,13 @@ void UpdateUniforms(Uniforms &u) {
         double view[16] = {r[0], uu[0], -fwd[0], 0.0, r[1], uu[1], -fwd[1], 0.0, r[2], uu[2], -fwd[2], 0.0,
                            -dot(r, eye), -dot(uu, eye), dot(fwd, eye), 1.0};
         const double n = 0.05, f = 256.0, h = p.shadow_distance;
+        if (p.sun_game) {
+            // The box moves by whole texels (of its sharp middle) over the world, so edges stand still as the camera moves.
+            const double texel = 2.0 * h / p.shadow_size * std::min(1.0, 25.6 / h);
+            const double at[3] = {u.cameraPosition[0], u.cameraPosition[1], u.cameraPosition[2]};
+            view[12] += std::fmod(dot(r, at), texel);
+            view[13] += std::fmod(dot(uu, at), texel);
+        }
         double ortho[16] = {1.0 / h, 0, 0, 0, 0, 1.0 / h, 0, 0, 0, 0, -2.0 / (f - n), 0, 0, 0, -(f + n) / (f - n), 1.0};
         for (int i = 0; i < 16; i++) {
             u.shadowModelView[i] = static_cast<float>(view[i]);
@@ -1272,8 +1733,8 @@ void UpdateUniforms(Uniforms &u) {
 // writing: colortex the pass draws into in place, bound as the dummy instead (an image cannot be both);
 // surfaces: the surface pass, which draws into the albedo and normal images.
 void WriteSet(VkDescriptorSet set, uint32_t slot, VkImageView raw_depth, uint32_t writing = 0, bool surfaces = false) {
-    std::array<VkDescriptorImageInfo, kBindingCount + 1> images = {};
-    std::array<VkWriteDescriptorSet, kBindingCount + 1>  writes = {};
+    std::array<VkDescriptorImageInfo, kBindingEnd>   images = {};
+    std::array<VkWriteDescriptorSet, kBindingEnd>    writes = {};
     VkDescriptorBufferInfo                           ubo = {p.ubo[slot].buffer, 0, sizeof(Uniforms)};
     auto image = [&](uint32_t binding, VkImageView view, VkSampler sampler, VkImageLayout layout) {
         images[binding] = {sampler, view, layout};
@@ -1313,8 +1774,12 @@ void WriteSet(VkDescriptorSet set, uint32_t slot, VkImageView raw_depth, uint32_
     image(kBindingSurfaceNormal, (surfaces ? p.dummy : p.water_drawn ? p.water_normal : p.surface_normal).view, p.nearest,
           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     image(kBindingFrame, p.frame.view, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    image(kBindingLit, (surfaces ? p.dummy : p.lit).view, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const bool sea = p.water_seen && !surfaces;
+    image(kBindingWater, (sea ? p.water_normal : p.black).view, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    image(kBindingWaterDepth, (sea ? p.depth_water : p.depth_gl).view, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     VkDescriptorBufferInfo draws = {p.surface_draws[slot].buffer, 0, VK_WHOLE_SIZE};
-    for (uint32_t i = 0; i < kBindingCount; i++) {
+    for (uint32_t i = 0; i < kBindingEnd; i++) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = set;
         writes[i].dstBinding = i;
@@ -1330,7 +1795,6 @@ void WriteSet(VkDescriptorSet set, uint32_t slot, VkImageView raw_depth, uint32_
             writes[i].pImageInfo = &images[i];
         }
     }
-    uint32_t                                     count = kBindingCount;
     VkAccelerationStructureKHR                   scene_as = RayTraceScene();
     VkWriteDescriptorSetAccelerationStructureKHR scene_write = {};
     if (g.ray_query && scene_as != VK_NULL_HANDLE) {
@@ -1343,10 +1807,12 @@ void WriteSet(VkDescriptorSet set, uint32_t slot, VkImageView raw_depth, uint32_
         w.dstSet = set;
         w.dstBinding = kBindingScene;
         w.descriptorCount = 1;
+        w.pImageInfo = nullptr;
         w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-        count++;
+    } else {
+        writes[kBindingScene] = writes[kBindingDummy]; // nothing to write there: the dummy twice
     }
-    vkUpdateDescriptorSets(g.device, count, writes.data(), 0, nullptr);
+    vkUpdateDescriptorSets(g.device, kBindingEnd, writes.data(), 0, nullptr);
 }
 
 // A pack texture's image, from the pixels LoadPack read.
@@ -1368,7 +1834,7 @@ void UploadPackTexture(VkCommandBuffer cmd, Pack::PackTexture &texture) {
 void Draw(VkCommandBuffer cmd, VkPipeline pipeline, VkDescriptorSet set, const std::vector<Image *> &targets,
           bool points = false) {
     const ImageState attachment = {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                   VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+                                   VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
     std::array<VkRenderingAttachmentInfo, kMaxTargets> attachments = {};
     for (size_t i = 0; i < targets.size(); i++) {
         Transition(cmd, *targets[i], attachment);
@@ -1380,21 +1846,74 @@ void Draw(VkCommandBuffer cmd, VkPipeline pipeline, VkDescriptorSet set, const s
     }
     VkRenderingInfo rendering = {};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea = {{0, 0}, {p.width, p.height}};
+    const uint32_t width = targets[0]->width, height = targets[0]->height;
+    rendering.renderArea = {{0, 0}, {width, height}};
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = static_cast<uint32_t>(targets.size());
     rendering.pColorAttachments = attachments.data();
     vkCmdBeginRendering(cmd, &rendering);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, 1, &set, 0, nullptr);
-    VkViewport viewport = {0.0f, 0.0f, static_cast<float>(p.width), static_cast<float>(p.height), 0.0f, 1.0f};
-    VkRect2D   scissor = {{0, 0}, {p.width, p.height}};
+    VkViewport viewport = {0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f};
+    VkRect2D   scissor = {{0, 0}, {width, height}};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
     vkCmdDraw(cmd, points ? p.width * p.height : 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
     for (Image *target : targets) {
         ToRest(cmd, *target);
+    }
+}
+
+
+// Marks the end of a pass; null starts the frame (and takes in the slot's last one).
+void TimePass(VkCommandBuffer cmd, const char *name) {
+    static const bool on = std::getenv("KZ_SHADERPACK_TIMES") != nullptr;
+    if (!on) {
+        return;
+    }
+    const uint32_t first = g.frame_slot * kTimeQueries;
+    auto          &names = times.names[g.frame_slot];
+    if (times.pool == VK_NULL_HANDLE) {
+        VkQueryPoolCreateInfo info = {};
+        info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        info.queryCount = kTimeQueries * kFramesInFlight;
+        Check(vkCreateQueryPool(g.device, &info, nullptr, &times.pool), "vkCreateQueryPool");
+    }
+    if (name == nullptr) {
+        std::vector<uint64_t> at(names.size() + 1);
+        if (!names.empty() && vkGetQueryPoolResults(g.device, times.pool, first, static_cast<uint32_t>(at.size()), at.size() * 8,
+                                                    at.data(), 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+            for (size_t i = 0; i < names.size(); i++) {
+                const double ms = static_cast<double>(at[i + 1] - at[i]) * g.properties.limits.timestampPeriod * 1e-6;
+                auto         sum = std::ranges::find(times.sums, names[i], &std::pair<std::string, double>::first);
+                if (sum == times.sums.end()) {
+                    times.sums.emplace_back(names[i], ms);
+                } else {
+                    sum->second += ms;
+                }
+            }
+            if (++times.frames == 240) {
+                std::string line;
+                double      all = 0.0;
+                for (const auto &[what, sum] : times.sums) {
+                    line += std::format(" {} {:.3f}", what, sum / times.frames);
+                    all += sum / times.frames;
+                }
+                kz::Logf(kz::LogLevel::Info, "gfx", "shaderpack times: all {:.3f} ms:{}", all, line);
+                times.sums.clear();
+                times.frames = 0;
+            }
+        }
+        names.clear();
+        vkCmdResetQueryPool(cmd, times.pool, first, kTimeQueries);
+        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, times.pool, first);
+        return;
+    }
+    if (names.size() + 1 < kTimeQueries) {
+        names.emplace_back(name);
+        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, times.pool, first + static_cast<uint32_t>(names.size()));
     }
 }
 
@@ -1412,12 +1931,18 @@ void ShaderPackNoteCamera(const MeshTransform &transform, uint64_t serial) {
     // A new tick: the last one's torches are whole.
     lights.swap(lights_recording);
     lights_recording.clear();
+    panes.swap(panes_recording);
+    panes_recording.clear();
 }
 
 Image *ShaderPackApply(VkCommandBuffer cmd, Image &source) {
     MaybeReload();
     p.shown = nullptr;
-    if (!p.loaded || p.passes.empty() || source.pack_applied) {
+    if (!p.loaded || p.passes.empty() || source.pack_applied || (p.world_only && !at_point)) {
+        return &source;
+    }
+    ResolveLook();
+    if (p.off) {
         return &source;
     }
     Image          &depth = &source == &g.display_color ? g.display_depth : g.main_depth;
@@ -1428,19 +1953,27 @@ Image *ShaderPackApply(VkCommandBuffer cmd, Image &source) {
             UploadPackTexture(cmd, texture);
         }
     }
-    p.shadow_on = p.shadow_size != 0 && !scene.empty();
-    p.water_drawn = false;
+    p.shadow_on = p.shadow_size != 0 && !scene.empty() && (!p.sun_game || (p.hour >= 0.0f && ParamNow("shadow_taps", 1.0f) > 0.0f));
+    game_shadows = p.sun_game && p.shadow_on ? 0.0f : 1.0f;
+    p.water_drawn = p.water_seen = false;
     bool water_pass = false;
     for (const Pass &pass : p.passes) {
         water_pass |= pass.water;
     }
     water_pass &= !water.empty();
     UpdateUniforms(*reinterpret_cast<Uniforms *>(p.ubo[slot].memory.mapped));
+    if (const float size = ParamNow("shadow_size", 0.0f); size >= 256.0f) {
+        p.shadow_size = static_cast<uint32_t>(std::min(size, 8192.0f));
+    }
+    TimePass(cmd, nullptr);
     if (p.shadow_on) {
         DrawShadows(cmd);
+        TimePass(cmd, "shadow-map");
     }
     if (p.ray_trace) {
-        RayTraceBuild(cmd, scene, p.clip_to_world); // with no scene (menus) an empty world: rays all miss
+        // With no scene (menus), or a look that traces nothing, an empty world: rays all miss.
+        RayTraceBuild(cmd, ParamNow("rays", 1.0f) > 0.0f ? scene : std::span<const SceneMesh>(), p.clip_to_world);
+        TimePass(cmd, "ray-scene");
     }
 
     // colortex0 starts as the game's frame; the other buffers start cleared.
@@ -1493,14 +2026,19 @@ Image *ShaderPackApply(VkCommandBuffer cmd, Image &source) {
     WriteSet(p.depth_sets[slot], slot, raw_depth);
     Draw(cmd, p.depth_pipeline, p.depth_sets[slot], {&p.depth_gl});
     DrawSurfaces(cmd, slot, raw_depth);
-    if (water_pass) {
+    if (water_pass || (p.sun_game && !water.empty())) {
         DrawWater(cmd, slot);
+        p.water_seen = true;
     }
     ToRest(cmd, depth);
+    TimePass(cmd, "surfaces");
 
     // Each pass reads every buffer as it stands and writes its targets' other halves, which then flip.
     Image *shown = nullptr;
     for (Pass &pass : p.passes) {
+        if (pass.when >= 0 && static_cast<size_t>(pass.when) < p.eased.size() && p.eased[pass.when][0] <= 0.0f) {
+            continue;
+        }
         if (pass.water) {
             if (!water_pass) {
                 continue; // no water in sight
@@ -1528,6 +2066,7 @@ Image *ShaderPackApply(VkCommandBuffer cmd, Image &source) {
             }
         }
         Draw(cmd, pass.pipeline, pass.sets[slot], targets);
+        TimePass(cmd, pass.name.c_str());
         if (pass.final) {
             shown = p.shown = &p.output;
             break;
@@ -1546,20 +2085,24 @@ Image *ShaderPackApply(VkCommandBuffer cmd, Image &source) {
 
 Image *ShaderPackShown() { return p.shown; }
 
-void ExecutePackPoint(float hour, std::span<const SceneMesh> meshes, std::span<const SceneMesh> water_meshes) {
+void ExecutePackPoint(float hour, const ShaderPackPlace &where, std::span<const SceneMesh> meshes,
+                      std::span<const SceneMesh> water_meshes) {
     if (g.target != kMainTarget || !ShaderPackActive()) {
         return;
     }
     // Testing: KZ_SHADERPACK_HOUR pins the clock outdoors.
     static const char *pinned = std::getenv("KZ_SHADERPACK_HOUR");
     p.hour = (pinned && *pinned && hour >= 0.0f) ? std::strtof(pinned, nullptr) : hour;
+    place = where;
     EndRendering();
     VkCommandBuffer cmd = DrawCommands();
     Image          &main = MainColorTarget();
+    at_point = true;
     scene = meshes;
     water = water_meshes;
     Image          *out = ShaderPackApply(cmd, main);
     scene = water = {};
+    at_point = false;
     if (out != &main) {
         Transition(cmd, *out, TransferSrc());
         Transition(cmd, main, TransferDst());
@@ -1579,7 +2122,33 @@ void ExecutePackPoint(float hour, std::span<const SceneMesh> meshes, std::span<c
 
 bool ShaderPackActive() {
     MaybeReload();
-    return p.loaded && !p.passes.empty();
+    if (!p.loaded || p.passes.empty()) {
+        game_shadows = 1.0f;
+        pack_on = false;
+        return false;
+    }
+    ResolveLook();
+    if (p.off) {
+        game_shadows = 1.0f;
+    }
+    pack_on = !p.off;
+    return !p.off;
+}
+
+bool ShaderPackDrawsWater() { return std::ranges::any_of(p.passes, &Pass::water); }
+
+bool SceneMeshCutout(const SceneMesh &mesh) {
+    if (mesh.state == nullptr || !(mesh.state->alpha_test || mesh.state->blend) || mesh.binding.texture == kNullTexture) {
+        return false;
+    }
+    const Texture *texture = LookupTexture(mesh.binding.texture);
+    return texture != nullptr && (texture->opaque_alpha_mips & 1u) == 0;
+}
+
+void ShaderPackCamera(const MeshTransform &transform) {
+    std::lock_guard lock(camera_mutex);
+    camera = transform;
+    have_camera = true;
 }
 
 void ShaderPackShutdown() {
@@ -1596,8 +2165,8 @@ void ShaderPackShutdown() {
         DestroyImage(pair[0]);
         DestroyImage(pair[1]);
     }
-    for (Image *image : {&p.depth_gl, &p.output, &p.albedo, &p.shadow, &p.surface_normal, &p.frame, &p.water_normal,
-                         &p.depth_water, &p.dummy, &p.noise}) {
+    for (Image *image : {&p.depth_gl, &p.output, &p.albedo, &p.shadow, &p.surface_normal, &p.frame, &p.lit, &p.water_normal,
+                         &p.depth_water, &p.dummy, &p.black, &p.noise}) {
         DestroyImage(*image);
     }
     for (Pack::PackTexture &texture : p.textures) {
@@ -1611,6 +2180,13 @@ void ShaderPackShutdown() {
     }
     vkDestroyPipeline(g.device, p.depth_pipeline, nullptr);
     vkDestroyPipeline(g.device, p.shadow_pipeline, nullptr);
+    if (p.cutout_pipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(g.device, p.cutout_pipeline, nullptr);
+    }
+    if (times.pool != VK_NULL_HANDLE) {
+        vkDestroyQueryPool(g.device, times.pool, nullptr);
+        times = {};
+    }
     vkDestroyPipeline(g.device, p.surface_pipeline, nullptr);
     vkDestroyPipeline(g.device, p.water_pipeline, nullptr);
     vkDestroyPipelineLayout(g.device, p.shadow_layout, nullptr);
@@ -1627,21 +2203,69 @@ void ShaderPackShutdown() {
 
 namespace gfx {
 
-void ShaderPackLight(const float world[3]) {
+void SetShaderPackLook(const std::string &style, const std::string &quality) {
+    std::lock_guard lock(detail::look_mutex);
+    detail::want_style = style;
+    detail::want_quality = quality;
+    detail::look_serial++;
+}
+
+std::vector<std::string> ShaderPackStyles() {
+    std::lock_guard lock(detail::look_mutex);
+    return detail::style_names;
+}
+
+std::vector<std::string> ShaderPackQualities() {
+    std::lock_guard lock(detail::look_mutex);
+    return detail::quality_names;
+}
+
+bool ShaderPackTweak(const std::string &name, const std::vector<float> &values) {
+    std::lock_guard lock(detail::look_mutex);
+    if (std::ranges::find(detail::param_names, name) == detail::param_names.end()) {
+        return false;
+    }
+    std::erase_if(detail::tweaks, [&](const auto &tweak) { return tweak.first == name; });
+    if (!values.empty()) {
+        detail::tweaks.emplace_back(name, values);
+    }
+    detail::look_serial++;
+    return true;
+}
+
+float ShaderPackGameShadows() { return detail::game_shadows; }
+
+bool ShaderPackOn() { return detail::pack_on; }
+
+void ShaderPackLight(const float world[3], float strength, float r, float g, float b, const float *facing) {
     std::lock_guard lock(detail::camera_mutex);
     if (detail::lights_recording.size() < 256) { // a tick without 3D never hands them on
-        detail::lights_recording.push_back({world[0], world[1], world[2]});
+        detail::lights_recording.push_back({{world[0], world[1], world[2]}, strength, {r, g, b}, facing != nullptr ? 10.0f + std::atan2(facing[0], facing[2]) : 0.0f});
     }
 }
 
-void ShaderPackPoint(float hour) {
+void ShaderPackHero(const float world[3]) {
+    std::lock_guard lock(detail::camera_mutex);
+    if (detail::lights_recording.size() < 256) {
+        detail::lights_recording.push_back({{world[0], world[1], world[2]}, 1.0f, {1.0f, 1.0f, 1.0f}, 5.0f});
+    }
+}
+
+void ShaderPackWindow(const ShaderPackPane &pane) {
+    std::lock_guard lock(detail::camera_mutex);
+    if (detail::panes_recording.size() < 64) {
+        detail::panes_recording.push_back(pane);
+    }
+}
+
+void ShaderPackPoint(float hour, const ShaderPackPlace &place) {
     if (detail::RecordingCalls()) {
-        detail::RecordEntry(detail::PackPointEntry{hour});
+        detail::RecordEntry(detail::PackPointEntry{hour, place});
         return;
     }
-    detail::RunOnRenderThread([hour] {
+    detail::RunOnRenderThread([hour, place] {
         if (detail::g.in_frame) {
-            detail::ExecutePackPoint(hour);
+            detail::ExecutePackPoint(hour, place);
         }
     });
 }

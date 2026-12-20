@@ -28,8 +28,9 @@ layout(std430, set = 0, binding = 30) readonly buffer SurfaceDraws {
 layout(location = 0) out vec3 v_lit;
 layout(location = 1) out vec3 v_unlit;
 layout(location = 2) out vec3 v_normal;
-layout(location = 3) out float v_fog;
+layout(location = 3) flat out vec4 v_fog; // the fog's numbers (MeshConstants)
 layout(location = 4) flat out vec3 v_fog_color;
+layout(location = 5) flat out uint v_is_lit;
 
 const uint  kLit = 1u, kVertexColor = 2u, kFog = 4u, kShadow = 8u;
 const float kModulate = 255.0 / 128.0;
@@ -39,6 +40,7 @@ void main() {
     vec4 clip = d.mvp * vec4(a_position, 1.0);
     gl_Position = clip;
     uint flags = d.info.x;
+    v_is_lit = flags & kLit;
     vec3 unlit = d.diffuse.rgb, lit = unlit;
     if ((flags & kShadow) == 0u) {
         if ((flags & kLit) != 0u) {
@@ -58,11 +60,7 @@ void main() {
     v_lit = clamp(lit / kModulate, 0.0, 1.0) * kModulate;
     v_unlit = clamp(unlit / kModulate, 0.0, 1.0) * kModulate;
     v_normal = mat3(d.world_normal) * a_normal;
-    v_fog = 1.0;
-    if (d.info.z != 0u && (flags & kFog) != 0u) {
-        v_fog = d.fog.y == 0.0 ? min(max(d.fog.x, d.fog.z), d.fog.w) / 255.0
-              : clip.w <= 0.0  ? 0.0
-                               : min(max(d.fog.x + d.fog.y / clip.w, d.fog.z), d.fog.w) / 255.0;
-    }
+    // Worked out per pixel: a corner behind the eye has no distance to fog by.
+    v_fog = d.info.z != 0u && (flags & kFog) != 0u ? d.fog : vec4(255.0, 0.0, 255.0, 255.0);
     v_fog_color = d.fog_color.rgb;
 }

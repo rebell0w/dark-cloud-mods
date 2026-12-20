@@ -1,0 +1,16 @@
+# Real shadows and better light for the least work; what costs most is off whatever the quality says.
+rays 0
+screen_taps 6
+shadow_taps 6
+shadow_size 2048
+fog_steps 0
+detail 0
+air 0
+mist 0
+heat 0
+dust 0
+fireflies 0
+sharpen 0.35
+contrast 0.08
+vibrance 0.14
+reflect 0

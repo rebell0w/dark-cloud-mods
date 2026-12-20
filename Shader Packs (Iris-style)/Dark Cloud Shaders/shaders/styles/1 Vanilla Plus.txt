@@ -1,0 +1,43 @@
+# The PS2's picture as it was, with the shadows it could not draw: the game's colours, sky and fog untouched.
+sun 1.05
+sun_tint 1 1 1
+golden 1.05 0.98 0.92
+moon 1.1
+moon_tint 0.95 1.0 1.05
+ambient 1.08
+ambient_tint 1 1 1.02
+night_ambient 1.0
+bounce 0.5
+shade 0.7
+air 0
+air_tint 1 1 1
+mist 0
+mist_day 0
+shafts 0.6
+game_fog 1
+sky_deep 0
+sun_glow 0.4
+horizon 0
+moon_glow 0.2
+dust 0
+fireflies 0
+glints 0.2
+wet 0.6
+leaf 0.4
+heat 0
+stars 0
+glow 0.25
+glow_from 0.8
+torch *0.6
+torch_glow *0.4
+indoor_tint 1 1 1
+adapt 0
+contrast 0
+saturation 1
+vibrance 0
+shadow_tone 1 1 1
+light_tone 1 1 1
+vignette 0
+sharpen 0.15
+window 0.7
+window_sun 0.6

@@ -1,0 +1,26 @@
+# Old stone and long shadows: cooler, darker, the fires matter. Dungeons most of all.
+sun *0.95
+sun_tint 1.0 0.94 0.84
+ambient *0.80
+ambient_tint *0.94 *0.98 *1.05
+shade *1.35
+mist *1.5
+mist_height *1.2
+fireflies *0.3
+glow *0.9
+torch *1.5
+torch_glow *1.5
+saturation 0.88
+vibrance 0.04
+contrast 0.16
+shadow_tone 0.96 1.0 1.04
+light_tone 1.03 1.0 0.95
+vignette 0.24
+adapt 0.12
+[dungeon]
+indoor 0.80
+torch 0.8
+torch_radius 15
+air 0.004
+[interior]
+indoor 0.88

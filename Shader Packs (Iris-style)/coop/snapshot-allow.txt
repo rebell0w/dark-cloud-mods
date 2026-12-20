@@ -1,0 +1,10 @@
+# Shader Packs: only says that this frame already drew the boxes with the world; every draw sets it, the step never reads it
+!ps2:dc::game::EdItemBoxesDrawn
+# Shader Packs: a room's or town's windows and lamps, read from its model for the picture alone (heap memory; each copy finds its own)
+!ps2:dc::game::(anonymous_namespace)::s_pack_shine
+!ps2:dc::game::(anonymous_namespace)::s_pack_room
+!ps2:dc::game::(anonymous_namespace)::s_pack_town
+!ps2:dc::game::(anonymous_namespace)::s_pack_town_no
+!ps2:dc::game::(anonymous_namespace)::s_pack_next
+# Shader Packs: the heat haze still to draw this frame, for the picture alone
+!ps2:dc::game::(anonymous_namespace)::s_dof_waits

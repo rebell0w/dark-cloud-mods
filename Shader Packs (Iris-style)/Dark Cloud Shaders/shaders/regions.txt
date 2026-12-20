@@ -1,0 +1,163 @@
+# What each place asks for, whatever the look. [town] is every town, [dungeon] every dungeon, [interior] the rooms of a
+# town; then each by name. A look's own file comes after this one, so most of its lines scale these.
+
+[town]
+
+[norune]                     # warm sun, green hills, mist on the pond at dawn
+mist 0.011
+fireflies 0.8
+dust 0.3
+
+[matataki]                   # deep woods: light through leaves, mist that never quite goes
+mist 0.018
+mist_day 0.0004
+mist_height 2.6
+air 0.0002
+shafts 2.2
+game_fog 0.65
+dust 0.5
+dust_tint 0.85 1.0 0.62
+fireflies 1.1
+firefly_tint 0.30 1.0 0.85
+ambient_tint 0.92 1.04 1.0
+bounce_tint 0.80 1.10 0.70
+
+[queens]                     # sea light on warm stone, lamps on the canals
+sun 1.4
+sun_tint 1.0 0.96 0.86
+ambient_tint 0.92 1.0 1.14
+mist 0.004
+mist_level 72             # the streets stand well above the canals
+sea 61.96                 # beyond the shore
+air 0.0005
+dust 0.1
+glints 0.9
+bounce_tint 1.15 1.0 0.82
+torch 0.6
+fireflies 0
+
+[harbour]
+mist 0.007
+glints 1.1
+
+[muska]                      # a hard golden sun, dust in the wind, air that shimmers
+sun 1.55
+sun_tint 1.08 0.98 0.80
+golden 1.4 0.78 0.38
+ambient_tint 1.0 0.98 1.02
+mist 0.0015
+mist_day 0.0006
+mist_height 3.5
+air 0.0005
+air_tint 1.10 0.98 0.80
+softness 0.028
+bounce_tint 1.35 1.10 0.75
+dust 0.8
+dust_tint 1.2 0.95 0.62
+heat 0.4
+fireflies 0
+stars 0.5
+
+[brownboo]                   # a lit hollow under the earth: everything that grows gives off a little light
+cave 1
+indoor 1.12
+bounce 1.4
+torch 0.5
+mist 0
+mist_day 0.001
+air 0.0008
+air_tint 0.85 1.05 1.10
+dust 0.5
+dust_tint 0.60 1.0 0.85
+fireflies 1.3
+firefly_tint 0.45 1.0 0.75
+glow 0.7
+glow_from 0.55
+
+[yellowdrops]                # the moon: black sky, hard light, long shadows, lamps
+sun 0.9
+sun_tint 1.10 0.95 2.0
+golden 1.10 0.95 2.0
+moon 1.3
+moon_tint 1.10 0.95 2.0
+softness 0.012
+ambient 0.95
+ambient_tint 0.92 0.98 1.12
+air 0
+mist 0
+game_fog 0.8
+dust 0
+fireflies 0
+glow 0.7
+glow_from 0.6
+sky_deep 0
+horizon 0
+stars 0.8
+contrast 0.10
+
+[castle]                     # Dark Heaven Castle in its storm: the game's own dark, no sun and no haze over it
+cave 1
+air 0
+mist 0
+game_fog 1
+dust 0
+fireflies 0
+
+[interior]                   # rooms: the fire's light, dust in the window light
+bounce 1.0
+dust 0.35
+air 0.002
+vignette 0.14
+game_fog 1
+
+[dungeon]                    # the game's own dark, deeper: torches carry further and corners close in
+indoor 0.86
+shade 1.25
+bounce 1.3
+torch 0.40
+torch_glow 0.45
+torch_radius 13
+hero 2.6                     # no flame in sight, no black hole either: a soft light goes with the hero
+relief 0.08
+far_dark 0.5
+adapt 0.08
+air 0.0006
+dust 0.4
+vignette 0.18
+contrast 0.10
+glow 0.6
+
+[divinebeast]
+damp 0.25
+dust_tint 1.0 0.88 0.65
+
+[wiseowl]
+damp 0.35
+air_tint 0.80 1.05 0.85
+dust_tint 0.75 1.0 0.60
+fireflies 0.5
+firefly_tint 0.45 1.0 0.50
+
+[shipwreck]
+damp 0.9
+air_tint 0.70 0.95 1.15
+indoor_tint 0.95 1.0 1.06
+dust_tint 0.70 0.95 1.10
+
+[sunmoon]
+damp 0.2
+air_tint 1.10 0.95 0.75
+dust_tint 1.1 0.9 0.6
+
+[moonsea]
+air_tint 0.80 0.90 1.15
+dust 0.2
+
+[gallery]                    # black stone: it needs more light to show at all
+hero 4.0
+hero_radius 15
+far_dark 0.3
+damp 0.7
+air 0.0001
+air_tint 0.95 0.80 1.05
+indoor_tint 1.02 0.98 1.0

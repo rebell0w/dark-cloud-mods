@@ -1,0 +1,16 @@
+# Made for the night: a sky full of stars, a bright moon, cold clear air.
+sky_deep 0.18
+stars 1.5
+moon 2.6
+moon_tint 0.66 0.84 1.25
+night_ambient 1.25
+moon_glow 1.6
+sky_tint *0.97 *0.98 *1.04
+air_night 0.8
+mist *1.2
+fireflies *1.2
+glow *1.2
+glints *1.6
+horizon 1.0
+shadow_tone 0.97 0.99 1.06
+vibrance 0.16

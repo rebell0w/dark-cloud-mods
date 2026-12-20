@@ -1,0 +1,47 @@
+# How finely the looks are drawn. The names are what the game's Shader Quality option lists.
+
+[Low]                        # no traced light, no air: sun shadows, shade and colour
+shadow_size 2048
+shadow_taps 6
+rays 0
+screen_taps 6
+fog_steps 0
+glow_on 1
+reflect 0
+detail 0
+
+[Medium]
+shadow_size 2048
+shadow_taps 10
+rays 0
+screen_taps 10
+fog_steps 12
+reflect 12
+detail 1
+
+[High]
+shadow_size 4096
+shadow_taps 16
+rays 2
+screen_taps 8
+fog_steps 20
+reflect 20
+detail 1
+
+[Ultra]
+shadow_size 6144
+shadow_taps 24
+rays 4
+screen_taps 12
+fog_steps 32
+reflect 28
+detail 1
+
+[Cinematic]                  # for pictures
+shadow_size 8192
+shadow_taps 48
+rays 8
+screen_taps 16
+fog_steps 64
+reflect 44
+detail 1

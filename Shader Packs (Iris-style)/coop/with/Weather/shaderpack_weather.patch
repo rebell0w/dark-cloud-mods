@@ -1,0 +1,53 @@
+--- a/port/src/game/edit_in.cpp
++++ b/port/src/game/edit_in.cpp
+@@ -76,5 +76,6 @@
+ using namespace dc::input;
++void WeatherForPack(int town, gfx::ShaderPackPlace &place); // Weather mod
+ 
+ // Retail passes string literals as char *.
+ #pragma clang diagnostic ignored "-Wwritable-strings"
+ 
+@@ -1092,3 +1093,4 @@
+     gfx::ShaderPackPlace room = {"interior"};
+     room.room_hour = EdGetClock();
++    WeatherForPack(NowEditMap, room); // Weather mod
+     gfx::ShaderPackPoint(-1.0f, room); // DCCK shader packs: the world is drawn, the HUD comes next
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -110,6 +110,7 @@
+ void WeatherSky(int town);  // Weather mod: clouds over the painted sky, overcast, lightning
+ void WeatherFigures(int town); // Weather mod: Toan and the townsfolk darken with the soaked town
+ unsigned char WeatherShadowAlpha(int town, unsigned char alpha); // Weather mod: sun shadows fade under an overcast
++void WeatherForPack(int town, gfx::ShaderPackPlace &place); // Weather mod
+ 
+ // The bodies are retail's, which pass string literals as char *.
+ #pragma clang diagnostic ignored "-Wwritable-strings"
+@@ -2468,6 +2469,7 @@
+     }
+     gfx::ShaderPackPlace place;
+     std::strncpy(place.name, name, sizeof(place.name) - 1);
++    WeatherForPack(town, place); // Weather mod
+     return place;
+ }
+ 
+--- a/port/src/render/weather.cpp
++++ b/port/src/render/weather.cpp
+@@ -3032,6 +3032,18 @@
+ 
+ namespace dc::game {
+ 
++// For shader packs (editloop.cpp ShaderPackTown).
++void WeatherForPack(int town, gfx::ShaderPackPlace &place) {
++    if (!InTown(town)) {
++        return;
++    }
++    const Weather w = Current(town);
++    place.overcast = std::max({w.cloud * (0.8f + 0.2f * w.storm), w.sand * 0.75f, w.fog}); // as WeatherSky's
++    place.rain = w.wet * (1.0f - w.snow);
++    place.snow = w.wet * w.snow;
++    place.sand = w.sand;
++}
++
+ // The town's sun shadows (editloop.cpp, MGEndDrawShadow's alpha): an overcast hides the sun, so they fade with it, as
+ // the sky's overcast (WeatherSky) thickens; left at full strength they lay hard dark wedges on the grey wet ground.
+ unsigned char WeatherShadowAlpha(int town, unsigned char alpha) {

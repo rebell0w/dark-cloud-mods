@@ -1,9 +1,776 @@
---- a/tools/kazarov/src/cpp/gfx/renderer.cpp
-+++ b/tools/kazarov/src/cpp/gfx/renderer.cpp
-@@ -565,6 +565,47 @@
+--- a/port/include/game/edit.hpp
++++ b/port/include/game/edit.hpp
+@@ -414,3 +414,4 @@
+  * Draws depth of field using either the stored or requested level.
+  */
+ void EdDrawDOF(int level);
++void EdDrawDOFAfterPack(); // DCCK shader packs: the heat haze EdDrawDOF left for after the pack
+--- a/port/include/game/editloop.hpp
++++ b/port/include/game/editloop.hpp
+@@ -704,6 +704,8 @@
+ 
+ /** Whether the current editor map is an interior. */
+ extern int EdInteriorFlag;
++extern int EdItemBoxesDrawn; // DCCK shader packs, editloop3.cpp
++void TownLightTell(int town, class CEditGround &ground, float hour); // DCCK shader packs, room_light.cpp
+ 
+ /** Whether the editor's thunder effect is active. */
+ extern int EdThunderEffectFlag;
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -96,6 +96,15 @@
+ 
+ namespace dc::game {
+ 
++// DCCK shader packs: this dungeon for a pack's regions (regions.txt), the most exact name first.
++static gfx::ShaderPackPlace ShaderPackDungeon(int dungeon) {
++    static constexpr const char *kNames[] = {"divinebeast dungeon", "wiseowl dungeon", "shipwreck dungeon", "sunmoon dungeon",
++                                             "moonsea dungeon", "gallery dungeon", "demonshaft dungeon"};
++    gfx::ShaderPackPlace place;
++    std::strncpy(place.name, dungeon >= 0 && dungeon < 7 ? kNames[dungeon] : "dungeon", sizeof(place.name) - 1);
++    return place;
++}
++
+ using namespace dc::input;
+ using namespace dc::platform;
+ 
+@@ -2546,6 +2555,9 @@
+             MGSetGsZBUF(nullptr);
          }
+ 
++        gfx::ShaderPackHero(CharaFrame->position); // DCCK shader packs: a pack may light the dark around the hero
++        gfx::ShaderPackPoint(-1.0f, ShaderPackDungeon(selectMapNo)); // DCCK shader packs: the world is drawn, the HUD comes next
++
+         if (rogoSwitch2 == 1 && BtEventInfo.floor_title_off == 0) {
+             TEX_Floor1 = TexManager.GetTexture(floor_name, -1);
+             TexManager.ReloadTexture(Vif1Packet, 8);
+@@ -2604,6 +2616,8 @@
+ 
+         setbilinear(1);
+     }
++
++    gfx::ShaderPackPoint(-1.0f, ShaderPackDungeon(selectMapNo)); // DCCK shader packs: events skip the block above; a no-op when it already ran
+ 
+     if (MonstorNameOff == 0) {
+         MonsterNameDraw();
+--- a/port/src/game/dungeonmap.cpp
++++ b/port/src/game/dungeonmap.cpp
+@@ -905,6 +905,7 @@
+             this->fire.pos[2] = 10.0f * world_z;
+             this->fire.pos[3] = 1.0f;
+             this->fire.DrawFire(1, 1, camera, frame_pos, 1.0f, param, 15.0f);
++            gfx::ShaderPackLight(this->fire.pos); // DCCK shader packs: the torch lights the scene
+ 
+             // The crackle comes from the fire that is nearest to the camera.
+             dist = DistVector(cam_pos, fire_pos);
+@@ -1007,6 +1008,7 @@
+                         this->fire.pos[2] = 10.0f * rot_z;
+                         this->fire.pos[3] = 1.0f;
+                         this->fire.DrawFire(1, 1, camera, frame_pos, 1.0f, param, 15.0f);
++                        gfx::ShaderPackLight(this->fire.pos); // DCCK shader packs: the torch lights the scene
+ 
+                         // The crackle comes from the fire that is nearest to the camera.
+                         dist = DistVector(cam_near, fire_pos);
+--- a/port/src/game/edit.cpp
++++ b/port/src/game/edit.cpp
+@@ -1647,20 +1647,43 @@
+ }
+ 
++namespace {
++
++int s_dof_waits = -1; // DCCK shader packs: the level of the heat haze still to draw, or -1
++
+ /* The argument is a cap rather than the level to draw at, so a configuration that asks for less
+    than the map does gets less and one that asks for more does not get more. */
+-void EdDrawDOF(int level) {
++void DrawDOF(int level) {
+     int drawn_level = dof.level;
+ 
+     if (drawn_level < 0) {
+         return;
      }
  
+     if (level < drawn_level) {
+         drawn_level = level;
+     }
+ 
+     DepthOfField(dof.distance, drawn_level, dof.alpha, dof.blur);
+ }
++
++} // namespace
++
++void EdDrawDOF(int level) {
++    // DCCK shader packs: the heat haze moves the far picture but not its depth, which a pack lights by; so it waits for the pack.
++    if (dof.blur > 0 && gfx::ShaderPackOn()) {
++        s_dof_waits = level;
++        return;
++    }
++
++    DrawDOF(level);
++}
++
++void EdDrawDOFAfterPack() {
++    if (s_dof_waits >= 0) {
++        DrawDOF(s_dof_waits);
++        s_dof_waits = -1;
++    }
++}
+ 
+ namespace {
+ 
+@@ -2437,6 +2460,9 @@
+ }
+ 
+ void EdDrawOpenItemBox() {
++    if (EdItemBoxesDrawn != 0 && EdInteriorFlag == 0) { // DCCK shader packs
++        return;
++    }
+     sceVu0FVECTOR ambient;
+     sceVu0FVECTOR saved_ambient;
+ 
+--- a/port/src/game/edit_in.cpp
++++ b/port/src/game/edit_in.cpp
+@@ -52,6 +52,8 @@
+ #include "platform/input.hpp"
+ #include "rect.hpp"
+ #include "savedata.hpp"
++#include "gfx/gfx.hpp"
++#include "room_light.hpp"
+ #include "scriptinterpreter.hpp"
+ #include "snd.hpp"
+ #include "sysmes.hpp"
+@@ -1032,6 +1034,13 @@
+         TexManager.ReloadTexture(GetVif1Packet(), i + 0x32);
+         MotionParts__2[i].Draw();
+     }
++
++    if (EdDrawOffMap == 0) {
++        RoomLightTell(EdInInfo->name, InteriorParts.data(), parts_num); // DCCK shader packs: the windows and lamps
++    }
++    gfx::ShaderPackPlace room = {"interior"};
++    room.room_hour = EdGetClock();
++    gfx::ShaderPackPoint(-1.0f, room); // DCCK shader packs: the world is drawn, the HUD comes next
+ 
+     TexManager.ReloadTexture(Vif1Packet, 0x14);
+     EdDrawSysCursor(EdInInfo->event_points, 32);
+--- a/port/src/game/editloop.cpp
++++ b/port/src/game/editloop.cpp
+@@ -2328,6 +2328,25 @@
+     return drawn;
+ }
+ 
++// DCCK shader packs: this town for a pack's regions (regions.txt), the most exact name first.
++static gfx::ShaderPackPlace ShaderPackTown(int town) {
++    const char *name = "town";
++    switch (town) {
++        case TOWN_NORUNE: name = "norune town"; break;
++        case TOWN_MATATAKI: name = "matataki town"; break;
++        case TOWN_QUEENS: name = "queens town"; break;
++        case TOWN_MUSKA_LACKA: name = "muska town"; break;
++        case 14: name = "brownboo town"; break;
++        case 19: name = "harbour queens town"; break;
++        case 23: name = "yellowdrops town"; break;
++        case 50: name = "castle town"; break;
++        default: break;
++    }
++    gfx::ShaderPackPlace place;
++    std::strncpy(place.name, name, sizeof(place.name) - 1);
++    return place;
++}
++
+ /**
+  * Draws the editor's world for one frame (retail's MainDraw).
+  */
+@@ -2706,6 +2725,19 @@
+             }
+             draw_trace.Finish(GameDrawPhase::Effects, effects_start);
+         }
++
++        // DCCK shader packs: the town's item boxes are part of the world, so they are lit and fogged with it. Drawn here
++        // with or without a pack: they roll the game's dice, which co-op needs in the same order on both sides.
++        EdItemBoxesDrawn = 0;
++        if (GameMode != ED_MODE_TALK && EdDebugParamDrawOff == 0) {
++            TexManager.ReloadTexture(Vif1Packet, 20);
++            EdEventPointDraw(EditMapInfo->work.events.points, 256, NowTime);
++            EdDrawOpenItemBox();
++        }
++        EdItemBoxesDrawn = 1; // EdDrawSysCursor's calls, with the HUD, skip them
++        TownLightTell(NowEditMap, *pEditGround, EdGetClock()); // DCCK shader packs: the windows and lamps lit after dark
++        gfx::ShaderPackPoint(EdGetClock(), ShaderPackTown(NowEditMap)); // DCCK shader packs: the world is drawn, the HUD comes next
++        EdDrawDOFAfterPack();
+ 
+         const auto final_2d_start = draw_trace.Start();
+         if (GameMode == ED_MODE_EVENT) {
+--- a/port/src/game/editloop3.cpp
++++ b/port/src/game/editloop3.cpp
+@@ -1,3 +1,4 @@
++#include "gfx/gfx.hpp"
+ #include "editloop3.hpp"
+ 
+ #include <libgraph.h>
+@@ -421,7 +422,12 @@
+     return 0;
+ }
+ 
++int EdItemBoxesDrawn; // DCCK shader packs: 1 once a town has drawn its boxes with its world (EditMainDraw)
++
+ void EdEventPointDraw(ED_EVENT_POINT *points, int count, float time) {
++    if (EdItemBoxesDrawn != 0 && EdInteriorFlag == 0) { // DCCK shader packs
++        return;
++    }
+     if (EdDrawOffMap != 0) {
+         return;
+     }
+@@ -2138,6 +2144,10 @@
+     }
+ 
+     if (position[1] < -100.0f) {
++        return;
++    }
++
++    if (gfx::ShaderPackGameShadows() <= 0.5f) { // DCCK shader packs: the pack draws its own sun
+         return;
+     }
+ 
+--- a/port/src/game/mglib.cpp
++++ b/port/src/game/mglib.cpp
+@@ -1162,6 +1162,7 @@
+ void MGEndDrawShadow(u_char alpha) {
+     bool active = Draw3DShadowTargetActive();
+     Draw3DSetShadowTargetActive(false);
++    alpha = static_cast<u_char>(alpha * gfx::ShaderPackGameShadows()); // DCCK shader packs: the pack casts the sun's
+ 
+     sceGsTexa texa = mgTexa;
+     texa.AEM = 1;
+--- a/port/src/game/objanime.cpp
++++ b/port/src/game/objanime.cpp
+@@ -1,3 +1,4 @@
++#include "gfx/gfx.hpp"
+ #include "objanime.hpp"
+ 
+ #include <libvu0.h>
+@@ -498,6 +499,10 @@
+ 
+             setbilinear(1);
+             Fire.DrawFire(1, 1, camera, position, scale, fire_kind, 15.0f);
++            {
++                const float lit[3] = {position[0], position[1] + 4.0f, position[2]};
++                gfx::ShaderPackLight(lit, effect->kind == EDIT_EFFECT_CANDLE ? 0.35f : 0.35f + 0.35f * fire_kind); // DCCK shader packs: a town's fires light it
++            }
+             break;
+         }
+         case EDIT_EFFECT_SMOKE:
+--- a/port/src/game/texture.cpp
++++ b/port/src/game/texture.cpp
+@@ -375,6 +375,14 @@
+     }
+ }
+ 
++// DCCK shader packs: the towns' water, painted into their map models, by texture name (Norune's river,
++// Queens' sea and canal, Muska Lacka's pond). A shader pack draws these as water.
++bool IsWaterTexture(std::string_view name) {
++    static constexpr std::string_view kWater[] = {"e01b20", "e01b21", "e01b22", "e01b23", "e03b07",
++                                                  "e03b11", "e03b12", "e03b13", "e03b14", "e04b03"};
++    return std::find(std::begin(kWater), std::end(kWater), name) != std::end(kWater);
++}
++
+ // Ground models repeat these images across UV islands and cells. Their source edges differ, so
+ // blend a narrow indexed border into a periodic image before uploading it.
+ void MakeGroundPeriodic(std::string_view name, PortDecodedTexture &texture) {
+@@ -595,6 +603,7 @@
+         LocalizeTexture(name, decoded);
+         caption::PreparePainted(name, decoded);
+         MakeGroundPeriodic(name, decoded);
++        decoded.water = IsWaterTexture(name); // DCCK shader packs
+         DumpTexture(name, decoded);
+         if (baked) {
+             tex->clut = nullptr;
+--- a/port/src/main.cpp
++++ b/port/src/main.cpp
+@@ -464,6 +464,9 @@
+     }
+     gfx::SetPresentMode(PresentMode(after.present_mode));
+     gfx::SetAnisotropy(after.anisotropy);
++    if (after.shaders != before.shaders || after.shader_quality != before.shader_quality) {
++        gfx::SetShaderPackLook(after.shaders, after.shader_quality); // DCCK shader packs
++    }
+ #ifdef __ANDROID__
+     if (after.render_scale != before.render_scale) {
+         gfx::SetRenderScale(after.render_scale);
+@@ -694,6 +697,7 @@
+     ApplyDiscord(config);
+     GameSetPresentSettings(PresentSettings(config));
+     ConfigAddChangeHook(ApplyConfigChange);
++    gfx::SetShaderPackLook(ConfigGet().shaders, ConfigGet().shader_quality); // DCCK shader packs
+     ConfigAddChangeHook(ConfigDisplayChanged);
+     ConfigAddChangeHook(GameOptionsChanged);
+     ConfigAddChangeHook(LocalizeConfigChanged);
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -9,6 +9,7 @@
+ #include <string_view>
+ #include <vector>
+ 
++#include "gfx/gfx.hpp"
+ #include "localize/localize.hpp"
+ #include "options/menu_option.hpp"
+ #include "platform/input.hpp"
+@@ -618,6 +619,54 @@
+                                           "\"Swap Keeps Lock-On\"\nSwitching characters\nkeeps the enemy\nlocked on."),
+     OnOffRow<&Config::autosave>("game.autosave", "Autosave", "\"Autosave\"\nSaves on arriving in a\ntown or dungeon floor.")
+ };
++
++// DCCK shader packs: a look of the pack beside the game ("Off" first), and how fine it is drawn.
++int ListChoice(const std::vector<std::string> &names, const std::string &name, int otherwise) {
++    const auto at = std::ranges::find(names, name);
++    return at != names.end() ? static_cast<int>(at - names.begin()) : std::clamp(otherwise, 0, std::max(static_cast<int>(names.size()) - 1, 0));
++}
++
++int ShaderCount(const Config &) {
++    return static_cast<int>(gfx::ShaderPackStyles().size()) + 1;
++}
++
++int ShaderChoice(const Config &config) {
++    const std::vector<std::string> names = gfx::ShaderPackStyles();
++    return config.shaders == "Off" || names.empty() ? 0 : ListChoice(names, config.shaders, 1) + 1;
++}
++
++void SetShader(Config &config, int choice) {
++    const std::vector<std::string> names = gfx::ShaderPackStyles();
++    if (!names.empty()) { // no pack beside the game: the choice waits for one
++        config.shaders = choice <= 0 ? "Off" : names[std::min<size_t>(choice, names.size()) - 1];
++    }
++}
++
++std::string ShaderText(const Config &config) {
++    const std::vector<std::string> names = gfx::ShaderPackStyles();
++    const int                      choice = ShaderChoice(config);
++    return choice == 0 ? "Off" : names[static_cast<size_t>(choice) - 1];
++}
++
++int ShaderQualityCount(const Config &) {
++    return std::max(static_cast<int>(gfx::ShaderPackQualities().size()), 1);
++}
++
++int ShaderQualityChoice(const Config &config) {
++    return ListChoice(gfx::ShaderPackQualities(), config.shader_quality, 2);
++}
++
++void SetShaderQuality(Config &config, int choice) {
++    const std::vector<std::string> names = gfx::ShaderPackQualities();
++    if (choice >= 0 && choice < std::ssize(names)) {
++        config.shader_quality = names[static_cast<size_t>(choice)];
++    }
++}
++
++std::string ShaderQualityText(const Config &config) {
++    const std::vector<std::string> names = gfx::ShaderPackQualities();
++    return names.empty() ? "-" : names[static_cast<size_t>(ShaderQualityChoice(config))];
++}
+ 
+ constexpr Row kDisplayRows[] = {
+     SettingRow("video.fullscreen", "Window Mode", "\"Window Mode\"\nPlay in a window or\non the whole screen.", Two,
+@@ -648,6 +697,10 @@
+     SettingRow("video.anisotropy", "Anisotropic Filter",
+                "\"Anisotropic Filter\"\nSharper textures on\nsurfaces seen at a\nslant.", AnisotropyCount,
+                AnisotropyChoice, SetAnisotropy, nullptr, "Off|2x|4x|8x|16x"),
++    SettingRow("video.shaders", "Shaders",
++               "\"Shaders\"\nLight, shadow and air\nfor the whole world.\nOff: the game's own.", ShaderCount, ShaderChoice, SetShader, ShaderText),
++    SettingRow("video.shader_quality", "Shader Quality", "\"Shader Quality\"\nHow finely the shaders\nare drawn. Lower is\nfaster.",
++               ShaderQualityCount, ShaderQualityChoice, SetShaderQuality, ShaderQualityText),
+     GameRow<&ConfigGameOptions::soft_focus, true>("video.soft_focus", "Soft Focus", "On|Off", 0x169),
+     NamedRow<&Config::enhanced_cloth>("video.cloth", "Cloth",
+                                       "\"Cloth\"\nOriginal: the PS2's.\nEnhanced: the body no\nlonger passes through.",
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -573,6 +573,13 @@
+         return true;
+     }
+ #endif
++    if (name == "video.shaders" || name == "video.shader_quality") {
++        if (!value.is_string() || value.get<std::string>().size() > 64) {
++            return false;
++        }
++        (name == "video.shaders" ? config.shaders : config.shader_quality) = value.get<std::string>();
++        return true;
++    }
+     if (name == "video.show_fps") {
+         return ReadBool(value, config.show_fps);
+     }
+@@ -767,6 +774,8 @@
+     root["video"]["render_scale"] = Shortest(config.render_scale);
+     root["video"]["touch_overlay_opacity"] = config.touch_overlay_opacity;
+ #endif
++    root["video"]["shaders"] = config.shaders;
++    root["video"]["shader_quality"] = config.shader_quality;
+     root["video"]["show_fps"] = config.show_fps;
+     root["video"]["fps_detail"] = FpsDetailName(config.fps_detail);
+     root["video"]["detail_distance"] = Shortest(config.detail_distance);
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -56,6 +56,8 @@
+     bool interpolation = true;
+ #endif
+     gfx::RenderThreadMode render_thread = gfx::RenderThreadMode::Async;
++    std::string           shaders = "Terra Reimagined"; /**< video.shaders: the shader pack's look, "Off" the game's own picture. */
++    std::string           shader_quality = "High";    /**< video.shader_quality: a section of the pack's quality.txt. */
+     ConfigAspect          aspect = ConfigAspect::Auto;
+     float                 ui_scale = 1.0f;
+ #if defined(__ANDROID__)
+--- a/port/src/render/texture_registry.cpp
++++ b/port/src/render/texture_registry.cpp
+@@ -659,6 +659,7 @@
+         desc.format = decoded.format;
+         desc.mip_levels = static_cast<uint32_t>(decoded.levels.size());
+         desc.has_alpha = decoded.has_alpha;
++        desc.water = decoded.water; // DCCK shader packs
+         entry.texture = gfx::CreateTexture(desc);
+         entry.owns_texture = true;
+         for (size_t level = 0; entry.texture != gfx::kNullTexture && level < decoded.levels.size(); level++) {
+--- a/port/src/render/texture_registry.hpp
++++ b/port/src/render/texture_registry.hpp
+@@ -76,6 +76,7 @@
+     std::vector<std::vector<uint8_t>> levels;
+     std::array<uint32_t, 256>         palette = {};
+     bool                              four_bit = false;
++    bool                              water = false; // DCCK shader packs: a water texture (game/texture.cpp)
+ };
+ 
+ /**
+--- a/tools/kazarov/include/gfx/context.hpp
++++ b/tools/kazarov/include/gfx/context.hpp
+@@ -84,6 +84,7 @@
+     uint32_t           height = 0;
+     uint32_t           mips = 1;
+     ImageState         state;
++    bool               pack_applied = false; // a shader pack ran on it at ShaderPackPoint this frame
+ };
+ 
+ // Between operations every colour image rests readable by fragment shaders and every depth image
+@@ -423,6 +424,7 @@
+     VkFormat                      depth_format = VK_FORMAT_UNDEFINED;
+     bool                          dynamic_color_write_mask = false;
+     bool                          offscreen = false;
++    bool                          ray_query = false; // DCCK: acceleration structures + ray queries are on (raytrace.cpp)
+     bool                          triangle_fans = true;
+     bool                          separate_stencil_masks = true;
+     bool                          portability_subset = false;
+@@ -680,6 +682,46 @@
+ LogicalRect ExtendRect(LogicalRect rect, uint32_t axes, const LogicalRect &frame,
+                        const LogicalMapping &mapping);
+ 
++// shaderpack.cpp
++// Runs the loaded shader pack over source (and the depth drawn with it); returns the image to present.
++Image *ShaderPackApply(VkCommandBuffer cmd, Image &source);
++// Keeps the first perspective camera drawn to the main target in each recording (serial).
++void   ShaderPackNoteCamera(const MeshTransform &transform, uint64_t serial);
++void   ShaderPackShutdown();
++// What the last ShaderPackApply showed, if it is the pack's RGBA8 output; else nullptr.
++Image *ShaderPackShown();
++// Whether a pack is loaded (checking pack.txt for changes first).
++bool   ShaderPackActive();
++// A solid (depth-writing) mesh draw of the scene, which the shader pack draws again: from the sun for its
++// shadow map, and over the frame for its surfaces. A retained mesh's range, or immediate vertices; the
++// constants and state as the draw used them.
++struct SceneMesh {
++    MeshHandle                mesh = kNullMesh;
++    uint32_t                  first_index = 0, index_count = 0;
++    std::span<const Vertex3D> vertices;
++    std::span<const uint32_t> indices;
++    const MeshConstants      *constants = nullptr;
++    const DrawState          *state = nullptr;
++    TextureBinding            binding = {}; // for cutouts' holes in the shadow map
++};
++// ShaderPackPoint on the device thread, in a frame or replay; scene is the solid draws before it, water its
++// water (displaylist.cpp's Replay says which draws are).
++void   ExecutePackPoint(float hour, const ShaderPackPlace &place = {}, std::span<const SceneMesh> scene = {},
++                        std::span<const SceneMesh> water = {});
++// The camera this render shows the scene under (a display frame's stands between two ticks').
++void   ShaderPackCamera(const MeshTransform &transform);
++// The pack draws the game's water itself; without that the game's (or a water mod's) stays.
++bool   ShaderPackDrawsWater();
++// The mesh's texture has holes (leaves, fences, grass).
++bool   SceneMeshCutout(const SceneMesh &mesh);
++// Where a binding's texels are in the bindless array; false when a shader cannot reach them.
++bool   BindingSlots(const TextureBinding &binding, uint32_t &texture, uint32_t &palette, uint32_t &sampler, bool &texa);
++// raytrace.cpp (when g.ray_query): this frame's scene as an acceleration structure in the pack's world
++// (clip_to_world takes a draw's clip space there), for packs' ray queries. RayTraceScene is the last one built.
++void   RayTraceBuild(VkCommandBuffer cmd, std::span<const SceneMesh> scene, const double clip_to_world[16]);
++VkAccelerationStructureKHR RayTraceScene();
++void   RayTraceShutdown();
++
+ // readback.cpp
+ void RecordDepthQueries(VkCommandBuffer cmd);
+ void HarvestDepthQueries(Frame &frame);
+--- a/tools/kazarov/include/gfx/displaylist.hpp
++++ b/tools/kazarov/include/gfx/displaylist.hpp
+@@ -138,8 +138,16 @@
+     LogicalRect source;
+ };
+ 
++/**
++ * One ShaderPackPoint call: the shader pack runs on the main target where the entry stands.
++ */
++struct PackPointEntry {
++    float           hour;
++    ShaderPackPlace place;
++};
++
+ using Entry = std::variant<Draw2DEntry, MeshEntry, ClearEntry, TargetEntry, CopyEntry, UpdateTextureEntry,
+-                           UpdateMeshEntry, ReadDepthEntry, DepthPlanesEntry, DepthCopyEntry>;
++                           UpdateMeshEntry, ReadDepthEntry, DepthPlanesEntry, DepthCopyEntry, PackPointEntry>;
+ 
+ struct MeshRecord {
+     InterpKey key = 0;
+--- a/tools/kazarov/include/gfx/gfx.hpp
++++ b/tools/kazarov/include/gfx/gfx.hpp
+@@ -277,6 +277,7 @@
+     // same draws. 0 for the image's own width or height.
+     uint32_t logical_width = 0;
+     uint32_t logical_height = 0;
++    bool     water = false; // DCCK shader packs: draws with this texture are water (the game's names say so)
+ };
+ 
+ struct TextureInfo {
+@@ -800,6 +801,35 @@
+ bool BlitTexture(TextureHandle src, Rect src_rect, TextureHandle dst, Rect dst_rect, Filter filter);
+ // The main target's logical 640x480, as drawn so far this frame, stretched over all of dst.
+ bool SnapshotFrame(TextureHandle dst);
++// The 3D scene is drawn: a loaded shader pack runs on the main target here, so the HUD drawn after
++// stays untouched. Frames that never call it get the pack over the whole image when presented.
++// hour: the clock outdoors (0-24, sets the sun and sky light); negative underground or indoors.
++// place: where this is, for a pack's regions ("norune town", most exact name first), and the weather there.
++struct ShaderPackPlace {
++    char  name[32] = {};
++    float overcast = 0.0f, rain = 0.0f, snow = 0.0f, sand = 0.0f;
++    float room_hour = -1.0f; // in a house: the clock outside its windows (0-24)
++};
++void ShaderPackPoint(float hour = -1.0f, const ShaderPackPlace &place = {});
++bool ShaderPackOn(); // a pack is loaded and its look is not "Off"
++// The pack's look (a file of its styles folder, "Off": the game as it is) and quality (a section of quality.txt).
++void                     SetShaderPackLook(const std::string &style, const std::string &quality);
++std::vector<std::string> ShaderPackStyles(); // in the pack folder, by name
++std::vector<std::string> ShaderPackQualities();
++// One parameter by hand, over style and region (the console): false when the pack has none of that name.
++bool ShaderPackTweak(const std::string &name, const std::vector<float> &values);
++// How much of the game's own projected shadows to draw: 0 where the pack casts the sun's.
++float ShaderPackGameShadows();
++// DCCK: a light in the world this tick (world units; a dungeon's torch), for shader packs' dc_lights.
++void ShaderPackLight(const float world[3], float strength = 1.0f, float r = 1.0f, float g = 0.55f, float b = 0.24f,
++                     const float *facing = nullptr); // facing: a window, which shines only that way
++// DCCK: where the hero stands this tick (world units), for a pack to light the dark around them (dc_lights, dc_light_color.w 5).
++void ShaderPackHero(const float world[3]);
++// DCCK: a window pane of the room this tick (world units): its middle, the way it faces (into the room), half its size.
++struct ShaderPackPane {
++    float at[3], half_width, facing[3], half_height;
++};
++void ShaderPackWindow(const ShaderPackPane &pane);
+ 
+ // ---- Readback --------------------------------------------------------------------------------
+ 
+--- a/tools/kazarov/src/cpp/gfx/displaylist.cpp
++++ b/tools/kazarov/src/cpp/gfx/displaylist.cpp
+@@ -782,6 +782,7 @@
+     std::vector<Prog0Constants>                                    prog0;
+     std::vector<int32_t>                                           palette_index; // per record, into palettes, or -1
+     std::vector<Prog0Palette>                                      palettes;
++    std::vector<Mat4>                                              views; // the list's cameras as this render has them
+ 
+     // Empties every container, so a reused Overrides holds nothing from its previous frame.
+     void Clear() {
+@@ -794,6 +795,7 @@
+         prog0_index.clear();
+         prog0.clear();
+         palette_index.clear();
++        views.clear();
+         palettes.clear();
+     }
+ };
+@@ -1087,6 +1089,7 @@
+     }
+ 
+     MoveSprites(list, views, moved, out);
++    out.views = views;
+     for (const auto &pair : cache.draws_2d) {
+         const auto           &draw = std::get<Draw2DEntry>(list.entries[pair[0]]);
+         const auto           &before = std::get<Draw2DEntry>(previous.entries[pair[1]]);
+@@ -1499,6 +1502,7 @@
+     std::fclose(file);
+ }
+ 
++
+ void Replay(const DisplayList &list, bool canonical, const Overrides *overrides, bool host = false,
+             bool tint = false, InterpKey suppressed_2d_key = 0) {
+     AssertDeviceThread(__func__);
+@@ -1518,6 +1522,8 @@
+     if (canonical && ReplayBucketsEnabled()) {
+         buckets.emplace();
+     }
++    // The scene's solid meshes and its water so far, for a shader pack at its PackPointEntry.
++    std::vector<SceneMesh> scene, water;
+     for (const Entry &entry : list.entries) {
+         tls.interpolation_tint = 0;
+         std::visit(
+@@ -1552,6 +1558,36 @@
+                 } else if constexpr (std::is_same_v<T, MeshEntry>) {
+                     if (tint && !canonical && CurrentRenderTarget() == kMainTarget) {
+                         tls.interpolation_tint = MeshTint(e, list, overrides);
++                    }
++                    // For a shader pack. Depth-writing draws are the solid ones: the game sets blend and alpha test on
++                    // nearly everything. Water: the game's rippling surfaces, drawn over a copy of the frame
++                    // (kMeshScreenUv), model parts with a texture the game marks as water (TextureDesc::water), and
++                    // what the Water Remaster mod draws. Solid water is a surface too.
++                    // shortcut: skinned (prog0) draws are left out, they need the game's own vertex program.
++                    const MeshConstants *drawn = overrides != nullptr && overrides->index[e.record] >= 0
++                                                     ? &overrides->constants[overrides->index[e.record]] : &e.constants;
++                    const Texture *pack_texture = e.binding.texture != kNullTexture ? LookupTexture(e.binding.texture) : nullptr;
++                    const bool     is_water = ((drawn->flags & kMeshScreenUv) != 0 && !e.state.depth_write) ||
++                                          (drawn->flags & 1u << 26) != 0 || (pack_texture != nullptr && pack_texture->desc.water);
++                    if (e.prog0 < 0 && (e.state.depth_write || is_water) && CurrentRenderTarget() == kMainTarget) {
++                        SceneMesh mesh;
++                        mesh.mesh = e.mesh;
++                        mesh.first_index = e.first_index;
++                        mesh.index_count = e.index_count;
++                        mesh.indices = e.indices;
++                        mesh.constants = drawn;
++                        mesh.state = &e.state;
++                        mesh.binding = e.binding;
++                        mesh.vertices = e.vertices;
++                        if (e.mesh == kNullMesh && overrides != nullptr && overrides->vertex_index[e.record] >= 0) {
++                            mesh.vertices = overrides->vertices[overrides->vertex_index[e.record]];
++                        }
++                        if (is_water) {
++                            water.push_back(mesh);
++                        }
++                        if (e.state.depth_write) {
++                            scene.push_back(mesh);
++                        }
+                     }
+                     const MeshConstants *constants = &e.constants;
+                     if (overrides != nullptr && overrides->index[e.record] >= 0) {
+@@ -1604,6 +1640,20 @@
+                     ExecuteDepthPlanes(e.planes, e.quad, GrabbedBinding(e.binding, canonical), e.state);
+                 } else if constexpr (std::is_same_v<T, DepthCopyEntry>) {
+                     ExecuteDepthCopy(e.source);
++                } else if constexpr (std::is_same_v<T, PackPointEntry>) {
++                    // The first perspective draw's camera is the scene's, as this render has it.
++                    for (const MeshRecord &record : list.records) {
++                        if (record.has_transform && record.projection[11] == 1.0f) {
++                            MeshTransform seen = IdentityMeshTransform();
++                            const Mat4   &view = overrides != nullptr && record.camera < overrides->views.size()
++                                                     ? overrides->views[record.camera] : list.cameras[record.camera];
++                            std::memcpy(seen.projection, record.projection.data(), sizeof(seen.projection));
++                            std::memcpy(seen.view, view.data(), sizeof(seen.view));
++                            ShaderPackCamera(seen);
++                            break;
++                        }
++                    }
++                    ExecutePackPoint(e.hour, e.place, scene, water);
+                 } else if constexpr (std::is_same_v<T, TargetEntry>) {
+                     // A display replay draws into a target's twin, leaving the canonical contents for later ticks.
+                     TextureHandle target = e.target;
+--- a/tools/kazarov/src/cpp/gfx/draw.cpp
++++ b/tools/kazarov/src/cpp/gfx/draw.cpp
+@@ -1636,6 +1636,32 @@
+     }
+ }
+ 
++bool BindingSlots(const TextureBinding &binding, uint32_t &texture, uint32_t &palette, uint32_t &sampler, bool &texa) {
++    if (!g.bindless || binding.texture == kNullTexture || binding.texture == kMainTarget || binding.texture == kPreviousFrame) {
++        return false;
++    }
++    Texture *from = LookupTexture(binding.texture);
++    if (from == nullptr || from->render_target) {
++        return false;
++    }
++    texture = binding.texture & kSlotMask;
++    palette = 0;
++    texa = false;
++    if (from->desc.format == TextureFormat::Index8) {
++        Texture *colours = LookupTexture(binding.palette);
++        if (colours == nullptr) {
++            return false;
++        }
++        colours->last_draw_use = g.frame_serial;
++        palette = binding.palette & kSlotMask;
++    } else {
++        texa = !from->desc.has_alpha || binding.ignore_alpha;
++    }
++    from->last_draw_use = g.frame_serial;
++    sampler = SamplerIndex(palette != 0 ? Filter::Nearest : Filter::Linear, binding.wrap_u, binding.wrap_v);
++    return true;
++}
++
+ } // namespace detail
+ 
+ using namespace detail;
+@@ -2168,6 +2194,9 @@
+             entry.state = state;
+             RecordMesh(std::move(entry), transform, prog0, palette);
+         }
++        if (transform != nullptr && g.record_target == kMainTarget) {
++            ShaderPackNoteCamera(*transform, g.list_serial);
++        }
+         return;
+     }
+     auto work = [&] {
+@@ -2238,6 +2267,9 @@
+             entry.indices.assign(indices.begin(), indices.end());
+             RecordMesh(std::move(entry), transform, prog0, palette);
+         }
++        if (transform != nullptr && g.record_target == kMainTarget) {
++            ShaderPackNoteCamera(*transform, g.list_serial);
++        }
+         return;
+     }
+     auto work = [&] {
+--- a/tools/kazarov/src/cpp/gfx/memory.cpp
++++ b/tools/kazarov/src/cpp/gfx/memory.cpp
+@@ -111,6 +111,14 @@
+     VkMemoryAllocateInfo info = {};
+     info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+     info.pNext = dedicated_image != VK_NULL_HANDLE ? &dedicated : nullptr;
++    // DCCK: with ray tracing on, any buffer may need its device address (acceleration structure inputs).
++    VkMemoryAllocateFlagsInfo address_flags = {};
++    address_flags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
++    address_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
++    if (g.ray_query) {
++        address_flags.pNext = info.pNext;
++        info.pNext = &address_flags;
++    }
+     info.allocationSize = size;
+     info.memoryTypeIndex = type;
+     *mapped = nullptr;
+--- a/tools/kazarov/src/cpp/gfx/readback.cpp
++++ b/tools/kazarov/src/cpp/gfx/readback.cpp
+@@ -209,7 +209,8 @@
+             Error("ReadbackFrame inside a frame");
+             return;
+         }
+-        Image &image = g.presented_display ? g.display_color : PreviousMainColor();
++        Image *packed = ShaderPackShown();
++        Image &image = packed ? *packed : g.presented_display ? g.display_color : PreviousMainColor();
+         width = image.width;
+         height = image.height;
+         read = ReadImage(image, 4, rgba);
+@@ -227,6 +228,9 @@
+             return;
+         }
+         Image *image = ColorImageOf(handle);
++        if (handle == kPreviousFrame && ShaderPackShown() != nullptr) {
++            image = ShaderPackShown(); // the frame as the shader pack showed it
++        }
+         if (image == nullptr) {
+             Error("ReadbackTexture: no texture %#x", handle);
+             return;
+--- a/tools/kazarov/src/cpp/gfx/renderer.cpp
++++ b/tools/kazarov/src/cpp/gfx/renderer.cpp
+@@ -563,6 +563,47 @@
+             kz::Logf(kz::LogLevel::Info, "gfx", "perf: no {}", VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+             g.perf.stats.clear();
+         }
++    }
++
 +    // DCCK: optional ray tracing for shader packs (raytrace.cpp): acceleration structures and ray queries where
 +    // the device has them. KZ_RAYTRACING=0 leaves them off.
 +    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration = {};
@@ -43,11 +810,9 @@
 +        }
 +        kz::Logf(kz::LogLevel::Info, "Vulkan", "ray tracing: {}",
 +                 g.ray_query ? "on" : wanted ? "not offered by this device" : "off (KZ_RAYTRACING=0)");
-+    }
-+
+     }
+ 
      VkDeviceCreateInfo info = {};
-     info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-     info.pNext = &features;
 @@ -1386,7 +1427,8 @@
                                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
      for (Image *depth : {&g.main_depth, &g.display_depth}) {
@@ -118,23 +883,6 @@
              presented = true;
              return;
          }
---- a/tools/kazarov/src/cpp/gfx/memory.cpp
-+++ b/tools/kazarov/src/cpp/gfx/memory.cpp
-@@ -111,6 +111,14 @@
-     VkMemoryAllocateInfo info = {};
-     info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-     info.pNext = dedicated_image != VK_NULL_HANDLE ? &dedicated : nullptr;
-+    // DCCK: with ray tracing on, any buffer may need its device address (acceleration structure inputs).
-+    VkMemoryAllocateFlagsInfo address_flags = {};
-+    address_flags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
-+    address_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
-+    if (g.ray_query) {
-+        address_flags.pNext = info.pNext;
-+        info.pNext = &address_flags;
-+    }
-     info.allocationSize = size;
-     info.memoryTypeIndex = type;
-     *mapped = nullptr;
 --- a/tools/kazarov/src/cpp/gfx/resources.cpp
 +++ b/tools/kazarov/src/cpp/gfx/resources.cpp
 @@ -995,7 +995,10 @@
@@ -149,319 +897,3 @@
                                     false);
          UploadToBuffer(mesh, 0, vertices.data(), vertex_bytes);
          UploadToBuffer(mesh, vertex_bytes, indices.data(), index_bytes);
---- a/tools/kazarov/src/cpp/gfx/draw.cpp
-+++ b/tools/kazarov/src/cpp/gfx/draw.cpp
-@@ -2168,6 +2168,9 @@
-             entry.state = state;
-             RecordMesh(std::move(entry), transform, prog0, palette);
-         }
-+        if (transform != nullptr && g.record_target == kMainTarget) {
-+            ShaderPackNoteCamera(*transform, g.list_serial);
-+        }
-         return;
-     }
-     auto work = [&] {
-@@ -2238,6 +2241,9 @@
-             entry.indices.assign(indices.begin(), indices.end());
-             RecordMesh(std::move(entry), transform, prog0, palette);
-         }
-+        if (transform != nullptr && g.record_target == kMainTarget) {
-+            ShaderPackNoteCamera(*transform, g.list_serial);
-+        }
-         return;
-     }
-     auto work = [&] {
---- a/tools/kazarov/src/cpp/gfx/readback.cpp
-+++ b/tools/kazarov/src/cpp/gfx/readback.cpp
-@@ -209,7 +209,8 @@
-             Error("ReadbackFrame inside a frame");
-             return;
-         }
--        Image &image = g.presented_display ? g.display_color : PreviousMainColor();
-+        Image *packed = ShaderPackShown();
-+        Image &image = packed ? *packed : g.presented_display ? g.display_color : PreviousMainColor();
-         width = image.width;
-         height = image.height;
-         read = ReadImage(image, 4, rgba);
-@@ -227,6 +228,9 @@
-             return;
-         }
-         Image *image = ColorImageOf(handle);
-+        if (handle == kPreviousFrame && ShaderPackShown() != nullptr) {
-+            image = ShaderPackShown(); // the frame as the shader pack showed it
-+        }
-         if (image == nullptr) {
-             Error("ReadbackTexture: no texture %#x", handle);
-             return;
---- a/tools/kazarov/src/cpp/gfx/displaylist.cpp
-+++ b/tools/kazarov/src/cpp/gfx/displaylist.cpp
-@@ -1499,6 +1499,7 @@
-     std::fclose(file);
- }
- 
-+
- void Replay(const DisplayList &list, bool canonical, const Overrides *overrides, bool host = false,
-             bool tint = false, InterpKey suppressed_2d_key = 0) {
-     AssertDeviceThread(__func__);
-@@ -1518,6 +1519,8 @@
-     if (canonical && ReplayBucketsEnabled()) {
-         buckets.emplace();
-     }
-+    // The scene's solid meshes and its water so far, for a shader pack at its PackPointEntry.
-+    std::vector<SceneMesh> scene, water;
-     for (const Entry &entry : list.entries) {
-         tls.interpolation_tint = 0;
-         std::visit(
-@@ -1568,6 +1571,33 @@
-                         palette = &overrides->palettes[static_cast<size_t>(overrides->palette_index[e.record])];
-                     }
-                     TextureBinding binding = GrabbedBinding(e.binding, canonical);
-+                    // Depth-writing draws are the solid ones: the game sets blend and alpha test on nearly everything.
-+                    // shortcut: skinned (prog0) draws are left out (they need the game's own vertex program), and
-+                    // cutouts cast their whole quad as a shadow (that needs their textures).
-+                    // Water: the game's rippling surfaces, drawn over a copy of the frame (kMeshScreenUv), and model
-+                    // parts with a texture the game marks as water (TextureDesc::water). Solid water is a surface too.
-+                    const Texture *texture = binding.texture != kNullTexture ? LookupTexture(binding.texture) : nullptr;
-+                    const bool     is_water = ((constants->flags & kMeshScreenUv) != 0 && !e.state.depth_write) ||
-+                                          (texture != nullptr && texture->desc.water);
-+                    if (prog0 == nullptr && (e.state.depth_write || is_water) && CurrentRenderTarget() == kMainTarget) {
-+                        SceneMesh mesh;
-+                        mesh.mesh = e.mesh;
-+                        mesh.first_index = e.first_index;
-+                        mesh.index_count = e.index_count;
-+                        mesh.indices = e.indices;
-+                        mesh.constants = constants;
-+                        mesh.state = &e.state;
-+                        mesh.vertices = e.vertices;
-+                        if (e.mesh == kNullMesh && overrides != nullptr && overrides->vertex_index[e.record] >= 0) {
-+                            mesh.vertices = overrides->vertices[overrides->vertex_index[e.record]];
-+                        }
-+                        if (is_water) {
-+                            water.push_back(mesh);
-+                        }
-+                        if (e.state.depth_write) {
-+                            scene.push_back(mesh);
-+                        }
-+                    }
-                     if (e.mesh != kNullMesh) {
-                         if (prog0 != nullptr) {
-                             DrawMeshProg0(e.mesh, e.first_index, e.index_count, *constants, *prog0, binding, e.state,
-@@ -1604,6 +1634,8 @@
-                     ExecuteDepthPlanes(e.planes, e.quad, GrabbedBinding(e.binding, canonical), e.state);
-                 } else if constexpr (std::is_same_v<T, DepthCopyEntry>) {
-                     ExecuteDepthCopy(e.source);
-+                } else if constexpr (std::is_same_v<T, PackPointEntry>) {
-+                    ExecutePackPoint(e.hour, scene, water);
-                 } else if constexpr (std::is_same_v<T, TargetEntry>) {
-                     // A display replay draws into a target's twin, leaving the canonical contents for later ticks.
-                     TextureHandle target = e.target;
---- a/tools/kazarov/include/gfx/context.hpp
-+++ b/tools/kazarov/include/gfx/context.hpp
-@@ -84,6 +84,7 @@
-     uint32_t           height = 0;
-     uint32_t           mips = 1;
-     ImageState         state;
-+    bool               pack_applied = false; // a shader pack ran on it at ShaderPackPoint this frame
- };
- 
- // Between operations every colour image rests readable by fragment shaders and every depth image
-@@ -423,6 +424,7 @@
-     VkFormat                      depth_format = VK_FORMAT_UNDEFINED;
-     bool                          dynamic_color_write_mask = false;
-     bool                          offscreen = false;
-+    bool                          ray_query = false; // DCCK: acceleration structures + ray queries are on (raytrace.cpp)
-     bool                          triangle_fans = true;
-     bool                          separate_stencil_masks = true;
-     bool                          portability_subset = false;
-@@ -680,6 +682,36 @@
- LogicalRect ExtendRect(LogicalRect rect, uint32_t axes, const LogicalRect &frame,
-                        const LogicalMapping &mapping);
- 
-+// shaderpack.cpp
-+// Runs the loaded shader pack over source (and the depth drawn with it); returns the image to present.
-+Image *ShaderPackApply(VkCommandBuffer cmd, Image &source);
-+// Keeps the first perspective camera drawn to the main target in each recording (serial).
-+void   ShaderPackNoteCamera(const MeshTransform &transform, uint64_t serial);
-+void   ShaderPackShutdown();
-+// What the last ShaderPackApply showed, if it is the pack's RGBA8 output; else nullptr.
-+Image *ShaderPackShown();
-+// Whether a pack is loaded (checking pack.txt for changes first).
-+bool   ShaderPackActive();
-+// A solid (depth-writing) mesh draw of the scene, which the shader pack draws again: from the sun for its
-+// shadow map, and over the frame for its surfaces. A retained mesh's range, or immediate vertices; the
-+// constants and state as the draw used them.
-+struct SceneMesh {
-+    MeshHandle                mesh = kNullMesh;
-+    uint32_t                  first_index = 0, index_count = 0;
-+    std::span<const Vertex3D> vertices;
-+    std::span<const uint32_t> indices;
-+    const MeshConstants      *constants = nullptr;
-+    const DrawState          *state = nullptr;
-+};
-+// ShaderPackPoint on the device thread, in a frame or replay; scene is the solid draws before it, water its
-+// water (displaylist.cpp's Replay says which draws are).
-+void   ExecutePackPoint(float hour, std::span<const SceneMesh> scene = {}, std::span<const SceneMesh> water = {});
-+// raytrace.cpp (when g.ray_query): this frame's scene as an acceleration structure in the pack's world
-+// (clip_to_world takes a draw's clip space there), for packs' ray queries. RayTraceScene is the last one built.
-+void   RayTraceBuild(VkCommandBuffer cmd, std::span<const SceneMesh> scene, const double clip_to_world[16]);
-+VkAccelerationStructureKHR RayTraceScene();
-+void   RayTraceShutdown();
-+
- // readback.cpp
- void RecordDepthQueries(VkCommandBuffer cmd);
- void HarvestDepthQueries(Frame &frame);
---- a/tools/kazarov/include/gfx/displaylist.hpp
-+++ b/tools/kazarov/include/gfx/displaylist.hpp
-@@ -138,8 +138,15 @@
-     LogicalRect source;
- };
- 
-+/**
-+ * One ShaderPackPoint call: the shader pack runs on the main target where the entry stands.
-+ */
-+struct PackPointEntry {
-+    float hour;
-+};
-+
- using Entry = std::variant<Draw2DEntry, MeshEntry, ClearEntry, TargetEntry, CopyEntry, UpdateTextureEntry,
--                           UpdateMeshEntry, ReadDepthEntry, DepthPlanesEntry, DepthCopyEntry>;
-+                           UpdateMeshEntry, ReadDepthEntry, DepthPlanesEntry, DepthCopyEntry, PackPointEntry>;
- 
- struct MeshRecord {
-     InterpKey key = 0;
---- a/tools/kazarov/include/gfx/gfx.hpp
-+++ b/tools/kazarov/include/gfx/gfx.hpp
-@@ -277,6 +277,7 @@
-     // same draws. 0 for the image's own width or height.
-     uint32_t logical_width = 0;
-     uint32_t logical_height = 0;
-+    bool     water = false; // DCCK shader packs: draws with this texture are water (the game's names say so)
- };
- 
- struct TextureInfo {
-@@ -800,6 +801,12 @@
- bool BlitTexture(TextureHandle src, Rect src_rect, TextureHandle dst, Rect dst_rect, Filter filter);
- // The main target's logical 640x480, as drawn so far this frame, stretched over all of dst.
- bool SnapshotFrame(TextureHandle dst);
-+// The 3D scene is drawn: a loaded shader pack runs on the main target here, so the HUD drawn after
-+// stays untouched. Frames that never call it get the pack over the whole image when presented.
-+// hour: the clock outdoors (0-24, sets the sun and sky light); negative underground or indoors.
-+void ShaderPackPoint(float hour = -1.0f);
-+// DCCK: a light in the world this tick (world units; a dungeon's torch), for shader packs' dc_lights.
-+void ShaderPackLight(const float world[3]);
- 
- // ---- Readback --------------------------------------------------------------------------------
- 
---- a/port/src/game/dun/gameloop.cpp
-+++ b/port/src/game/dun/gameloop.cpp
-@@ -2546,6 +2546,8 @@
-             MGSetGsZBUF(nullptr);
-         }
- 
-+        gfx::ShaderPackPoint(); // DCCK shader packs: the world is drawn, the HUD comes next
-+
-         if (rogoSwitch2 == 1 && BtEventInfo.floor_title_off == 0) {
-             TEX_Floor1 = TexManager.GetTexture(floor_name, -1);
-             TexManager.ReloadTexture(Vif1Packet, 8);
-@@ -2605,6 +2607,8 @@
-         setbilinear(1);
-     }
- 
-+    gfx::ShaderPackPoint(); // DCCK shader packs: events skip the block above; a no-op when it already ran
-+
-     if (MonstorNameOff == 0) {
-         MonsterNameDraw();
-     }
---- a/port/src/game/editloop.cpp
-+++ b/port/src/game/editloop.cpp
-@@ -2690,6 +2690,8 @@
-             draw_trace.Finish(GameDrawPhase::Effects, effects_start);
-         }
- 
-+        gfx::ShaderPackPoint(EdGetClock()); // DCCK shader packs: the world is drawn, the HUD comes next
-+
-         const auto final_2d_start = draw_trace.Start();
-         if (GameMode == ED_MODE_EVENT) {
-             EdEventSpriteDraw();
---- a/port/src/game/edit_in.cpp
-+++ b/port/src/game/edit_in.cpp
-@@ -52,6 +52,7 @@
- #include "platform/input.hpp"
- #include "rect.hpp"
- #include "savedata.hpp"
-+#include "gfx/gfx.hpp"
- #include "scriptinterpreter.hpp"
- #include "snd.hpp"
- #include "sysmes.hpp"
-@@ -1025,6 +1026,8 @@
-         MotionParts__2[i].Draw();
-     }
- 
-+    gfx::ShaderPackPoint(); // DCCK shader packs: the world is drawn, the HUD comes next
-+
-     TexManager.ReloadTexture(Vif1Packet, 0x14);
-     EdDrawSysCursor(EdInInfo->event_points, 32);
- 
---- a/port/src/game/dungeonmap.cpp
-+++ b/port/src/game/dungeonmap.cpp
-@@ -905,6 +905,7 @@
-             this->fire.pos[2] = 10.0f * world_z;
-             this->fire.pos[3] = 1.0f;
-             this->fire.DrawFire(1, 1, camera, frame_pos, 1.0f, param, 15.0f);
-+            gfx::ShaderPackLight(this->fire.pos); // DCCK shader packs: the torch lights the scene
- 
-             // The crackle comes from the fire that is nearest to the camera.
-             dist = DistVector(cam_pos, fire_pos);
-@@ -1007,6 +1008,7 @@
-                         this->fire.pos[2] = 10.0f * rot_z;
-                         this->fire.pos[3] = 1.0f;
-                         this->fire.DrawFire(1, 1, camera, frame_pos, 1.0f, param, 15.0f);
-+                        gfx::ShaderPackLight(this->fire.pos); // DCCK shader packs: the torch lights the scene
- 
-                         // The crackle comes from the fire that is nearest to the camera.
-                         dist = DistVector(cam_near, fire_pos);
---- a/port/src/game/texture.cpp
-+++ b/port/src/game/texture.cpp
-@@ -375,6 +375,14 @@
-     }
- }
- 
-+// DCCK shader packs: the towns' water, painted into their map models, by texture name (Norune's river,
-+// Queens' sea and canal, Muska Lacka's pond). A shader pack draws these as water.
-+bool IsWaterTexture(std::string_view name) {
-+    static constexpr std::string_view kWater[] = {"e01b20", "e01b21", "e01b22", "e01b23", "e03b07",
-+                                                  "e03b11", "e03b12", "e03b13", "e03b14", "e04b03"};
-+    return std::find(std::begin(kWater), std::end(kWater), name) != std::end(kWater);
-+}
-+
- // Ground models repeat these images across UV islands and cells. Their source edges differ, so
- // blend a narrow indexed border into a periodic image before uploading it.
- void MakeGroundPeriodic(std::string_view name, PortDecodedTexture &texture) {
-@@ -595,6 +603,7 @@
-         LocalizeTexture(name, decoded);
-         caption::PreparePainted(name, decoded);
-         MakeGroundPeriodic(name, decoded);
-+        decoded.water = IsWaterTexture(name); // DCCK shader packs
-         DumpTexture(name, decoded);
-         if (baked) {
-             tex->clut = nullptr;
---- a/port/src/render/texture_registry.hpp
-+++ b/port/src/render/texture_registry.hpp
-@@ -76,6 +76,7 @@
-     std::vector<std::vector<uint8_t>> levels;
-     std::array<uint32_t, 256>         palette = {};
-     bool                              four_bit = false;
-+    bool                              water = false; // DCCK shader packs: a water texture (game/texture.cpp)
- };
- 
- /**
---- a/port/src/render/texture_registry.cpp
-+++ b/port/src/render/texture_registry.cpp
-@@ -659,6 +659,7 @@
-         desc.format = decoded.format;
-         desc.mip_levels = static_cast<uint32_t>(decoded.levels.size());
-         desc.has_alpha = decoded.has_alpha;
-+        desc.water = decoded.water; // DCCK shader packs
-         entry.texture = gfx::CreateTexture(desc);
-         entry.owns_texture = true;
-         for (size_t level = 0; entry.texture != gfx::kNullTexture && level < decoded.levels.size(); level++) {

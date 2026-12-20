@@ -1,0 +1,25 @@
+# A storybook: coloured light in the air, lights that wander after dark.
+mist *1.5
+shafts *1.5
+air *1.4
+air_tint *1.02 *0.95 *1.10
+golden 1.35 0.72 0.55
+moon *1.2
+moon_tint 0.72 0.78 1.30
+ambient_tint *1.02 *0.97 *1.08
+fireflies *2.2
+dust *1.8
+glow *1.7
+glow_from *0.8
+moon_glow 1.0
+stars 0.8
+horizon 1.2
+torch_glow *1.5
+saturation 1.05
+vibrance 0.22
+shadow_tone 1.01 0.98 1.07
+light_tone 1.03 1.0 0.99
+contrast *0.5
+[dungeon]
+fireflies 0.5
+firefly_tint 0.65 0.60 1.0

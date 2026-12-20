@@ -177,8 +177,8 @@ void RayTraceBuild(VkCommandBuffer cmd, std::span<const SceneMesh> scene, const 
     items.reserve(scene.size());
     VkDeviceSize immediate_bytes = 0;
     for (const SceneMesh &mesh : scene) {
-        if (mesh.constants == nullptr) {
-            continue;
+        if (mesh.constants == nullptr || SceneMeshCutout(mesh)) {
+            continue; // leaves and fences would stand as solid cards; the shadow map has their holes
         }
         Item item = {};
         item.mesh = &mesh;
@@ -257,7 +257,6 @@ void RayTraceBuild(VkCommandBuffer cmd, std::span<const SceneMesh> scene, const 
         VkAccelerationStructureGeometryKHR &geometry = geometries[i];
         geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
         geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-        // shortcut: every draw is opaque, cutouts (leaves, fences) included, as the shadow map treats them.
         geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
         VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometry.geometry.triangles;
         triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
