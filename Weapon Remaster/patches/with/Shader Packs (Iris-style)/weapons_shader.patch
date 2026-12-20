@@ -1,0 +1,8 @@
+--- a/tools/kazarov/src/cpp/gfx/shaderpack.cpp
++++ b/tools/kazarov/src/cpp/gfx/shaderpack.cpp
+@@ -2090,4 +2090,5 @@
++    SetWeaponPacked(ShaderPackActive()); // Weapon Remaster mod
+     if (g.target != kMainTarget || !ShaderPackActive()) {
+         return;
+     }
+     // Testing: KZ_SHADERPACK_HOUR pins the clock outdoors.

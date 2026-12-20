@@ -1,0 +1,3129 @@
+[
+ {
+  "id": "c01w00",
+  "character": "Toan",
+  "name": "Dagger (broken)",
+  "item": 257,
+  "original_model": "commenu/weapon/c01w00.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w00.gltf",
+   "dun/item/main_wep/c01w00.gltf",
+   "commenu/c01wtes.assets/c01w00.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w00_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 130,
+  "approach": "The Dagger after its last fight: point gone, edge chipped, cracks running through a dull blade.",
+  "remaster": "weapons/c01w00.dcw",
+  "triangles": [
+   4632,
+   1472,
+   519
+  ],
+  "pictures": "weapons/c01w00_a.bct, c01w00_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w00.jpg)"
+ },
+ {
+  "id": "c01w01",
+  "character": "Toan",
+  "name": "Dagger",
+  "item": 258,
+  "original_model": "commenu/weapon/c01w01.chr",
+  "other_copies": [
+   "rmdat/rmdat6.pak.assets/c01w01.gltf",
+   "rmdat/rmdat8.pak.assets/c01w01.gltf",
+   "normalized/rmdat/rmdat6.pak.assets/c01w01.gltf",
+   "normalized/rmdat/rmdat8.pak.assets/c01w01.gltf",
+   "gedit/e01/chara/c01w01.gltf",
+   "gedit/e01/chara/c01w01.pac.assets/c01w01.gltf",
+   "dun/mainchara/c01w.pac.assets/c01w01.gltf",
+   "dun/item/main_wep/c01w01.gltf",
+   "dun/evnt_btl/eb00.pac.assets/c01w01.gltf",
+   "commenu/c01wtes.assets/c01w01.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w01_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 110,
+  "approach": "Curved hunting blade with a horned back, steel guard with round studs, leather grip, red stone in the pommel.",
+  "remaster": "weapons/c01w01.dcw",
+  "triangles": [
+   4328,
+   1496,
+   499
+  ],
+  "pictures": "weapons/c01w01_a.bct, c01w01_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w01.jpg)"
+ },
+ {
+  "id": "c01w02",
+  "character": "Toan",
+  "name": "Baselard",
+  "item": 259,
+  "original_model": "commenu/weapon/c01w02.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w02.gltf",
+   "dun/item/main_wep/c01w02.gltf",
+   "dun/evnt_btl/eb00.pac.assets/c01w02.gltf",
+   "commenu/c01wtes.assets/c01w02.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w02_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 145,
+  "approach": "Long pale blade with a hooked back, blue cord grip, faceted pommel with a blue cloth tied behind it.",
+  "remaster": "weapons/c01w02.dcw",
+  "triangles": [
+   3996,
+   1244,
+   430
+  ],
+  "pictures": "weapons/c01w02_a.bct, c01w02_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w02.jpg)"
+ },
+ {
+  "id": "c01w03",
+  "character": "Toan",
+  "name": "Gladius",
+  "item": 260,
+  "original_model": "commenu/weapon/c01w03.chr",
+  "other_copies": [
+   "rmdat/rmdat2.pak.assets/c01w03.gltf",
+   "normalized/rmdat/rmdat2.pak.assets/c01w03.gltf",
+   "dun/mainchara/c01w.pac.assets/c01w03.gltf",
+   "dun/item/main_wep/c01w03.gltf",
+   "dun/evnt_btl/eb00.pac.assets/c01w03.gltf",
+   "commenu/c01wtes.assets/c01w03.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w03_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 124,
+  "approach": "Broad leaf blade of blue steel with a raised spine, banded shoulders, brown leather grip, cut steel pommel.",
+  "remaster": "weapons/c01w03.dcw",
+  "triangles": [
+   4684,
+   1474,
+   520
+  ],
+  "pictures": "weapons/c01w03_a.bct, c01w03_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w03.jpg)"
+ },
+ {
+  "id": "c01w04",
+  "character": "Toan",
+  "name": "Wise Owl Sword",
+  "item": 261,
+  "original_model": "commenu/weapon/c01w04.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w04.gltf",
+   "dun/item/main_wep/c01w04.gltf",
+   "commenu/c01wtes.assets/c01w04.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w04_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 200,
+  "approach": "An owl's head for a guard with its wings spread across it, a feathered blade with a blue cutting edge, oak grip, gold claw pommel.",
+  "remaster": "weapons/c01w04.dcw",
+  "triangles": [
+   6120,
+   2319,
+   712
+  ],
+  "pictures": "weapons/c01w04_a.bct, c01w04_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w04.jpg)"
+ },
+ {
+  "id": "c01w05",
+  "character": "Toan",
+  "name": "Crysknife",
+  "item": 262,
+  "original_model": "commenu/weapon/c01w05.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w05.gltf",
+   "dun/item/main_wep/c01w05.gltf",
+   "commenu/c01wtes.assets/c01w05.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w05_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 180,
+  "approach": "A wavy blade of dark blue crystal in a silver edge, red runes burning in it, a hooked iron guard and a carved horn handle.",
+  "remaster": "weapons/c01w05.dcw",
+  "triangles": [
+   4976,
+   1706,
+   426
+  ],
+  "pictures": "weapons/c01w05_a.bct, c01w05_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w05.jpg)"
+ },
+ {
+  "id": "c01w06",
+  "character": "Toan",
+  "name": "Antique Sword",
+  "item": 263,
+  "original_model": "commenu/weapon/c01w06.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w06.gltf",
+   "dun/item/main_wep/c01w06.gltf",
+   "commenu/c01wtes.assets/c01w06.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w06_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 138,
+  "approach": "A gilded ceremonial sword: double-flared blade with a dark green panel of raised glyphs, flat cross plate, ringed grip, fan pommel with three dark stones.",
+  "remaster": "weapons/c01w06.dcw",
+  "triangles": [
+   4760,
+   1484,
+   374
+  ],
+  "pictures": "weapons/c01w06_a.bct, c01w06_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w06.jpg)"
+ },
+ {
+  "id": "c01w07",
+  "character": "Toan",
+  "name": "Buster Sword",
+  "item": 264,
+  "original_model": "commenu/weapon/c01w07.chr",
+  "other_copies": [
+   "gedit/e04/chara/c01w07.gltf",
+   "dun/mainchara/c01w.pac.assets/c01w07.gltf",
+   "dun/item/main_wep/c01w07.gltf",
+   "dun/evnt_btl/eb00.pac.assets/c01w07.gltf",
+   "commenu/c01wtes.assets/c01w07.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w07_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 204,
+  "approach": "A two-tongued greatsword: the blade is split from the guard to its middle, gold fork guard, red cord, a five-sided ring for a pommel.",
+  "remaster": "weapons/c01w07.dcw",
+  "triangles": [
+   4276,
+   1408,
+   508
+  ],
+  "pictures": "weapons/c01w07_a.bct, c01w07_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w07.jpg)"
+ },
+ {
+  "id": "c01w08",
+  "character": "Toan",
+  "name": "Kitchen Knife",
+  "item": 265,
+  "original_model": "commenu/weapon/c01w08.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w08.gltf",
+   "dun/item/main_wep/c01w08.gltf",
+   "dun/evnt_btl/eb00.pac.assets/c01w08.gltf",
+   "commenu/c01wtes.assets/c01w08.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w08_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 56,
+  "approach": "A butcher's cleaver: black forge scale above, ground steel below, blood from its last job, plain riveted handle with a brass band.",
+  "remaster": "weapons/c01w08.dcw",
+  "triangles": [
+   3590,
+   877,
+   181
+  ],
+  "pictures": "weapons/c01w08_a.bct, c01w08_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w08.jpg)"
+ },
+ {
+  "id": "c01w09",
+  "character": "Toan",
+  "name": "Tsukikage",
+  "item": 266,
+  "original_model": "commenu/weapon/c01w09.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w09.gltf",
+   "dun/item/main_wep/c01w09.gltf",
+   "commenu/c01wtes.assets/c01w09.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w09_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 140,
+  "approach": "Moon's shadow, a katana: wavy temper line, iron collar and blue cap with gold moons, teal silk over black skin, a gold disc guard.",
+  "remaster": "weapons/c01w09.dcw",
+  "triangles": [
+   5300,
+   1664,
+   606
+  ],
+  "pictures": "weapons/c01w09_a.bct, c01w09_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w09.jpg)"
+ },
+ {
+  "id": "c01w10",
+  "character": "Toan",
+  "name": "Sun Sword",
+  "item": 267,
+  "original_model": "commenu/weapon/c01w10.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w10.gltf",
+   "dun/item/main_wep/c01w10.gltf",
+   "commenu/c01wtes.assets/c01w10.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w10_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 198,
+  "approach": "The desert king's sword: gold falcon wings, an eclipsed sun of black and amber glass in a gold ring, blue and gold rays, tiers of bronze reeds in a blue bed down the blade, a carved gold grip band, a lotus pommel.",
+  "remaster": "weapons/c01w10.dcw",
+  "triangles": [
+   16580,
+   5116,
+   1086
+  ],
+  "pictures": "weapons/c01w10_a.bct, c01w10_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w10.jpg)"
+ },
+ {
+  "id": "c01w11",
+  "character": "Toan",
+  "name": "Serpent Sword",
+  "item": 268,
+  "original_model": "commenu/weapon/c01w11.chr",
+  "other_copies": [
+   "rmdat/rmdat4.pak.assets/c01w11.gltf",
+   "normalized/rmdat/rmdat4.pak.assets/c01w11.gltf",
+   "dun/mainchara/c01w.pac.assets/c01w11.gltf",
+   "dun/item/main_wep/c01w11.gltf",
+   "commenu/c01wtes.assets/c01w11.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w11_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 216,
+  "approach": "A green serpent bites a red scimitar: horned scaled head, open jaw, blue eyes, a tongue of green steel along the blade.",
+  "remaster": "weapons/c01w11.dcw",
+  "triangles": [
+   5940,
+   2024,
+   656
+  ],
+  "pictures": "weapons/c01w11_a.bct, c01w11_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w11.jpg)"
+ },
+ {
+  "id": "c01w12",
+  "character": "Toan",
+  "name": "Macho Sword",
+  "item": 269,
+  "original_model": "commenu/weapon/c01w12.chr",
+  "other_copies": [
+   "gedit/e03/chara/c01w12.gltf",
+   "dun/mainchara/c01w.pac.assets/c01w12.gltf",
+   "dun/item/main_wep/c01w12.gltf",
+   "commenu/c01wtes.assets/c01w12.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w12_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 184,
+  "approach": "A strongman who is a sword: carved hardwood arms and face, bandaged grip with green tape, a painted cream blade on his head.",
+  "remaster": "weapons/c01w12.dcw",
+  "triangles": [
+   7176,
+   1892,
+   386
+  ],
+  "pictures": "weapons/c01w12_a.bct, c01w12_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w12.jpg)"
+ },
+ {
+  "id": "c01w13",
+  "character": "Toan",
+  "name": "Shamshir",
+  "item": 270,
+  "original_model": "commenu/weapon/c01w13.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w13.gltf",
+   "dun/item/main_wep/c01w13.gltf",
+   "commenu/c01wtes.assets/c01w13.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w13_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 178,
+  "approach": "A deep-curved desert sabre of blue watered steel, pewter wing guard, grip tiled in teal.",
+  "remaster": "weapons/c01w13.dcw",
+  "triangles": [
+   2920,
+   1038,
+   420
+  ],
+  "pictures": "weapons/c01w13_a.bct, c01w13_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w13.jpg)"
+ },
+ {
+  "id": "c01w14",
+  "character": "Toan",
+  "name": "Heaven's Cloud",
+  "item": 271,
+  "original_model": "commenu/weapon/c01w14.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w14.gltf",
+   "dun/item/main_wep/c01w14.gltf",
+   "commenu/c01wtes.assets/c01w14.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w14_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 200,
+  "approach": "A violet blade chased with rising gold clouds, its edge pale as dawn; gold guard pierced with tear shapes, gilt-barred grip.",
+  "remaster": "weapons/c01w14.dcw",
+  "triangles": [
+   6840,
+   1814,
+   618
+  ],
+  "pictures": "weapons/c01w14_a.bct, c01w14_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w14.jpg)"
+ },
+ {
+  "id": "c01w15",
+  "character": "Toan",
+  "name": "Lamb's Sword",
+  "item": 272,
+  "original_model": "commenu/weapon/c01w15.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w15.gltf",
+   "dun/item/main_wep/c01w15.gltf",
+   "commenu/c01wtes.assets/c01w15.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w15_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 444,
+  "approach": "The lamb that is a wolf: a sleeping fleece face with ram's horns over a wool-wrapped grip, the blade a curl of carved horn.",
+  "remaster": "weapons/c01w15.dcw",
+  "triangles": [
+   8800,
+   2200,
+   442
+  ],
+  "pictures": "weapons/c01w15_a.bct, c01w15_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w15.jpg)"
+ },
+ {
+  "id": "c01w16",
+  "character": "Toan",
+  "name": "Dark Cloud",
+  "item": 273,
+  "original_model": "commenu/weapon/c01w16.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w16.gltf",
+   "dun/item/main_wep/c01w16.gltf",
+   "commenu/c01wtes.assets/c01w16.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w16_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 276,
+  "approach": "Black claws holding a blade of old bone set with blood-red hearts, a red eye at its root, scaled red grip.",
+  "remaster": "weapons/c01w16.dcw",
+  "triangles": [
+   7900,
+   2832,
+   821
+  ],
+  "pictures": "weapons/c01w16_a.bct, c01w16_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w16.jpg)"
+ },
+ {
+  "id": "c01w17",
+  "character": "Toan",
+  "name": "Brave Ark",
+  "item": 274,
+  "original_model": "commenu/weapon/c01w17.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w17.gltf",
+   "dun/item/main_wep/c01w17.gltf",
+   "commenu/c01wtes.assets/c01w17.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w17_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 218,
+  "approach": "A leaf of warm bronze: petal guards opening on four sides, a pale panel written in blue, gold veins at its heart.",
+  "remaster": "weapons/c01w17.dcw",
+  "triangles": [
+   7156,
+   2038,
+   549
+  ],
+  "pictures": "weapons/c01w17_a.bct, c01w17_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w17.jpg)"
+ },
+ {
+  "id": "c01w18",
+  "character": "Toan",
+  "name": "Big Bang",
+  "item": 275,
+  "original_model": "commenu/weapon/c01w18.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w18.gltf",
+   "dun/item/main_wep/c01w18.gltf",
+   "commenu/c01wtes.assets/c01w18.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w18_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 208,
+  "approach": "A spearhead of blue meteor stone in a gold mount; a window in the hilt shows dunes, a dark sky and a red star.",
+  "remaster": "weapons/c01w18.dcw",
+  "triangles": [
+   5644,
+   2240,
+   536
+  ],
+  "pictures": "weapons/c01w18_a.bct, c01w18_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w18.jpg)"
+ },
+ {
+  "id": "c01w19",
+  "character": "Toan",
+  "name": "Almighty Pass",
+  "item": 276,
+  "original_model": "commenu/weapon/c01w19.chr",
+  "other_copies": [
+   "dun/mainchara/c01w.pac.assets/c01w19.gltf",
+   "dun/item/main_wep/c01w19.gltf",
+   "commenu/c01wtes.assets/c01w19.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w19_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 222,
+  "approach": "Flame and water: an orange sail of steel over a deep blue edge, a sun of curling flames round a blue orb.",
+  "remaster": "weapons/c01w19.dcw",
+  "triangles": [
+   6048,
+   2190,
+   586
+  ],
+  "pictures": "weapons/c01w19_a.bct, c01w19_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w19.jpg)"
+ },
+ {
+  "id": "c01w21",
+  "character": "Toan",
+  "name": "Mardan Eins",
+  "item": 278,
+  "original_model": "commenu/weapon/c01w21.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w21.gltf",
+   "commenu/c01wtes.assets/c01w21.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w21_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 250,
+  "approach": "Mardan Eins: pearl and violet blade, bronze back.",
+  "remaster": "weapons/c01w21.dcw",
+  "triangles": [
+   12005,
+   4141,
+   1040
+  ],
+  "pictures": "weapons/c01w21_a.bct, c01w21_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w21.jpg)"
+ },
+ {
+  "id": "c01w22",
+  "character": "Toan",
+  "name": "Mardan Twei",
+  "item": 279,
+  "original_model": "commenu/weapon/c01w22.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w22.gltf",
+   "commenu/c01wtes.assets/c01w22.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w22_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 248,
+  "approach": "Mardan Twei: blood-red blade with gold briar along the back.",
+  "remaster": "weapons/c01w22.dcw",
+  "triangles": [
+   8589,
+   2933,
+   748
+  ],
+  "pictures": "weapons/c01w22_a.bct, c01w22_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w22.jpg)"
+ },
+ {
+  "id": "c01w23",
+  "character": "Toan",
+  "name": "Arise Mardan",
+  "item": 280,
+  "original_model": "commenu/weapon/c01w23.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w23.gltf",
+   "commenu/c01wtes.assets/c01w23.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w23_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 250,
+  "approach": "Arise Mardan: royal violet blade with a rose edge, red fin and gold scrollwork, the eye wide open.",
+  "remaster": "weapons/c01w23.dcw",
+  "triangles": [
+   9669,
+   3245,
+   767
+  ],
+  "pictures": "weapons/c01w23_a.bct, c01w23_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w23.jpg)"
+ },
+ {
+  "id": "c01w24",
+  "character": "Toan",
+  "name": "Aga's Sword",
+  "item": 281,
+  "original_model": "commenu/weapon/c01w24.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w24.gltf",
+   "commenu/c01wtes.assets/c01w24.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w24_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 221,
+  "approach": "Aga's Sword: sky-blue flame-cut blade with a gold thread, red-jointed gold hilt, coloured stones.",
+  "remaster": "weapons/c01w24.dcw",
+  "triangles": [
+   3740,
+   1248,
+   412
+  ],
+  "pictures": "weapons/c01w24_a.bct, c01w24_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w24.jpg)"
+ },
+ {
+  "id": "c01w25",
+  "character": "Toan",
+  "name": "Evilcise",
+  "item": 282,
+  "original_model": "commenu/weapon/c01w25.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w25.gltf",
+   "commenu/c01wtes.assets/c01w25.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w25_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 254,
+  "approach": "A wicked black cleaver edged in red, a wound cut through its back, a burning heart bound in gold wire.",
+  "remaster": "weapons/c01w25.dcw",
+  "triangles": [
+   7472,
+   2364,
+   922
+  ],
+  "pictures": "weapons/c01w25_a.bct, c01w25_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w25.jpg)"
+ },
+ {
+  "id": "c01w26",
+  "character": "Toan",
+  "name": "Small Sword",
+  "item": 283,
+  "original_model": "commenu/weapon/c01w26.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w26.gltf",
+   "commenu/c01wtes.assets/c01w26.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w26_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 73,
+  "approach": "A ninja's short blade: hooked tip with a round hole, rag-tied to a purple lacquered hilt with a gold diamond.",
+  "remaster": "weapons/c01w26.dcw",
+  "triangles": [
+   5158,
+   1893,
+   877
+  ],
+  "pictures": "weapons/c01w26_a.bct, c01w26_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w26.jpg)"
+ },
+ {
+  "id": "c01w27",
+  "character": "Toan",
+  "name": "Sand Breaker",
+  "item": 284,
+  "original_model": "commenu/weapon/c01w27.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w27.gltf",
+   "commenu/c01wtes.assets/c01w27.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w27_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 250,
+  "approach": "A saw-toothed breaker for shell and sandstone: bone-white steel eaten by desert rust, branch-like copper guard, green stones, bamboo grip.",
+  "remaster": "weapons/c01w27.dcw",
+  "triangles": [
+   3516,
+   1122,
+   470
+  ],
+  "pictures": "weapons/c01w27_a.bct, c01w27_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w27.jpg)"
+ },
+ {
+  "id": "c01w28",
+  "character": "Toan",
+  "name": "Drain Seeker",
+  "item": 285,
+  "original_model": "commenu/weapon/c01w28.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w28.gltf",
+   "commenu/c01wtes.assets/c01w28.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w28_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 216,
+  "approach": "A plant that drinks blood: withered flower, thorn vine creeping down a crimson blade, root for a grip.",
+  "remaster": "weapons/c01w28.dcw",
+  "triangles": [
+   5452,
+   1432,
+   320
+  ],
+  "pictures": "weapons/c01w28_a.bct, c01w28_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w28.jpg)"
+ },
+ {
+  "id": "c01w29",
+  "character": "Toan",
+  "name": "Chopper",
+  "item": 286,
+  "original_model": "commenu/weapon/c01w29.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w29.gltf",
+   "commenu/c01wtes.assets/c01w29.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w29_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 108,
+  "approach": "A moonlit kukri: pale blue damask blade with a long engraved curl, walnut grip inlaid with moons and a star.",
+  "remaster": "weapons/c01w29.dcw",
+  "triangles": [
+   3348,
+   1644,
+   824
+  ],
+  "pictures": "weapons/c01w29_a.bct, c01w29_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w29.jpg)"
+ },
+ {
+  "id": "c01w30",
+  "character": "Toan",
+  "name": "Choora",
+  "item": 287,
+  "original_model": "commenu/weapon/c01w30.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w30.gltf",
+   "commenu/c01wtes.assets/c01w30.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w30_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 119,
+  "approach": "A straight brass-coloured blade lashed on with dark hide straps, a pale stone in the pommel.",
+  "remaster": "weapons/c01w30.dcw",
+  "triangles": [
+   6312,
+   1704,
+   508
+  ],
+  "pictures": "weapons/c01w30_a.bct, c01w30_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w30.jpg)"
+ },
+ {
+  "id": "c01w31",
+  "character": "Toan",
+  "name": "Claymore",
+  "item": 288,
+  "original_model": "commenu/weapon/c01w31.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w31.gltf",
+   "commenu/c01wtes.assets/c01w31.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w31_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 188,
+  "approach": "The demon's greatsword: a red horned devil spreads its arms across a pale notched blade; purple lacquer grip.",
+  "remaster": "weapons/c01w31.dcw",
+  "triangles": [
+   3488,
+   1034,
+   440
+  ],
+  "pictures": "weapons/c01w31_a.bct, c01w31_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w31.jpg)"
+ },
+ {
+  "id": "c01w32",
+  "character": "Toan",
+  "name": "Maneater",
+  "item": 289,
+  "original_model": "commenu/weapon/c01w32.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w32.gltf",
+   "commenu/c01wtes.assets/c01w32.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w32_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 174,
+  "approach": "A sickle-sword with a mouth along its back: blue-green steel lips, red gums, pale teeth and yellow eyes, sand-gold guard.",
+  "remaster": "weapons/c01w32.dcw",
+  "triangles": [
+   5184,
+   1608,
+   458
+  ],
+  "pictures": "weapons/c01w32_a.bct, c01w32_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w32.jpg)"
+ },
+ {
+  "id": "c01w33",
+  "character": "Toan",
+  "name": "Bone Rapier",
+  "item": 290,
+  "original_model": "commenu/weapon/c01w33.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w33.gltf",
+   "commenu/c01wtes.assets/c01w33.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w33_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 220,
+  "approach": "A thigh bone ground to a rapier: crossed bones and a skull on a spiked collar, red rag round the grip.",
+  "remaster": "weapons/c01w33.dcw",
+  "triangles": [
+   7960,
+   2348,
+   804
+  ],
+  "pictures": "weapons/c01w33_a.bct, c01w33_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w33.jpg)"
+ },
+ {
+  "id": "c01w34",
+  "character": "Toan",
+  "name": "Sax",
+  "item": 291,
+  "original_model": "commenu/weapon/c01w34.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w34.gltf",
+   "commenu/c01wtes.assets/c01w34.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w34_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 134,
+  "approach": "A heavy single-edged sax: silver blade with a green panel, gold rail and red fangs; horn-brown bat-wing hilt lipped in violet.",
+  "remaster": "weapons/c01w34.dcw",
+  "triangles": [
+   3760,
+   1060,
+   222
+  ],
+  "pictures": "weapons/c01w34_a.bct, c01w34_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w34.jpg)"
+ },
+ {
+  "id": "c01w35",
+  "character": "Toan",
+  "name": "7Branch Sword",
+  "item": 292,
+  "original_model": "commenu/weapon/c01w35.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w35.gltf",
+   "commenu/c01wtes.assets/c01w35.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w35_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 226,
+  "approach": "The seven-branched sword: cast bronze, its branches growing from the blade like a tree's, ring pommel, linen-bound grip.",
+  "remaster": "weapons/c01w35.dcw",
+  "triangles": [
+   5472,
+   1454,
+   518
+  ],
+  "pictures": "weapons/c01w35_a.bct, c01w35_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w35.jpg)"
+ },
+ {
+  "id": "c01w36",
+  "character": "Toan",
+  "name": "Dusack",
+  "item": 293,
+  "original_model": "commenu/weapon/c01w36.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w36.gltf",
+   "commenu/c01wtes.assets/c01w36.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w36_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 204,
+  "approach": "A blackened sea-hatchet of a sword with a bright wavy edge and a knuckle bow forged in one piece, hide-bound grip.",
+  "remaster": "weapons/c01w36.dcw",
+  "triangles": [
+   6288,
+   1814,
+   590
+  ],
+  "pictures": "weapons/c01w36_a.bct, c01w36_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w36.jpg)"
+ },
+ {
+  "id": "c01w37",
+  "character": "Toan",
+  "name": "Cross Hinder",
+  "item": 294,
+  "original_model": "commenu/weapon/c01w37.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w37.gltf",
+   "commenu/c01wtes.assets/c01w37.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w37_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 206,
+  "approach": "A holy cross of a sword: spring-green gilt over brass, sunk with red enamel, blue window in the grip, a trefoil tip.",
+  "remaster": "weapons/c01w37.dcw",
+  "triangles": [
+   3968,
+   1272,
+   228
+  ],
+  "pictures": "weapons/c01w37_a.bct, c01w37_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w37.jpg)"
+ },
+ {
+  "id": "c01w38",
+  "character": "Toan",
+  "name": "7thHeaven",
+  "item": 295,
+  "original_model": "commenu/weapon/c01w38.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w38.gltf",
+   "commenu/c01wtes.assets/c01w38.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w38_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 238,
+  "approach": "Seventh Heaven: sunset running from ember orange to violet dusk, flames of magenta, green gilt scrolls curling over the blade, a red rose pommel.",
+  "remaster": "weapons/c01w38.dcw",
+  "triangles": [
+   6384,
+   2440,
+   468
+  ],
+  "pictures": "weapons/c01w38_a.bct, c01w38_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w38.jpg)"
+ },
+ {
+  "id": "c01w39",
+  "character": "Toan",
+  "name": "Sword Of Zeus",
+  "item": 296,
+  "original_model": "commenu/weapon/c01w39.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w39.gltf",
+   "commenu/c01wtes.assets/c01w39.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w39_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 240,
+  "approach": "Zeus' sword: storm-steel flame blade rimmed in burning orange, four thunder-drops held between twin guards, lightning bolts at the hilt.",
+  "remaster": "weapons/c01w39.dcw",
+  "triangles": [
+   4000,
+   1256,
+   520
+  ],
+  "pictures": "weapons/c01w39_a.bct, c01w39_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w39.jpg)"
+ },
+ {
+  "id": "c01w40",
+  "character": "Toan",
+  "name": "Chronicle Sword",
+  "item": 297,
+  "original_model": "commenu/weapon/c01w40.chr",
+  "other_copies": [
+   "dun/item/main_wep/c01w40.gltf",
+   "commenu/c01wtes.assets/c01w40.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w40_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 268,
+  "approach": "The Chronicle Sword: the white blade the whole journey was for, its gold guard spread like leaves round a green stone.",
+  "remaster": "weapons/c01w40.dcw",
+  "triangles": [
+   6236,
+   2094,
+   844
+  ],
+  "pictures": "weapons/c01w40_a.bct, c01w40_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w40.jpg)"
+ },
+ {
+  "id": "c01w41",
+  "character": "Toan",
+  "name": "Atlamillia Sword",
+  "item": 298,
+  "original_model": "commenu/weapon/c01w41.chr",
+  "other_copies": [
+   "gedit/s78/chara/c01w41.gltf",
+   "dun/item/main_wep/c01w41.gltf",
+   "commenu/c01wtes.assets/c01w41.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c01w41_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 274,
+  "approach": "Atlamillia: the same leaf-guard sword in gold, a red stone at its heart.",
+  "remaster": "weapons/c01w41.dcw",
+  "triangles": [
+   7528,
+   2510,
+   900
+  ],
+  "pictures": "weapons/c01w41_a.bct, c01w41_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c01w41.jpg)"
+ },
+ {
+  "id": "c01w42",
+  "character": "Toan",
+  "name": "Atlamillia Sword (event copy)",
+  "item": null,
+  "original_model": "gedit/s78/chara",
+  "other_copies": [
+   "gedit/s78/chara/c01w42.gltf"
+  ],
+  "original_texture": "textures/gedit/s78/chara/c01w42_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 274,
+  "approach": "The story scene's own copy of Atlamillia (it has no item number): made from the same drawing.",
+  "remaster": "weapons/c01w42.dcw",
+  "triangles": [
+   7536,
+   2494,
+   900
+  ],
+  "pictures": "weapons/c01w42_a.bct, c01w42_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "not testable headless: story-scene copy with no item number"
+ },
+ {
+  "id": "c04w00",
+  "character": "Xiao",
+  "name": "Wooden Slingshot (broken)",
+  "item": 299,
+  "original_model": "commenu/weapon/c04w00.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w00.gltf",
+   "dun/item/main_wep/c04w00.gltf",
+   "commenu/c04wtes.assets/c04w00.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w00_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 150,
+  "approach": "The same slingshot after a hard life: one arm snapped short, linen torn from the grip, a patched crack.",
+  "remaster": "weapons/c04w00.dcw",
+  "triangles": [
+   7874,
+   2253,
+   656
+  ],
+  "pictures": "weapons/c04w00_a.bct, c04w00_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w00.jpg)"
+ },
+ {
+  "id": "c04w01",
+  "character": "Xiao",
+  "name": "Wooden Slingshot",
+  "item": 300,
+  "original_model": "commenu/weapon/c04w01.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w01.gltf",
+   "dun/item/main_wep/c04w01.gltf",
+   "commenu/c04wtes.assets/c04w01.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w01_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 146,
+  "approach": "A forked branch stained red, bound in grey linen, cream bands, black leather cup with brass studs.",
+  "remaster": "weapons/c04w01.dcw",
+  "triangles": [
+   7192,
+   1997,
+   561
+  ],
+  "pictures": "weapons/c04w01_a.bct, c04w01_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w01.jpg)"
+ },
+ {
+  "id": "c04w02",
+  "character": "Xiao",
+  "name": "Steel Slingshot",
+  "item": 301,
+  "original_model": "commenu/weapon/c04w02.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w02.gltf",
+   "dun/item/main_wep/c04w02.gltf",
+   "commenu/c04wtes.assets/c04w02.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w02_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 180,
+  "approach": "Black forged iron with an eye at each tip, linen grip tied off in a knot, red cup with glass studs.",
+  "remaster": "weapons/c04w02.dcw",
+  "triangles": [
+   8350,
+   2392,
+   657
+  ],
+  "pictures": "weapons/c04w02_a.bct, c04w02_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w02.jpg)"
+ },
+ {
+  "id": "c04w03",
+  "character": "Xiao",
+  "name": "Bandit Slingshot",
+  "item": 302,
+  "original_model": "commenu/weapon/c04w03.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w03.gltf",
+   "dun/item/main_wep/c04w03.gltf",
+   "commenu/c04wtes.assets/c04w03.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w03_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 197,
+  "approach": "Ivory arms in bronze sockets, slate-blue wound grip, brass spike, the bandit's red scarf.",
+  "remaster": "weapons/c04w03.dcw",
+  "triangles": [
+   8924,
+   2585,
+   773
+  ],
+  "pictures": "weapons/c04w03_a.bct, c04w03_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w03.jpg)"
+ },
+ {
+  "id": "c04w04",
+  "character": "Xiao",
+  "name": "Steve",
+  "item": 303,
+  "original_model": "commenu/weapon/c04w04.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w04.gltf",
+   "dun/item/main_wep/c04w04.gltf",
+   "commenu/c04wtes.assets/c04w04.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w04_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 194,
+  "approach": "Steve himself: a rag puppet with a stitched coat, his arms the fork, his braces the bands.",
+  "remaster": "weapons/c04w04.dcw",
+  "triangles": [
+   7506,
+   1962,
+   526
+  ],
+  "pictures": "weapons/c04w04_a.bct, c04w04_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w04.jpg)"
+ },
+ {
+  "id": "c04w05",
+  "character": "Xiao",
+  "name": "Bone Slingshot",
+  "item": 304,
+  "original_model": "commenu/weapon/c04w05.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w05.gltf",
+   "dun/item/main_wep/c04w05.gltf",
+   "commenu/c04wtes.assets/c04w05.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w05_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 185,
+  "approach": "Long bones lashed into a fork with rawhide; the red grip rag flies from its end.",
+  "remaster": "weapons/c04w05.dcw",
+  "triangles": [
+   12314,
+   3634,
+   990
+  ],
+  "pictures": "weapons/c04w05_a.bct, c04w05_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w05.jpg)"
+ },
+ {
+  "id": "c04w06",
+  "character": "Xiao",
+  "name": "Hardshooter",
+  "item": 305,
+  "original_model": "commenu/weapon/c04w06.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w06.gltf",
+   "dun/item/main_wep/c04w06.gltf",
+   "commenu/c04wtes.assets/c04w06.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w06_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 224,
+  "approach": "Engineered from grey steel: barrelled arms with flared ends, doubled bands, a red and blue enamelled yoke.",
+  "remaster": "weapons/c04w06.dcw",
+  "triangles": [
+   10922,
+   3276,
+   1120
+  ],
+  "pictures": "weapons/c04w06_a.bct, c04w06_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w06.jpg)"
+ },
+ {
+  "id": "c04w07",
+  "character": "Xiao",
+  "name": "Double Impact",
+  "item": 306,
+  "original_model": "commenu/weapon/c04w07.chr",
+  "other_copies": [
+   "gedit/e04/chara/c04w07.gltf",
+   "gedit/e04/chara/c04w07.pac.assets/c04w07.gltf",
+   "dun/mainchara/c04w.pac.assets/c04w07.gltf",
+   "dun/item/main_wep/c04w07.gltf",
+   "commenu/c04wtes.assets/c04w07.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w07_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 205,
+  "approach": "Two shots at once: a brass rod bent like a wave, silver fittings, a pair of blue shot cups on red bands.",
+  "remaster": "weapons/c04w07.dcw",
+  "triangles": [
+   8274,
+   2501,
+   963
+  ],
+  "pictures": "weapons/c04w07_a.bct, c04w07_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w07.jpg)"
+ },
+ {
+  "id": "c04w08",
+  "character": "Xiao",
+  "name": "Dragon's Y",
+  "item": 307,
+  "original_model": "commenu/weapon/c04w08.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w08.gltf",
+   "dun/item/main_wep/c04w08.gltf",
+   "commenu/c04wtes.assets/c04w08.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w08_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 240,
+  "approach": "A green dragon curled into a fork: white belly plates, gold mane and tail, clawed feet, a blue pearl under its chin, red lacquer grip.",
+  "remaster": "weapons/c04w08.dcw",
+  "triangles": [
+   9915,
+   2806,
+   799
+  ],
+  "pictures": "weapons/c04w08_a.bct, c04w08_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w08.jpg)"
+ },
+ {
+  "id": "c04w09",
+  "character": "Xiao",
+  "name": "Divine Beast Title",
+  "item": 308,
+  "original_model": "commenu/weapon/c04w09.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w09.gltf",
+   "dun/item/main_wep/c04w09.gltf",
+   "commenu/c04wtes.assets/c04w09.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w09_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 200,
+  "approach": "The Divine Beast's own: russet bone arms, a great teal eye, a flame-red brush of hair at its end.",
+  "remaster": "weapons/c04w09.dcw",
+  "triangles": [
+   9360,
+   3348,
+   768
+  ],
+  "pictures": "weapons/c04w09_a.bct, c04w09_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w09.jpg)"
+ },
+ {
+  "id": "c04w10",
+  "character": "Xiao",
+  "name": "Angel Shooter",
+  "item": 309,
+  "original_model": "commenu/weapon/c04w10.chr",
+  "other_copies": [
+   "dun/mainchara/c04w.pac.assets/c04w10.gltf",
+   "dun/item/main_wep/c04w10.gltf",
+   "commenu/c04wtes.assets/c04w10.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w10_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 230,
+  "approach": "Carved like a temple relief: ribbed wings curling from scroll shells, signs inlaid along the stem, a star medal for a cup.",
+  "remaster": "weapons/c04w10.dcw",
+  "triangles": [
+   7968,
+   2828,
+   524
+  ],
+  "pictures": "weapons/c04w10_a.bct, c04w10_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w10.jpg)"
+ },
+ {
+  "id": "c04w11",
+  "character": "Xiao",
+  "name": "Flamingo",
+  "item": 310,
+  "original_model": "commenu/weapon/c04w11.chr",
+  "other_copies": [
+   "commenu/c04wtes.assets/c04w11.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w11_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 249,
+  "approach": "A sleeping flamingo: its neck and tail the fork, one leg the grip, a brown leather sling between beak and tail feathers.",
+  "remaster": "weapons/c04w11.dcw",
+  "triangles": [
+   6938,
+   1820,
+   491
+  ],
+  "pictures": "weapons/c04w11_a.bct, c04w11_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w11.jpg)"
+ },
+ {
+  "id": "c04w12",
+  "character": "Xiao",
+  "name": "Matador",
+  "item": 311,
+  "original_model": "commenu/weapon/c04w12.chr",
+  "other_copies": [
+   "dun/item/main_wep/c04w12.gltf",
+   "commenu/c04wtes.assets/c04w12.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w12_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 248,
+  "approach": "A bull's horns set in studded brass, oxblood leather grip, a brass nose ring at its end.",
+  "remaster": "weapons/c04w12.dcw",
+  "triangles": [
+   8668,
+   2476,
+   826
+  ],
+  "pictures": "weapons/c04w12_a.bct, c04w12_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w12.jpg)"
+ },
+ {
+  "id": "c04w13",
+  "character": "Xiao",
+  "name": "Super Steve",
+  "item": 312,
+  "original_model": "commenu/weapon/c04w13.chr",
+  "other_copies": [
+   "dun/item/main_wep/c04w13.gltf",
+   "commenu/c04wtes.assets/c04w13.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w13_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 194,
+  "approach": "Steve himself: a rag puppet with a stitched coat, his arms the fork, his braces the bands.",
+  "remaster": "weapons/c04w13.dcw",
+  "triangles": [
+   7506,
+   1962,
+   526
+  ],
+  "pictures": "weapons/c04w13_a.bct, c04w13_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w13.jpg)"
+ },
+ {
+  "id": "c04w14",
+  "character": "Xiao",
+  "name": "Angel Gear",
+  "item": 313,
+  "original_model": "commenu/weapon/c04w14.chr",
+  "other_copies": [
+   "commenu/c04wtes.assets/c04w14.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c04w14_0.png",
+  "model_format": "CHR (MDS/MDT inside), skinned",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 230,
+  "approach": "Carved like a temple relief: ribbed wings curling from scroll shells, signs inlaid along the stem, a star medal for a cup.",
+  "remaster": "weapons/c04w14.dcw",
+  "triangles": [
+   7588,
+   2680,
+   524
+  ],
+  "pictures": "weapons/c04w14_a.bct, c04w14_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c04w14.jpg)"
+ },
+ {
+  "id": "c06w00",
+  "character": "Goro",
+  "name": "Mallet (broken)",
+  "item": 314,
+  "original_model": "commenu/weapon/c06w00.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w00.gltf",
+   "dun/item/main_data/c06w00.gltf",
+   "dun/item/main_wep/c06w00.gltf",
+   "commenu/c06wtes.assets/c06w00.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w00_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 154,
+  "approach": "The same mallet after too many blows: split end to end, knocked askew on its shaft.",
+  "remaster": "weapons/c06w00.dcw",
+  "triangles": [
+   7756,
+   2134,
+   624
+  ],
+  "pictures": "weapons/c06w00_a.bct, c06w00_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w00.jpg)"
+ },
+ {
+  "id": "c06w01",
+  "character": "Goro",
+  "name": "Mallet",
+  "item": 315,
+  "original_model": "commenu/weapon/c06w01.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w01.gltf",
+   "dun/item/main_data/c06w01.gltf",
+   "dun/item/main_wep/c06w01.gltf",
+   "commenu/c06wtes.assets/c06w01.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w01_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 154,
+  "approach": "A felled trunk on an ash shaft, hand grip bound in linen.",
+  "remaster": "weapons/c06w01.dcw",
+  "triangles": [
+   8294,
+   2275,
+   711
+  ],
+  "pictures": "weapons/c06w01_a.bct, c06w01_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w01.jpg)"
+ },
+ {
+  "id": "c06w02",
+  "character": "Goro",
+  "name": "Steel Hammer",
+  "item": 316,
+  "original_model": "commenu/weapon/c06w02.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w02.gltf",
+   "dun/item/main_data/c06w02.gltf",
+   "dun/item/main_wep/c06w02.gltf",
+   "commenu/c06wtes.assets/c06w02.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w02_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 214,
+  "approach": "A cast iron ball with five square spikes, shaft bound in wire, ivory and cord grip.",
+  "remaster": "weapons/c06w02.dcw",
+  "triangles": [
+   10232,
+   2823,
+   938
+  ],
+  "pictures": "weapons/c06w02_a.bct, c06w02_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w02.jpg)"
+ },
+ {
+  "id": "c06w03",
+  "character": "Goro",
+  "name": "Magical Hammer",
+  "item": 317,
+  "original_model": "commenu/weapon/c06w03.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w03.gltf",
+   "dun/item/main_data/c06w03.gltf",
+   "dun/item/main_wep/c06w03.gltf",
+   "commenu/c06wtes.assets/c06w03.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w03_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 138,
+  "approach": "A castle tower for a head, red battlements round its rims, blue magic crystal bursting from both ends.",
+  "remaster": "weapons/c06w03.dcw",
+  "triangles": [
+   6702,
+   1925,
+   629
+  ],
+  "pictures": "weapons/c06w03_a.bct, c06w03_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w03.jpg)"
+ },
+ {
+  "id": "c06w04",
+  "character": "Goro",
+  "name": "Battle Ax",
+  "item": 318,
+  "original_model": "commenu/weapon/c06w04.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w04.gltf",
+   "dun/item/main_data/c06w04.gltf",
+   "dun/item/main_wep/c06w04.gltf",
+   "commenu/c06wtes.assets/c06w04.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w04_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 200,
+  "approach": "A broad steel crescent on a midnight blue cheek, carved silver panels, red leather grip, bell-shaped ferrules.",
+  "remaster": "weapons/c06w04.dcw",
+  "triangles": [
+   7560,
+   2309,
+   811
+  ],
+  "pictures": "weapons/c06w04_a.bct, c06w04_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w04.jpg)"
+ },
+ {
+  "id": "c06w05",
+  "character": "Goro",
+  "name": "Turtle Shell",
+  "item": 319,
+  "original_model": "commenu/weapon/c06w05.chr",
+  "other_copies": [
+   "gedit/e02/chara/c06w05.gltf",
+   "dun/mainchara/c06w.pac.assets/c06w05.gltf",
+   "dun/item/main_data/c06w05.gltf",
+   "dun/item/main_wep/c06w05.gltf",
+   "commenu/c06wtes.assets/c06w05.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w05_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 212,
+  "approach": "An old turtle's shell, horn plates over a wooden carving with ringed eyes, linen round the branch that holds it.",
+  "remaster": "weapons/c06w05.dcw",
+  "triangles": [
+   6362,
+   1623,
+   377
+  ],
+  "pictures": "weapons/c06w05_a.bct, c06w05_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w05.jpg)"
+ },
+ {
+  "id": "c06w06",
+  "character": "Goro",
+  "name": "Big Bucks Hammer",
+  "item": 320,
+  "original_model": "commenu/weapon/c06w06.chr",
+  "other_copies": [
+   "gedit/e03/chara/c06w06.pac.assets/c06w06.gltf",
+   "dun/mainchara/c06w.pac.assets/c06w06.gltf",
+   "dun/item/main_data/c06w06.gltf",
+   "dun/item/main_wep/c06w06.gltf",
+   "commenu/c06wtes.assets/c06w06.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w06_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 174,
+  "approach": "A merchant's treasure cask: oak staves, gold hoops, a gold frame round a purple crest with its red bird, moon on the lids.",
+  "remaster": "weapons/c06w06.dcw",
+  "triangles": [
+   9656,
+   2792,
+   1041
+  ],
+  "pictures": "weapons/c06w06_a.bct, c06w06_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w06.jpg)"
+ },
+ {
+  "id": "c06w07",
+  "character": "Goro",
+  "name": "Frozen Tuna",
+  "item": 321,
+  "original_model": "commenu/weapon/c06w07.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w07.gltf",
+   "dun/item/main_data/c06w07.gltf",
+   "dun/item/main_wep/c06w07.gltf",
+   "commenu/c06wtes.assets/c06w07.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w07_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 185,
+  "approach": "A whole tuna, frozen solid: frosted skin, glazed eyes, rayed fins, rime along its back.",
+  "remaster": "weapons/c06w07.dcw",
+  "triangles": [
+   6904,
+   1874,
+   532
+  ],
+  "pictures": "weapons/c06w07_a.bct, c06w07_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w07.jpg)"
+ },
+ {
+  "id": "c06w08",
+  "character": "Goro",
+  "name": "Gaia Hammer",
+  "item": 322,
+  "original_model": "commenu/weapon/c06w08.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w08.gltf",
+   "dun/item/main_data/c06w08.gltf",
+   "dun/item/main_wep/c06w08.gltf",
+   "commenu/c06wtes.assets/c06w08.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w08_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 190,
+  "approach": "Mother earth's face cut in pale sandstone, its eyes in red ochre, steel teeth set in the rock.",
+  "remaster": "weapons/c06w08.dcw",
+  "triangles": [
+   10740,
+   3190,
+   995
+  ],
+  "pictures": "weapons/c06w08_a.bct, c06w08_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w08.jpg)"
+ },
+ {
+  "id": "c06w09",
+  "character": "Goro",
+  "name": "Last Judgement",
+  "item": 323,
+  "original_model": "commenu/weapon/c06w09.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w09.gltf",
+   "dun/item/main_data/c06w09.gltf",
+   "dun/item/main_wep/c06w09.gltf",
+   "commenu/c06wtes.assets/c06w09.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w09_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 198,
+  "approach": "Two great faceted wheels on one axle, sharpened to a knife edge all round, a spearhead before them.",
+  "remaster": "weapons/c06w09.dcw",
+  "triangles": [
+   15300,
+   5008,
+   1788
+  ],
+  "pictures": "weapons/c06w09_a.bct, c06w09_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w09.jpg)"
+ },
+ {
+  "id": "c06w10",
+  "character": "Goro",
+  "name": "Tall Hammer",
+  "item": 324,
+  "original_model": "commenu/weapon/c06w10.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w10.gltf",
+   "dun/item/main_wep/c06w10.gltf",
+   "commenu/c06wtes.assets/c06w10.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w10_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 228,
+  "approach": "A golden temple on a shaft: lapis walls cut with bright key signs, studded bands, pyramids on every face; a gold grip ringed in lapis.",
+  "remaster": "weapons/c06w10.dcw",
+  "triangles": [
+   14576,
+   4459,
+   1763
+  ],
+  "pictures": "weapons/c06w10_a.bct, c06w10_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w10.jpg)"
+ },
+ {
+  "id": "c06w11",
+  "character": "Goro",
+  "name": "Satan's Ax",
+  "item": 325,
+  "original_model": "commenu/weapon/c06w11.chr",
+  "other_copies": [
+   "dun/mainchara/c06w.pac.assets/c06w11.gltf",
+   "dun/item/main_wep/c06w11.gltf",
+   "commenu/c06wtes.assets/c06w11.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w11_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 232,
+  "approach": "A living axe: a horned red mask bites down behind a lilac crescent, skin and sinew for a shaft, bone thorns along its belly.",
+  "remaster": "weapons/c06w11.dcw",
+  "triangles": [
+   4431,
+   1107,
+   229
+  ],
+  "pictures": "weapons/c06w11_a.bct, c06w11_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w11.jpg)"
+ },
+ {
+  "id": "c06w13",
+  "character": "Goro",
+  "name": "Plate Hammer",
+  "item": 327,
+  "original_model": "commenu/weapon/c06w13.chr",
+  "other_copies": [
+   "dun/item/main_wep/c06w13.gltf",
+   "commenu/c06wtes.assets/c06w13.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w13_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 250,
+  "approach": "Riveted blue plates over a black core, red enamel rings, glowing rivets: built in a forge, not grown.",
+  "remaster": "weapons/c06w13.dcw",
+  "triangles": [
+   11184,
+   3436,
+   1354
+  ],
+  "pictures": "weapons/c06w13_a.bct, c06w13_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w13.jpg)"
+ },
+ {
+  "id": "c06w14",
+  "character": "Goro",
+  "name": "Trial Hammer",
+  "item": 328,
+  "original_model": "commenu/weapon/c06w14.chr",
+  "other_copies": [
+   "dun/item/main_wep/c06w14.gltf",
+   "commenu/c06wtes.assets/c06w14.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w14_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 244,
+  "approach": "Made to spar with: quilted canvas pads over staved oak, a rope ring each side, red sash, laced linen grip.",
+  "remaster": "weapons/c06w14.dcw",
+  "triangles": [
+   13920,
+   3568,
+   1198
+  ],
+  "pictures": "weapons/c06w14_a.bct, c06w14_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w14.jpg)"
+ },
+ {
+  "id": "c06w15",
+  "character": "Goro",
+  "name": "Inferno",
+  "item": 329,
+  "original_model": "commenu/weapon/c06w15.chr",
+  "other_copies": [
+   "commenu/c06wtes.assets/c06w15.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c06w15_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 198,
+  "approach": "Two great faceted wheels on one axle, sharpened to a knife edge all round, a spearhead before them.",
+  "remaster": "weapons/c06w15.dcw",
+  "triangles": [
+   15300,
+   5008,
+   1788
+  ],
+  "pictures": "weapons/c06w15_a.bct, c06w15_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c06w15.jpg)"
+ },
+ {
+  "id": "c05w00",
+  "character": "Ruby",
+  "name": "Gold Ring (broken)",
+  "item": 331,
+  "original_model": "commenu/weapon/c05w00.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w00.gltf",
+   "dun/item/main_wep/c05w00.gltf",
+   "commenu/c05wtes.assets/c05w00.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w00_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 158,
+  "approach": "The same ring worn out: gold gone dull, enamel chalky, two stones lost, the band cracked through.",
+  "remaster": "weapons/c05w00.dcw",
+  "triangles": [
+   11712,
+   3464,
+   1166
+  ],
+  "pictures": "weapons/c05w00_a.bct, c05w00_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w00.jpg)"
+ },
+ {
+  "id": "c05w01",
+  "character": "Ruby",
+  "name": "Gold Ring",
+  "item": 332,
+  "original_model": "commenu/weapon/c05w01.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w01.gltf",
+   "dun/item/main_wep/c05w01.gltf",
+   "commenu/c05wtes.assets/c05w01.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w01_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 144,
+  "approach": "A broad gold band, red enamel behind pointed gold shields, emerald and amethyst by turns.",
+  "remaster": "weapons/c05w01.dcw",
+  "triangles": [
+   11520,
+   3688,
+   1184
+  ],
+  "pictures": "weapons/c05w01_a.bct, c05w01_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w01.jpg)"
+ },
+ {
+  "id": "c05w02",
+  "character": "Ruby",
+  "name": "Bandit's Ring",
+  "item": 333,
+  "original_model": "commenu/weapon/c05w02.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w02.gltf",
+   "dun/item/main_wep/c05w02.gltf",
+   "commenu/c05wtes.assets/c05w02.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w02_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 174,
+  "approach": "Two hoops linked, one silver and one gold, with a thief's red scarf knotted where they cross.",
+  "remaster": "weapons/c05w02.dcw",
+  "triangles": [
+   9820,
+   2332,
+   618
+  ],
+  "pictures": "weapons/c05w02_a.bct, c05w02_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w02.jpg)"
+ },
+ {
+  "id": "c05w03",
+  "character": "Ruby",
+  "name": "Crystal Ring",
+  "item": 334,
+  "original_model": "commenu/weapon/c05w03.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w03.gltf",
+   "dun/item/main_wep/c05w03.gltf",
+   "commenu/c05wtes.assets/c05w03.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w03_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 160,
+  "approach": "Cut from one block of ice-blue crystal: a faceted hoop growing into a crown of three points.",
+  "remaster": "weapons/c05w03.dcw",
+  "triangles": [
+   5744,
+   1616,
+   464
+  ],
+  "pictures": "weapons/c05w03_a.bct, c05w03_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w03.jpg)"
+ },
+ {
+  "id": "c05w04",
+  "character": "Ruby",
+  "name": "Platinum Ring",
+  "item": 335,
+  "original_model": "commenu/weapon/c05w04.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w04.gltf",
+   "dun/item/main_wep/c05w04.gltf",
+   "commenu/c05wtes.assets/c05w04.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w04_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 196,
+  "approach": "Heavy brushed platinum swelling to a pearl the colour of cream, black onyx at either side, all in gold collars.",
+  "remaster": "weapons/c05w04.dcw",
+  "triangles": [
+   12550,
+   3612,
+   1585
+  ],
+  "pictures": "weapons/c05w04_a.bct, c05w04_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w04.jpg)"
+ },
+ {
+  "id": "c05w05",
+  "character": "Ruby",
+  "name": "Goddess Ring",
+  "item": 336,
+  "original_model": "commenu/weapon/c05w05.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w05.gltf",
+   "dun/item/main_wep/c05w05.gltf",
+   "commenu/c05wtes.assets/c05w05.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w05_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 164,
+  "approach": "A goddess carved in pale marble, her hair lapis folded with ivory that closes round the finger, gold leaves on her brow.",
+  "remaster": "weapons/c05w05.dcw",
+  "triangles": [
+   3040,
+   760,
+   164
+  ],
+  "pictures": "weapons/c05w05_a.bct, c05w05_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w05.jpg)"
+ },
+ {
+  "id": "c05w06",
+  "character": "Ruby",
+  "name": "Fairy's Ring",
+  "item": 337,
+  "original_model": "commenu/weapon/c05w06.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w06.gltf",
+   "dun/item/main_wep/c05w06.gltf",
+   "commenu/c05wtes.assets/c05w06.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w06_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 198,
+  "approach": "A little folk charm: painted cord-bound hoop, three sea-green turquoise pebbles, blue jay feathers at the sides.",
+  "remaster": "weapons/c05w06.dcw",
+  "triangles": [
+   15008,
+   3724,
+   948
+  ],
+  "pictures": "weapons/c05w06_a.bct, c05w06_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w06.jpg)"
+ },
+ {
+  "id": "c05w07",
+  "character": "Ruby",
+  "name": "Destruction Ring",
+  "item": 338,
+  "original_model": "commenu/weapon/c05w07.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w07.gltf",
+   "dun/item/main_wep/c05w07.gltf",
+   "commenu/c05wtes.assets/c05w07.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w07_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 132,
+  "approach": "Storm-blue iron drawn up in horns, old war signs cut deep into it and burning red.",
+  "remaster": "weapons/c05w07.dcw",
+  "triangles": [
+   2448,
+   612,
+   132
+  ],
+  "pictures": "weapons/c05w07_a.bct, c05w07_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w07.jpg)"
+ },
+ {
+  "id": "c05w08",
+  "character": "Ruby",
+  "name": "Satan's Ring",
+  "item": 339,
+  "original_model": "commenu/weapon/c05w08.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w08.gltf",
+   "dun/item/main_wep/c05w08.gltf",
+   "commenu/c05wtes.assets/c05w08.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w08_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 197,
+  "approach": "A devil curled round the finger: wine-red hide between gold rims, a horned skull gripping a blood stone.",
+  "remaster": "weapons/c05w08.dcw",
+  "triangles": [
+   3704,
+   926,
+   197
+  ],
+  "pictures": "weapons/c05w08_a.bct, c05w08_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w08.jpg)"
+ },
+ {
+  "id": "c05w09",
+  "character": "Ruby",
+  "name": "Athena's Armlet",
+  "item": 340,
+  "original_model": "commenu/weapon/c05w09.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w09.gltf",
+   "dun/item/main_wep/c05w09.gltf",
+   "commenu/c05wtes.assets/c05w09.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w09_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 190,
+  "approach": "Athena's wings beaten in warm gold, the long feathers closing round the arm, her ivory face at the meeting of them.",
+  "remaster": "weapons/c05w09.dcw",
+  "triangles": [
+   3680,
+   920,
+   190
+  ],
+  "pictures": "weapons/c05w09_a.bct, c05w09_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w09.jpg)"
+ },
+ {
+  "id": "c05w10",
+  "character": "Ruby",
+  "name": "Mobius Ring",
+  "item": 341,
+  "original_model": "commenu/weapon/c05w10.chr",
+  "other_copies": [
+   "dun/mainchara/c05w.pac.assets/c05w10.gltf",
+   "dun/item/main_wep/c05w10.gltf",
+   "commenu/c05wtes.assets/c05w10.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w10_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 232,
+  "approach": "Two hoops twisted through one another, each running past the other's end; an orb in a six-sided seat above and below, a stone either side.",
+  "remaster": "weapons/c05w10.dcw",
+  "triangles": [
+   13496,
+   3688,
+   1218
+  ],
+  "pictures": "weapons/c05w10_a.bct, c05w10_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w10.jpg)"
+ },
+ {
+  "id": "c05w12",
+  "character": "Ruby",
+  "name": "Pocklekul",
+  "item": 343,
+  "original_model": "commenu/weapon/c05w12.chr",
+  "other_copies": [
+   "dun/item/main_wep/c05w12.gltf",
+   "commenu/c05wtes.assets/c05w12.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w12_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 186,
+  "approach": "A grinning imp in a yellow hat, tongue out, ears wide, riding a green lacquered hoop with gold bands.",
+  "remaster": "weapons/c05w12.dcw",
+  "triangles": [
+   4336,
+   1052,
+   261
+  ],
+  "pictures": "weapons/c05w12_a.bct, c05w12_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w12.jpg)"
+ },
+ {
+  "id": "c05w13",
+  "character": "Ruby",
+  "name": "Thorn Armlet",
+  "item": 344,
+  "original_model": "commenu/weapon/c05w13.chr",
+  "other_copies": [
+   "dun/item/main_wep/c05w13.gltf",
+   "commenu/c05wtes.assets/c05w13.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w13_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 212,
+  "approach": "Living bramble bent into a ring, one dead root wound about it, long yellow thorns on every side.",
+  "remaster": "weapons/c05w13.dcw",
+  "triangles": [
+   10288,
+   2620,
+   674
+  ],
+  "pictures": "weapons/c05w13_a.bct, c05w13_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w13.jpg)"
+ },
+ {
+  "id": "c05w14",
+  "character": "Ruby",
+  "name": "Secret Armlet",
+  "item": 345,
+  "original_model": "commenu/weapon/c05w14.chr",
+  "other_copies": [
+   "commenu/c05wtes.assets/c05w14.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c05w14_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 232,
+  "approach": "Two hoops twisted through one another, each running past the other's end; an orb in a six-sided seat above and below, a stone either side.",
+  "remaster": "weapons/c05w14.dcw",
+  "triangles": [
+   13496,
+   3688,
+   1218
+  ],
+  "pictures": "weapons/c05w14_a.bct, c05w14_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c05w14.jpg)"
+ },
+ {
+  "id": "c10w00",
+  "character": "Ungaga",
+  "name": "Fighting Stick (broken)",
+  "item": 347,
+  "original_model": "commenu/weapon/c10w00.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w00.gltf",
+   "dun/item/main_wep/c10w00.gltf",
+   "commenu/c10wtes.assets/c10w00.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w00_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 118,
+  "approach": "The staff bent and split: one end burst open, linen torn, paint knocked off in patches.",
+  "remaster": "weapons/c10w00.dcw",
+  "triangles": [
+   3124,
+   840,
+   250
+  ],
+  "pictures": "weapons/c10w00_a.bct, c10w00_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w00.jpg)"
+ },
+ {
+  "id": "c10w01",
+  "character": "Ungaga",
+  "name": "Fighting Stick",
+  "item": 348,
+  "original_model": "commenu/weapon/c10w01.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w01.gltf",
+   "dun/item/main_wep/c10w01.gltf",
+   "commenu/c10wtes.assets/c10w01.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w01_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 108,
+  "approach": "A training staff: carved chevrons in red lacquer, cord bindings, linen at the grip, ivory caps.",
+  "remaster": "weapons/c10w01.dcw",
+  "triangles": [
+   2920,
+   910,
+   302
+  ],
+  "pictures": "weapons/c10w01_a.bct, c10w01_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w01.jpg)"
+ },
+ {
+  "id": "c10w02",
+  "character": "Ungaga",
+  "name": "Javelin",
+  "item": 349,
+  "original_model": "commenu/weapon/c10w02.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w02.gltf",
+   "dun/item/main_wep/c10w02.gltf",
+   "commenu/c10wtes.assets/c10w02.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w02_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 192,
+  "approach": "A fisher's trident: oiled mahogany, a forged steel fork pinned with gold, gold pommel and a red wrist cord.",
+  "remaster": "weapons/c10w02.dcw",
+  "triangles": [
+   4376,
+   1556,
+   716
+  ],
+  "pictures": "weapons/c10w02_a.bct, c10w02_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w02.jpg)"
+ },
+ {
+  "id": "c10w03",
+  "character": "Ungaga",
+  "name": "Halbert",
+  "item": 350,
+  "original_model": "commenu/weapon/c10w03.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w03.gltf",
+   "dun/item/main_wep/c10w03.gltf",
+   "commenu/c10wtes.assets/c10w03.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w03_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 198,
+  "approach": "A guard's halberd: steel shaft, oxblood grip, midnight blue axe inlaid with gold suns, bright crescent edge.",
+  "remaster": "weapons/c10w03.dcw",
+  "triangles": [
+   6340,
+   2658,
+   1145
+  ],
+  "pictures": "weapons/c10w03_a.bct, c10w03_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w03.jpg)"
+ },
+ {
+  "id": "c10w04",
+  "character": "Ungaga",
+  "name": "De Sanga",
+  "item": 351,
+  "original_model": "commenu/weapon/c10w04.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w04.gltf",
+   "dun/item/main_wep/c10w04.gltf",
+   "commenu/c10wtes.assets/c10w04.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w04_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 198,
+  "approach": "A court spear: midnight lacquer, ivory cups banded in black and gold, gold orbs under twin ivory points, a blue ribbon.",
+  "remaster": "weapons/c10w04.dcw",
+  "triangles": [
+   5362,
+   2005,
+   869
+  ],
+  "pictures": "weapons/c10w04_a.bct, c10w04_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w04.jpg)"
+ },
+ {
+  "id": "c10w05",
+  "character": "Ungaga",
+  "name": "Scorpion",
+  "item": 352,
+  "original_model": "commenu/weapon/c10w05.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w05.gltf",
+   "dun/item/main_wep/c10w05.gltf",
+   "commenu/c10wtes.assets/c10w05.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w05_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 194,
+  "approach": "Black iron wrapped in pale hide, a night creature's head for an axe, its red face burning, crescent jaw of steel.",
+  "remaster": "weapons/c10w05.dcw",
+  "triangles": [
+   10020,
+   3600,
+   1519
+  ],
+  "pictures": "weapons/c10w05_a.bct, c10w05_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w05.jpg)"
+ },
+ {
+  "id": "c10w06",
+  "character": "Ungaga",
+  "name": "Partisan",
+  "item": 353,
+  "original_model": "commenu/weapon/c10w06.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w06.gltf",
+   "dun/item/main_wep/c10w06.gltf",
+   "commenu/c10wtes.assets/c10w06.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w06_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 188,
+  "approach": "Vermilion lacquer ringed in gold; a long pale steel head split by two dark channels, a faceted steel counterweight.",
+  "remaster": "weapons/c10w06.dcw",
+  "triangles": [
+   5702,
+   2442,
+   1090
+  ],
+  "pictures": "weapons/c10w06_a.bct, c10w06_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w06.jpg)"
+ },
+ {
+  "id": "c10w07",
+  "character": "Ungaga",
+  "name": "Mirage",
+  "item": 354,
+  "original_model": "commenu/weapon/c10w07.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w07.gltf",
+   "dun/item/main_wep/c10w07.gltf",
+   "commenu/c10wtes.assets/c10w07.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w07_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 179,
+  "approach": "A long glaive: blade tempered twilight blue with a white edge, indigo shaft in gold rings, scarlet cord grip and streamer.",
+  "remaster": "weapons/c10w07.dcw",
+  "triangles": [
+   8892,
+   3088,
+   1236
+  ],
+  "pictures": "weapons/c10w07_a.bct, c10w07_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w07.jpg)"
+ },
+ {
+  "id": "c10w08",
+  "character": "Ungaga",
+  "name": "Terra Sword",
+  "item": 355,
+  "original_model": "commenu/weapon/c10w08.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w08.gltf",
+   "dun/item/main_wep/c10w08.gltf",
+   "commenu/c10wtes.assets/c10w08.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w08_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 199,
+  "approach": "An anchor of gold holding the deep sea: navy enamel, scarlet runes, a shaft of vermilion and ivory with carved cuffs.",
+  "remaster": "weapons/c10w08.dcw",
+  "triangles": [
+   6664,
+   2667,
+   1131
+  ],
+  "pictures": "weapons/c10w08_a.bct, c10w08_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w08.jpg)"
+ },
+ {
+  "id": "c10w09",
+  "character": "Ungaga",
+  "name": "Hercules' Wrath",
+  "item": 356,
+  "original_model": "commenu/weapon/c10w09.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w09.gltf",
+   "dun/item/main_wep/c10w09.gltf",
+   "commenu/c10wtes.assets/c10w09.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w09_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 206,
+  "approach": "Gold and royal blue: two great crescents swept from a carved palm leaf, faceted bosses down the shaft, a long gold spike.",
+  "remaster": "weapons/c10w09.dcw",
+  "triangles": [
+   6404,
+   2592,
+   1203
+  ],
+  "pictures": "weapons/c10w09_a.bct, c10w09_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w09.jpg)"
+ },
+ {
+  "id": "c10w10",
+  "character": "Ungaga",
+  "name": "Babel's Spear",
+  "item": 357,
+  "original_model": "commenu/weapon/c10w10.chr",
+  "other_copies": [
+   "dun/mainchara/c10w.pac.assets/c10w10.gltf",
+   "dun/item/main_wep/c10w10.gltf",
+   "commenu/c10wtes.assets/c10w10.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w10_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 193,
+  "approach": "A pillar of the old tower: pale bronze cut like stone, turquoise windows, a spiked drum, a shaft bound in inscribed linen.",
+  "remaster": "weapons/c10w10.dcw",
+  "triangles": [
+   12176,
+   3770,
+   1456
+  ],
+  "pictures": "weapons/c10w10_a.bct, c10w10_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w10.jpg)"
+ },
+ {
+  "id": "c10w12",
+  "character": "Ungaga",
+  "name": "5 Foot Nail",
+  "item": 359,
+  "original_model": "commenu/weapon/c10w12.chr",
+  "other_copies": [
+   "dun/item/main_wep/c10w12.gltf",
+   "commenu/c10wtes.assets/c10w12.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w12_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 94,
+  "approach": "A shipwright's nail grown to a spear: hammered square head, ribbed grip, forged flats, rust creeping from the middle.",
+  "remaster": "weapons/c10w12.dcw",
+  "triangles": [
+   11588,
+   3042,
+   777
+  ],
+  "pictures": "weapons/c10w12_a.bct, c10w12_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w12.jpg)"
+ },
+ {
+  "id": "c10w13",
+  "character": "Ungaga",
+  "name": "Cactus",
+  "item": 360,
+  "original_model": "commenu/weapon/c10w13.chr",
+  "other_copies": [
+   "dun/item/main_wep/c10w13.gltf",
+   "commenu/c10wtes.assets/c10w13.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c10w13_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 211,
+  "approach": "A barrel cactus on a pole: ribbed living flesh, yellow thorns in woolly pads, zebra-hide grip, a wine-red shaft.",
+  "remaster": "weapons/c10w13.dcw",
+  "triangles": [
+   9886,
+   3854,
+   1635
+  ],
+  "pictures": "weapons/c10w13_a.bct, c10w13_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c10w13.jpg)"
+ },
+ {
+  "id": "c18w00",
+  "character": "Osmond",
+  "name": "Machine Gun (broken)",
+  "item": 363,
+  "original_model": "commenu/weapon/c18w00.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w00.gltf",
+   "dun/item/main_wep/c18w00.gltf",
+   "commenu/c18wtes.assets/c18w00.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w00_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 200,
+  "approach": "The gun after it blew up: barrel bent skyward and split, cover torn open, stock scorched.",
+  "remaster": "weapons/c18w00.dcw",
+  "triangles": [
+   8974,
+   3039,
+   1152
+  ],
+  "pictures": "weapons/c18w00_a.bct, c18w00_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w00.jpg)"
+ },
+ {
+  "id": "c18w01",
+  "character": "Osmond",
+  "name": "Machine Gun",
+  "item": 364,
+  "original_model": "commenu/weapon/c18w01.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w01.gltf",
+   "dun/item/main_wep/c18w01.gltf",
+   "commenu/c18wtes.assets/c18w01.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w01_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 192,
+  "approach": "A trench gun in walnut and grey steel, ribbed bakelite magazine and grip.",
+  "remaster": "weapons/c18w01.dcw",
+  "triangles": [
+   8586,
+   3048,
+   1156
+  ],
+  "pictures": "weapons/c18w01_a.bct, c18w01_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w01.jpg)"
+ },
+ {
+  "id": "c18w02",
+  "character": "Osmond",
+  "name": "Jackal",
+  "item": 365,
+  "original_model": "commenu/weapon/c18w02.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w02.gltf",
+   "dun/item/main_wep/c18w02.gltf",
+   "commenu/c18wtes.assets/c18w02.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w02_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 199,
+  "approach": "Blued steel and walnut: a silver barrel in a pierced black shroud, half-moon drum on top, a window in the receiver.",
+  "remaster": "weapons/c18w02.dcw",
+  "triangles": [
+   12768,
+   4222,
+   1492
+  ],
+  "pictures": "weapons/c18w02_a.bct, c18w02_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w02.jpg)"
+ },
+ {
+  "id": "c18w03",
+  "character": "Osmond",
+  "name": "Launcher",
+  "item": 366,
+  "original_model": "commenu/weapon/c18w03.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w03.gltf",
+   "dun/item/main_wep/c18w03.gltf",
+   "commenu/c18wtes.assets/c18w03.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w03_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 199,
+  "approach": "A heavy launcher in field green: broad flared muzzle, shell box on top, curved shoulder stock; worn paint over bolted steel.",
+  "remaster": "weapons/c18w03.dcw",
+  "triangles": [
+   9532,
+   3388,
+   1405
+  ],
+  "pictures": "weapons/c18w03_a.bct, c18w03_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w03.jpg)"
+ },
+ {
+  "id": "c18w04",
+  "character": "Osmond",
+  "name": "LauncherV2",
+  "item": 367,
+  "original_model": "commenu/weapon/c18w04.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w04.gltf",
+   "dun/item/main_wep/c18w04.gltf",
+   "commenu/c18wtes.assets/c18w04.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w04_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 203,
+  "approach": "The short version in fire-engine red: twin barrels, long scope, square magazine, hooked stock.",
+  "remaster": "weapons/c18w04.dcw",
+  "triangles": [
+   12060,
+   3996,
+   1245
+  ],
+  "pictures": "weapons/c18w04_a.bct, c18w04_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w04.jpg)"
+ },
+ {
+  "id": "c18w05",
+  "character": "Osmond",
+  "name": "Blessing Gun",
+  "item": 368,
+  "original_model": "commenu/weapon/c18w05.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w05.gltf",
+   "dun/item/main_wep/c18w05.gltf",
+   "commenu/c18wtes.assets/c18w05.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w05_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 187,
+  "approach": "Blued drum under twin chrome manifolds, an orange girdle, a red lacquer lantern for a magazine.",
+  "remaster": "weapons/c18w05.dcw",
+  "triangles": [
+   13654,
+   4062,
+   1321
+  ],
+  "pictures": "weapons/c18w05_a.bct, c18w05_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w05.jpg)"
+ },
+ {
+  "id": "c18w06",
+  "character": "Osmond",
+  "name": "Skunk",
+  "item": 369,
+  "original_model": "commenu/weapon/c18w06.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w06.gltf",
+   "dun/item/main_wep/c18w06.gltf",
+   "commenu/c18wtes.assets/c18w06.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w06_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 201,
+  "approach": "A flamethrower's temper: chrome rollers between black drums, drilled heat guard, red pressure jar, a brass-orange tail.",
+  "remaster": "weapons/c18w06.dcw",
+  "triangles": [
+   17848,
+   5592,
+   2021
+  ],
+  "pictures": "weapons/c18w06_a.bct, c18w06_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w06.jpg)"
+ },
+ {
+  "id": "c18w07",
+  "character": "Osmond",
+  "name": "G Crusher",
+  "item": 370,
+  "original_model": "commenu/weapon/c18w07.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w07.gltf",
+   "dun/item/main_wep/c18w07.gltf",
+   "commenu/c18wtes.assets/c18w07.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w07_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 175,
+  "approach": "A six-barrelled crank gun: black gatling bundle, forest green housing, a moon on the maker's plate.",
+  "remaster": "weapons/c18w07.dcw",
+  "triangles": [
+   20746,
+   7366,
+   2686
+  ],
+  "pictures": "weapons/c18w07_a.bct, c18w07_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w07.jpg)"
+ },
+ {
+  "id": "c18w08",
+  "character": "Osmond",
+  "name": "Hexa Blaster",
+  "item": 371,
+  "original_model": "commenu/weapon/c18w08.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w08.gltf",
+   "dun/item/main_wep/c18w08.gltf",
+   "commenu/c18wtes.assets/c18w08.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w08_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 231,
+  "approach": "A ray gun from a comic cover: steel needle through two gold dishes, blue body, a glass tank of red shells.",
+  "remaster": "weapons/c18w08.dcw",
+  "triangles": [
+   18418,
+   6280,
+   2488
+  ],
+  "pictures": "weapons/c18w08_a.bct, c18w08_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w08.jpg)"
+ },
+ {
+  "id": "c18w09",
+  "character": "Osmond",
+  "name": "Star Breaker",
+  "item": 372,
+  "original_model": "commenu/weapon/c18w09.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w09.gltf",
+   "dun/item/main_wep/c18w09.gltf",
+   "commenu/c18wtes.assets/c18w09.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w09_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 211,
+  "approach": "Bright as a toy and twice as loud: red shell, navy grips, white flash hiders, a drum of silver screws, swept fins.",
+  "remaster": "weapons/c18w09.dcw",
+  "triangles": [
+   15360,
+   5400,
+   2142
+  ],
+  "pictures": "weapons/c18w09_a.bct, c18w09_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w09.jpg)"
+ },
+ {
+  "id": "c18w10",
+  "character": "Osmond",
+  "name": "Supernova",
+  "item": 373,
+  "original_model": "commenu/weapon/c18w10.chr",
+  "other_copies": [
+   "dun/mainchara/c18w.pac.assets/c18w10.gltf",
+   "dun/item/main_wep/c18w10.gltf",
+   "commenu/c18wtes.assets/c18w10.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w10_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 246,
+  "approach": "A caged star: gold hoops cut with the old triangles, a sapphire clamp, a four-pointed star where the muzzle should be.",
+  "remaster": "weapons/c18w10.dcw",
+  "triangles": [
+   15798,
+   4944,
+   1609
+  ],
+  "pictures": "weapons/c18w10_a.bct, c18w10_b.bct (2048 x 512, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w10.jpg)"
+ },
+ {
+  "id": "c18w11",
+  "character": "Osmond",
+  "name": "Snail",
+  "item": 374,
+  "original_model": "commenu/weapon/c18w11.chr",
+  "other_copies": [
+   "dun/item/main_wep/c18w11.gltf",
+   "commenu/c18wtes.assets/c18w11.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w11_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 249,
+  "approach": "A sea-snail turned pistol: lilac horn with gold whorls, rose shell, scallop cheeks, a lily for a hammer.",
+  "remaster": "weapons/c18w11.dcw",
+  "triangles": [
+   4712,
+   1178,
+   248
+  ],
+  "pictures": "weapons/c18w11_a.bct, c18w11_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w11.jpg)"
+ },
+ {
+  "id": "c18w12",
+  "character": "Osmond",
+  "name": "Swallow",
+  "item": 375,
+  "original_model": "commenu/weapon/c18w12.chr",
+  "other_copies": [
+   "dun/item/main_wep/c18w12.gltf",
+   "commenu/c18wtes.assets/c18w12.gltf"
+  ],
+  "original_texture": "textures/commenu/weapon/c18w12_0.png",
+  "model_format": "CHR (MDS/MDT inside), rigid",
+  "material_format": "TIM2 palette picture, 128 x 128, colour only",
+  "import_ok": true,
+  "original_triangles": 248,
+  "approach": "A leather bazooka: stitched hide over a steel tube, belted with red, brass screws, walnut grip, buckles at both ends.",
+  "remaster": "weapons/c18w12.dcw",
+  "triangles": [
+   16304,
+   4897,
+   1816
+  ],
+  "pictures": "weapons/c18w12_a.bct, c18w12_b.bct (1024 x 1024, BC7)",
+  "remaster_status": "done",
+  "export_status": "exported",
+  "in_game": "seen in the hero's hand, Dec 20 (out/game/c18w12.jpg)"
+ }
+]

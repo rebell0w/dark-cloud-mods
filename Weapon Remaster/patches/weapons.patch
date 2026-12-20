@@ -1,0 +1,135 @@
+--- a/tools/kazarov/include/gfx/gfx.hpp
++++ b/tools/kazarov/include/gfx/gfx.hpp
+@@ -353,1 +353,7 @@
+ void       DestroyMesh(MeshHandle mesh);
++
++// Weapon Remaster mod (shaders/weapon.glsl): a mesh drawn with a weapon's own materials.
++inline constexpr uint32_t kMeshWeapon = 1u << 29;
++bool                      WeaponMapsSupported(); // the device has the bindless textures they need
++bool                      WeaponPacked();        // a shader pack lights the scene: a weapon leaves its light to it
++void                      SetWeaponPacked(bool on);
+--- a/tools/kazarov/src/cpp/gfx/resources.cpp
++++ b/tools/kazarov/src/cpp/gfx/resources.cpp
+@@ -709,1 +709,7 @@
+ TextureHandle CreatePalette() { return CreateTexture(TextureDesc{256, 1, TextureFormat::Rgba8, 1, true}); }
++
++// Weapon Remaster mod
++bool                     WeaponMapsSupported() { return g.bindless; }
++static std::atomic<bool> g_weapon_packed = false; // a shader pack is on (patches/with/Shader Packs sets it)
++bool                     WeaponPacked() { return g_weapon_packed; }
++void                     SetWeaponPacked(bool on) { g_weapon_packed = on; }
+--- a/tools/kazarov/src/cpp/gfx/draw.cpp
++++ b/tools/kazarov/src/cpp/gfx/draw.cpp
+@@ -1622,2 +1622,8 @@
+     InvalidateBoundConstants();
+     VkCommandBuffer cmd = DrawCommands();
++    if (g.bindless) { // Weapon Remaster mod: the shader 2D draws share with meshes names set 1 (weapon.glsl), so one is bound from the start
++        g.bound_constants.layout = g.pipeline_layout;
++        g.bound_constants.set = AllocateConstantRecord(sizeof(MeshConstants)).set;
++        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.pipeline_layout, 1, 1, &g.bound_constants.set, 0, nullptr);
++        g.counters.descriptor_binds++;
++    }
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh.vert
+@@ -61,1 +61,4 @@
+ layout(location = 1) out vec2 v_uv;
++// Weapon Remaster mod: object-space normal; object-space position (w: 1 a remastered weapon, 0 anything else).
++layout(location = 13) out vec4 v_weapon;
++layout(location = 14) out vec4 v_weapon_at;
+@@ -69,1 +72,3 @@
+     vec4 position = vec4(a_position, 1.0);
++    v_weapon    = vec4(a_normal, 0.0); // Weapon Remaster mod, gfx::kMeshWeapon
++    v_weapon_at = vec4(a_position, (flags & ((1u << 29) | kShadow)) == (1u << 29) ? 1.0 : 0.0);
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw2d.vert
+@@ -27,1 +27,4 @@
+ layout(location = 1) out vec2 v_uv;
++// Weapon Remaster mod: object-space normal; object-space position (w: 1 a remastered weapon, 0 anything else).
++layout(location = 13) out vec4 v_weapon;
++layout(location = 14) out vec4 v_weapon_at;
+@@ -35,1 +38,2 @@
+     v_fog       = vec4(a_fog, 0.0, 0.0, 0.0);
++    v_weapon = v_weapon_at = vec4(0.0); // Weapon Remaster mod
+--- a/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
++++ b/tools/kazarov/src/cpp/gfx/shaders/mesh_prog0.vert
+@@ -108,1 +108,4 @@
+ layout(location = 1) out vec2 v_uv;
++// Weapon Remaster mod: object-space normal; object-space position (w: 1 a remastered weapon, 0 anything else).
++layout(location = 13) out vec4 v_weapon;
++layout(location = 14) out vec4 v_weapon_at;
+@@ -249,1 +252,2 @@
++    v_weapon = v_weapon_at = vec4(0.0); // Weapon Remaster mod
+     v_uv = uv;
+--- a/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
++++ b/tools/kazarov/src/cpp/gfx/shaders/draw_body.glsl
+@@ -47,1 +47,4 @@
+ layout(location = 1) in vec2 v_uv;
++// Weapon Remaster mod: object-space normal; object-space position (w: 1 a remastered weapon, 0 anything else).
++layout(location = 13) in vec4 v_weapon;
++layout(location = 14) in vec4 v_weapon_at;
+@@ -107,1 +110,5 @@
++#ifndef KZ_BOUND_TEXTURES
++#include "weapon.glsl" // Weapon Remaster mod
++#endif
++
+ uint ColorFlags() {
+@@ -165,1 +172,6 @@
++#ifndef KZ_BOUND_TEXTURES
++    if (v_weapon_at.w > 0.5) { // Weapon Remaster mod
++        color = vec4(WeaponColor(), v_color.a * kModulate);
++    }
++#endif
+     if (kAlphaTest && !AlphaPasses(color.a)) {
+--- a/port/src/render/draw3d.hpp
++++ b/port/src/render/draw3d.hpp
+@@ -253,1 +253,3 @@
+     bool                                immediate = false;                  /**< Whether the geometry is drawn per frame. */
++    std::shared_ptr<struct WeaponLook>  weapon;                             /**< Weapon Remaster mod: its fine mesh, or null. */
++    const struct WeaponLook            *weapon_look = nullptr;              /**< Weapon Remaster mod: set on a fine mesh itself. */
+--- a/port/src/render/draw3d_visual.cpp
++++ b/port/src/render/draw3d_visual.cpp
+@@ -11,1 +11,2 @@
+ #include "render/draw3d.hpp"
++#include "render/weapon_look.hpp" // Weapon Remaster mod
+@@ -109,1 +110,2 @@
+     g_transient.clear();
++    WeaponLookFrame(); // Weapon Remaster mod
+@@ -134,1 +136,2 @@
+     visual.mesh = gfx::CreateMesh(visual.vertices, visual.indices);
++    WeaponLookFound(visual); // Weapon Remaster mod
+@@ -159,1 +162,5 @@
++    if (const Draw3DVisual &fine = WeaponLookPick(visual, model, info); &fine != &visual) { // Weapon Remaster mod
++        Draw3DDrawVisual(fine, model, info, program);
++        return;
++    }
+     if (visual.strips.empty() || (!visual.immediate && visual.mesh == gfx::kNullMesh)) {
+@@ -268,1 +275,4 @@
++        if (visual.weapon_look != nullptr && !projected) { // Weapon Remaster mod
++            WeaponLookStrip(visual, constants, binding, model, info);
++        }
+         gfx::DrawState strip_state = state;
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -69,1 +69,2 @@
+     int               anisotropy = 0;
++    int               weapon_models = 2;          /**< video.weapon_models: Weapon Remaster mod, 0 the game's models, 1 remade with smaller pictures, 2 full. */
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -576,1 +576,6 @@
++    if (name == "video.weapon_models") { // Weapon Remaster mod
++        const std::string models = value.is_string() ? Lower(value.get<std::string>()) : std::string();
++        config.weapon_models = models == "original" ? 0 : models == "light" ? 1 : 2;
++        return true;
++    }
+     if (name == "video.show_fps") {
+@@ -770,1 +775,2 @@
+     root["video"]["show_fps"] = config.show_fps;
++    root["video"]["weapon_models"] = config.weapon_models == 0 ? "original" : config.weapon_models == 1 ? "light" : "full"; // Weapon Remaster mod
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -652,1 +652,5 @@
++    SettingRow("video.weapon_models", "Weapon Models", // Weapon Remaster mod
++               "\"Weapon Models\"\nRemade: every weapon\nmodelled anew. Light:\nsmaller pictures.",
++               [](const Config &) { return 3; }, [](const Config &config) { return config.weapon_models; },
++               [](Config &config, int choice) { config.weapon_models = choice; }, nullptr, "Original|Light|Remade"),
+     NamedRow<&Config::enhanced_cloth>("video.cloth", "Cloth",

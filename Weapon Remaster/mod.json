@@ -1,0 +1,14 @@
+{
+  "id": "Weapon Remaster",
+  "name": "Weapon Remaster",
+  "version": "1.0",
+  "author": "rebel",
+  "tags": ["graphics"],
+  "chronicle": "9418a55",
+  "multiplayer": "picture",
+  "description": "Code mod with its own models and textures. Every weapon of all six heroes modelled again by hand: Toan's swords, Xiao's slingshots, Goro's hammers and axes, Ruby's rings, Ungaga's spears and Osmond's guns, with real edges, wraps, rivets and stones in place of painted ones, and steel, gold, leather, wood and gems that answer the light. They keep their shapes, colours and sizes, and nothing about how they play changes. One setting in Options > Display: Original, Light or Remade. Works on its own and with shader packs. Needs a rebuild (Build & Play), and in co-op a new co-op build for every player.",
+  "requires": [],
+  "load_after": ["Modern Grass & Relief", "Seasons", "Modern Camera", "More Options", "Holstered Weapons", "Weather", "Shader Packs (Iris-style)", "Character Overhaul"],
+  "incompatible": [],
+  "coop": true
+}
