@@ -1,6 +1,12 @@
 {
+  "id": "Chests (Creation Kit)",
   "name": "Chests (Creation Kit)",
   "version": "1.0",
   "author": "rebel",
+  "tags": [
+    "creation-kit"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "none",
   "description": "Code mod: lets a project change what treasure chests in each dungeon can hold (gameplay/items/chests.json, edited in the Creation Kit's Chests table). Needs a rebuild (Build & Play)."
 }
