@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <mutex>
 #include <vector>
 
 #include "btactstatus.hpp"
@@ -596,7 +597,156 @@ void LoadTownWeapon(int item) {
     }
 }
 
+// Goro holds his hammer in both hands, so with it on his back or at his belt his left arm (jnt18_1, the elbow jnt18_2;
+// jnt9 is the hammer's) would still reach for it: it hangs at his side instead, eased in, back at once when he fights.
+namespace arm {
+
+using Vec = std::array<float, 3>;
+
+Vec Row(const float m[4][4], int r) { return {m[r][0], m[r][1], m[r][2]}; }
+Vec Add(Vec a, Vec b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
+Vec Scale(Vec a, float k) { return {a[0] * k, a[1] * k, a[2] * k}; }
+float Dot(Vec a, Vec b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+Vec Cross(Vec a, Vec b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+Vec Unit(Vec a) {
+    const float l = std::sqrt(Dot(a, a));
+    return l > 1e-6f ? Scale(a, 1.0f / l) : Vec{0, 0, 0};
+}
+
+// v turned by the rotation that takes direction from onto direction to (Rodrigues), as Instruments' instrument_look.cpp.
+Vec Turned(Vec v, Vec from, Vec to) {
+    Vec         axis = Cross(from, to);
+    const float sin = std::sqrt(Dot(axis, axis)), cos = std::clamp(Dot(from, to), -1.0f, 1.0f);
+    if (sin < 1e-6f) {
+        return v;
+    }
+    axis = Scale(axis, 1.0f / sin);
+    return Add(Add(Scale(v, cos), Scale(Cross(axis, v), sin)), Scale(axis, Dot(axis, v) * (1.0f - cos)));
+}
+
+// Turns a joint about its own origin so its bone (its x axis: the next joint sits along it) runs along to. world: the
+// joint's world matrix, made the new one; the local matrix is set from it (row vectors: world = local * parent).
+void Aim(CFrame *joint, float world[4][4], Vec to) {
+    const Vec from = Unit(Row(world, 0));
+    for (int r = 0; r < 3; r++) {
+        const Vec axis = Turned(Row(world, r), from, to);
+        for (int c = 0; c < 3; c++) {
+            world[r][c] = axis[c];
+        }
+    }
+    float parent[4][4];
+    joint->parent->GetLWMatrix(parent);
+    sceVu0FMATRIX inverse;
+    sceVu0InversMatrix(inverse, parent);
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            joint->local[i][j] = world[i][0] * inverse[0][j] + world[i][1] * inverse[1][j] + world[i][2] * inverse[2][j] + world[i][3] * inverse[3][j];
+        }
+    }
+    joint->world_valid = 0;
+}
+
+struct Kept {
+    CFrame *frame = nullptr;
+    float   local[4][4];
+};
+
+struct Body {
+    const CFrame *root = nullptr;
+    float         weight = 0.0f;
+};
+Body       g_holster_arms[8]; // the Goros drawn with the hammer put away, and how far each arm has come down
+std::mutex g_holster_arms_mutex;
+
+float Weight(const CFrame *root) {
+    std::lock_guard<std::mutex> lock(g_holster_arms_mutex);
+    for (const Body &body : g_holster_arms) {
+        if (body.root == root) {
+            return body.weight;
+        }
+    }
+    return 0.0f;
+}
+
+// From a weapon's draw: whether this Goro's hammer is put away.
+void Relax(const CFrame *root, bool relaxed) {
+    std::lock_guard<std::mutex> lock(g_holster_arms_mutex);
+    Body *free = nullptr;
+    for (Body &body : g_holster_arms) {
+        if (body.root == root) {
+            body.weight = relaxed ? std::min(body.weight + 0.08f, 1.0f) : 0.0f;
+            if (body.weight == 0.0f) {
+                body.root = nullptr;
+            }
+            return;
+        }
+        if (free == nullptr && body.root == nullptr) {
+            free = &body;
+        }
+    }
+    if (relaxed && free != nullptr) {
+        *free = {root, 0.08f};
+    }
+}
+
+// Lowers the arm by weight; kept takes what it changed, to put back. False when there is nothing to do.
+bool Lower(CFrame *root, float weight, Kept (&kept)[2]) {
+    char    upper_name[] = "jnt18_1", elbow_name[] = "jnt18_2", spine_name[] = "jnt4_1";
+    CFrame *upper = weight > 0.0f ? root->SearchFrame(upper_name) : nullptr;
+    CFrame *elbow = upper != nullptr ? upper->SearchFrame(elbow_name) : nullptr;
+    CFrame *spine = upper != nullptr ? root->SearchFrame(spine_name) : nullptr;
+    if (elbow == nullptr || spine == nullptr || upper->parent == nullptr || elbow->parent != upper || upper->srt || elbow->srt) {
+        return false;
+    }
+    kept[0].frame = upper;
+    kept[1].frame = elbow;
+    std::memcpy(kept[0].local, upper->local, sizeof(kept[0].local));
+    std::memcpy(kept[1].local, elbow->local, sizeof(kept[1].local));
+
+    float spine_world[4][4], upper_world[4][4], elbow_world[4][4];
+    spine->GetLWMatrix(spine_world);
+    upper->GetLWMatrix(upper_world);
+    auto body = [&](float left, float up, float ahead) { // a direction of his body in the world
+        const float b[3] = {left, up, ahead};
+        float       j[4];
+        ToJoint(CHARA_GORO, b, j);
+        return Unit({j[0] * spine_world[0][0] + j[1] * spine_world[1][0] + j[2] * spine_world[2][0],
+                     j[0] * spine_world[0][1] + j[1] * spine_world[1][1] + j[2] * spine_world[2][1],
+                     j[0] * spine_world[0][2] + j[1] * spine_world[1][2] + j[2] * spine_world[2][2]});
+    };
+    const auto toward = [weight](Vec now, Vec goal) { return Unit(Add(Scale(Unit(now), 1.0f - weight), Scale(goal, weight))); };
+    Aim(upper, upper_world, toward(Row(upper_world, 0), body(0.25f, -1.0f, 0.05f))); // down his side, a little out
+    for (int i = 0; i < 4; i++) {                                                     // the elbow, as the turned arm carries it
+        for (int j = 0; j < 4; j++) {
+            elbow_world[i][j] = elbow->local[i][0] * upper_world[0][j] + elbow->local[i][1] * upper_world[1][j] +
+                                elbow->local[i][2] * upper_world[2][j] + elbow->local[i][3] * upper_world[3][j];
+        }
+    }
+    Aim(elbow, elbow_world, toward(Row(elbow_world, 0), body(0.15f, -1.0f, 0.3f))); // the forearm a little forward
+    return true;
+}
+
+void PutBack(Kept (&kept)[2]) {
+    for (Kept &one : kept) {
+        if (one.frame != nullptr) {
+            std::memcpy(one.frame->local, one.local, sizeof(one.local));
+            one.frame->world_valid = 0;
+            one.frame = nullptr;
+        }
+    }
+}
+
+} // namespace arm
+
 } // namespace
+
+// gameutil.cpp SetMotionEX, before the skin bends: Goro's arm lowered (the next step's motion sets it again).
+void HolsterPoseMotion(CFrame *frame) {
+    if (frame != nullptr) {
+        arm::Kept lowered[2];
+        arm::Lower(frame, arm::Weight(frame), lowered);
+    }
+}
 
 // editloop.cpp, a town being loaded: what was loaded before went with the last place.
 void HolsterTownLoad() {
@@ -653,8 +803,12 @@ void HolsterDungeonDraw(CCharacter *weapon) {
     if (where == &kHolsters[CHARA_XIAO][1] && CharaMainHandViewFlag == 0) {
         DrawXiaoCord(*where);
     }
-    if (calm < kCalmFrames || where == nullptr || !DrawOn(*weapon, CharaMain, chara, *where)) {
+    const bool away = calm >= kCalmFrames && where != nullptr && DrawOn(*weapon, CharaMain, chara, *where);
+    if (!away) {
         weapon->Draw();
+    }
+    if (CharaMain.frame != nullptr) {
+        arm::Relax(CharaMain.frame, away && chara == CHARA_GORO);
     }
 }
 

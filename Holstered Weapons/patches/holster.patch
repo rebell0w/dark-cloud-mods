@@ -80,3 +80,13 @@
 +        void HolsterDungeonDraw(CCharacter *); // Holstered Weapons mod, game/holster.cpp
 +        HolsterDungeonDraw(NowWeapon);
      }
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -566,1 +566,3 @@
++        void HolsterPoseMotion(CFrame *); // Holstered Weapons mod, game/holster.cpp: Goro's left arm hangs while his hammer is put away
++        HolsterPoseMotion(frame);         // (before the skin bends)
+         for (list = motion->proc_list2; list != nullptr;) {
+@@ -590,1 +592,3 @@
++    void HolsterPoseMotion(CFrame *); // Holstered Weapons mod
++    HolsterPoseMotion(frame);
+     for (list2 = motion->proc_list2; list2 != nullptr;) {

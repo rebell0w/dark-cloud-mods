@@ -24,6 +24,7 @@ The weapon you have equipped is now on your character while you aren't using it,
 
 - It is a code mod: turn it on, then **Build & Play**.
 - Only the look changes. Hits, reach and shots are the same.
-- Works in co-op: everyone's weapons show, put away the way you chose on your own screen.
+- Works in co-op: each player's character wears their weapon the way **that player** chose in their own Options. If your friend puts Xiao's slingshot on her back, you see it on her back too, whatever your own rows say (and the other way round). Needs the new co-op build on every player's PC.
+- Goro's free hand hangs at his side while his hammer is put away; it goes back to the hammer as soon as he fights.
 
 [Back to all mods](../README.md)

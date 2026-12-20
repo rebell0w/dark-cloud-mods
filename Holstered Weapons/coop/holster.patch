@@ -14,8 +14,7 @@
 +constexpr const char *kHolsterNames[6] = {"toan", "xiao", "goro", "ruby", "ungaga", "osmond"}; // video.holster_*, by character
  
  std::string_view Trim(std::string_view text) {
-@@ -796,4 +797,18 @@
-     if (name == "discord.rich_presence") {
+@@ -797,1 +798,15 @@
          return ReadBool(value, config.discord_rich_presence);
 +    }
 +    if (name.starts_with("video.holster_")) {
@@ -31,16 +30,11 @@
 +            }
 +        }
 +        return false;
-     }
-     if (name == "video.fov_first" || name == "video.fov_third") {
-@@ -1061,4 +1076,7 @@
-     root["video"]["anisotropy"] = config.anisotropy;
-     root["video"]["soft_focus"] = options.soft_focus;
+@@ -1063,1 +1078,4 @@
 +    for (int i = 0; i < 6; i++) {
 +        root["video"][std::string("holster_") + kHolsterNames[i]] = config.holster[i] == 0 ? "off" : config.holster[i] == 2 ? "belt" : "back";
 +    }
      root["video"]["cloth"] = config.enhanced_cloth ? "enhanced" : "original";
-     root["video"]["day_banner"] = config.day_banner == 1 ? "minimal" : config.day_banner == 2 ? "none" : "original";
 --- a/port/src/options/rows.cpp
 +++ b/port/src/options/rows.cpp
 @@ -682,4 +682,24 @@
@@ -80,7 +74,7 @@
  
  using namespace dc::render;
 +
-+void HolsterBodyDraw(CCharacter *body, int chara); // Holstered Weapons mod, game/holster.cpp
++void HolsterBodyDraw(CCharacter *body, int chara, int player); // Holstered Weapons mod, game/holster.cpp
 +void HolsterTownDraw(CCharacter *player, CNPCharacter *npcs, int npc_count, const ED_EVENT_INFO *event);
  
  int EdDebugEventEnable = 1;
@@ -88,7 +82,7 @@
          player->TextureAnime(8);
          coop::FacesDraw(player, 8, -1, "the game's own player"); // coop-faces: Toan's fishing model blinks (game.coop_faces; retail's is still)
 -        player->Draw();
-+        HolsterBodyDraw(player, CHARA_TOAN);
++        HolsterBodyDraw(player, CHARA_TOAN, -1);
 +        if (!CoopTownFishPropsOnly()) { // (not him then: a fisher in another body, his rod alone)
 +            HolsterTownDraw(player, npcs, npc_count, event);
 +        }
@@ -105,19 +99,13 @@
          EditDataDir[0] = '\0';
 --- a/port/src/game/dun/gameloop.cpp
 +++ b/port/src/game/dun/gameloop.cpp
-@@ -2677,9 +2677,10 @@
-     CharaMain.TextureAnime(0x11);
-     coop::FacesDraw(&CharaMain, 0x11, -1, "player 1's dungeon body"); // coop-faces: player 1's dungeon body blinks (game.coop_faces; retail never does)
+@@ -2679,1 +2679,2 @@
 -    CharaMain.Draw();
-+    void HolsterBodyDraw(CCharacter *, int), HolsterDungeonDraw(CCharacter *); // Holstered Weapons mod, game/holster.cpp
-+    HolsterBodyDraw(&CharaMain, UserStatus->cur_chara);
- 
-     if (NowWeapon != nullptr && NowWeapon->frame != nullptr && BtActStatus.weapon_visible != 0 && !CoopFloorFishing(coop::ResidentPlayer())) {
-         TexManager.ReloadTexture(Vif1Packet, 0x1D);
++    void HolsterBodyDraw(CCharacter *, int, int), HolsterDungeonDraw(CCharacter *); // Holstered Weapons mod, game/holster.cpp
++    HolsterBodyDraw(&CharaMain, UserStatus->cur_chara, -1);
+@@ -2683,1 +2684,1 @@
 -        NowWeapon->Draw();
 +        HolsterDungeonDraw(NowWeapon);
-     }
-     InstrumentLookDraw(&CharaMain); // Instruments mod: what he plays, in his hands
 --- a/port/src/coop/coop_party.cpp
 +++ b/port/src/coop/coop_party.cpp
 @@ -28,4 +28,10 @@
@@ -126,7 +114,7 @@
 +
 +namespace dc::game {
 +class CCharacter;
-+void HolsterBodyDraw(CCharacter *body, int chara); // Holstered Weapons mod, game/holster.cpp: a body (with its pouch aside) and the weapon it holds or wears
++void HolsterBodyDraw(CCharacter *body, int chara, int player); // Holstered Weapons mod, game/holster.cpp: a body (with its pouch aside) and the weapon it holds or wears
 +void HolsterDraw(CCharacter *weapon, CCharacter *body, int chara, int player, bool fighting, bool seen = true);
 +} // namespace dc::game
  
@@ -142,7 +130,7 @@
      CurBody().chara->TextureAnime(PartnerTextureBlock());
      coop::FacesDraw(CurBody().chara, PartnerTextureBlock(), -1, "the dungeon partner"); // coop-faces
 -    CurBody().chara->Draw();
-+    HolsterBodyDraw(CurBody().chara, CurBody().loaded_chara);
++    HolsterBodyDraw(CurBody().chara, CurBody().loaded_chara, BodyPlayerNo().n());
      *drawn |= 1 << coop::BodyPlayerNo().n();
      coop::DrawnMembersBody(coop::BodyPlayerNo().n(), CurBody().loaded_chara); // (DC_COOP_TEST_DRAWN_MEMBERS)
 @@ -3708,5 +3714,7 @@
@@ -156,20 +144,18 @@
  
 --- a/port/src/coop/coop_town.cpp
 +++ b/port/src/coop/coop_town.cpp
-@@ -1,2 +1,8 @@
+@@ -0,0 +0,6 @@
 +namespace dc::game {
 +class CCharacter;
-+void HolsterBodyDraw(CCharacter *body, int chara); // Holstered Weapons mod, game/holster.cpp: a body (with its pouch aside) and the weapon it holds or wears
++void HolsterBodyDraw(CCharacter *body, int chara, int player); // Holstered Weapons mod, game/holster.cpp: a body (with its pouch aside) and the weapon it holds or wears
 +void HolsterDraw(CCharacter *weapon, CCharacter *body, int chara, int player, bool fighting, bool seen = true);
 +} // namespace dc::game
 +
- #include "devtools/dev_console_coop.hpp" // Dev Tools mod
- #include "coop/game_ns.hpp"
 @@ -14381,5 +14387,5 @@
      model->TextureAnime(TownBodyBlock(0));
      coop::FacesDraw(model, TownBodyBlock(0), fishes ? 0 : -1, "player 1's town body"); // coop-faces
 -    model->Draw();
-+    HolsterBodyDraw(model, body.loaded);
++    HolsterBodyDraw(model, body.loaded, coop::kHost.n());
      if (fishes) {
          FishBodyDrawn(0, Chara, model);
 @@ -14396,5 +14402,5 @@
@@ -183,7 +169,7 @@
          coop::FacesDraw(CurTown().body, PartnerTextureBlock(), -1, hers ? "the other player's town body" : "a player's town body");
      }
 -    CurTown().body->Draw();
-+    HolsterBodyDraw(CurTown().body, CurTown().loaded);
++    HolsterBodyDraw(CurTown().body, CurTown().loaded, player);
      if (fishes) {
          FishPropsEnd(slot);
 @@ -15189,5 +15195,5 @@
@@ -227,325 +213,69 @@
 +    dc::game::HolsterTownLoad(); // Holstered Weapons mod: the set's texture table is the sender's, so this copy's town sword loads again
      CoopWorldsGeoramaAfterStateSet(mode == GAME_MODE_EDIT); // coop-staleaudit: the town's and the board's Georama copies take the save just given (the town stood in: the set's own, coop-joinparts)
      KeepOwnOptions("state set"); // coop-settings
---- a/port/src/game/holster.cpp
-+++ b/port/src/game/holster.cpp
-@@ -13,4 +13,7 @@
- #include <iterator>
- #include <vector>
-+
-+#include "coop/coop_core.hpp"
-+#include "coop/coop_player.hpp"
- 
- #include "btactstatus.hpp"
-@@ -97,5 +100,61 @@
-     float low[2] = {-0.45f, -0.08f}, high[2] = {0.45f, 0.08f};
- };
--Grasp g_grasp;
-+
-+// Co-op: the same picture for every player's body, as the player at this screen chose it in Options. Nothing here is shared
-+// between the copies (coop/snapshot-allow.txt): drawing alone.
-+struct Worn {
-+    int           calm = kCalmFrames;
-+    Grasp         grasp;
-+    float         rest[2] = {};
-+    const CFrame *last = nullptr;
-+};
-+Worn   g_holster_worn[coop::kMaxPlayers + 1]; // by player, 0 a stand-in
-+Worn  *g_holster_now = &g_holster_worn[1];
-+CFrame g_holster_frame, g_holster_mirror;
-+
-+// The step reads the frames' matrices, so after a draw elsewhere they go back to what the game's own draw leaves: alike on
-+// every copy, whatever its player chose.
-+class Kept {
-+    struct One {
-+        CFrame *frame;
-+        float   world[4][4], inverse[4][4];
-+        bool    drawn;
-+    };
-+    std::vector<One> all;
-+
-+    void Add(CFrame *frame) {
-+        One one{frame, {}, {}, false};
-+        std::memcpy(one.world, frame->world, sizeof(one.world));
-+        std::memcpy(one.inverse, frame->inverse, sizeof(one.inverse));
-+        all.push_back(one);
-+        for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
-+            Add(child);
-+        }
-+    }
-+
-+public:
-+    explicit Kept(CFrame *root) { Add(root); }
-+
-+    void Drawn() {
-+        for (One &one : all) {
-+            one.drawn = one.frame->world_valid != 0;
-+        }
-+    }
-+
-+    void Back() {
-+        for (One &one : all) { // (parents first)
-+            one.frame->world_valid = 0;
-+            if (!one.drawn) {
-+                std::memcpy(one.frame->world, one.world, sizeof(one.world));
-+                continue;
-+            }
-+            float m[4][4];
-+            one.frame->GetLWMatrix(m);
-+            if (std::memcmp(one.frame->inverse, one.inverse, sizeof(one.inverse)) != 0) {
-+                one.frame->GetInverseMatrix();
-+            }
-+        }
-+    }
-+};
- 
- // Fits the loop to the sword as it hangs: near the grip, but where it is slim, clear of the guard's wings.
-@@ -170,5 +229,5 @@
-     const Grasp &best = *std::min_element(std::begin(tries), std::end(tries), [&](const Grasp &a, const Grasp &b) { return cost(a) < cost(b); });
-     if (cost(best) < 100.0f) {
--        g_grasp = best;
-+        g_holster_now->grasp = best;
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -579,3 +579,6 @@
++        void HolsterPoseMotion(CFrame *), HolsterRest(); // Holstered Weapons mod, game/holster.cpp: Goro's left arm hangs while his
++        HolsterPoseMotion(frame); // hammer is put away, for the skin alone (the bones go back as the motion left them: the step reads them)
+         for (list = motion->proc_list2; list != nullptr;) {
+             list = MotionProc2(frame, motion, frame_info, list);
+         }
++        HolsterRest();
+@@ -607,3 +610,6 @@
++    void HolsterPoseMotion(CFrame *), HolsterRest(); // Holstered Weapons mod
++    HolsterPoseMotion(frame);
+     for (list2 = motion->proc_list2; list2 != nullptr;) {
+         list2 = MotionProc2(frame, motion, frame_info, list2);
      }
- }
-@@ -192,44 +251,28 @@
-     m[3][3] = 1.0f;
- 
--    static CFrame holster;
--    holster.SetReference(joint);
--    holster.SetTransMatrix(m);
-+    g_holster_frame.SetReference(joint);
-+    g_holster_frame.SetTransMatrix(m);
- 
-     CFrame   *hand = weapon.frame->parent;
-     const int followed = weapon.frame->reference;
--    weapon.frame->SetReference(&holster);
-+    Kept      kept(weapon.frame);
-+    weapon.frame->SetReference(&g_holster_frame);
-     weapon.Draw();
-+    kept.Drawn();
-     if (chara == CHARA_TOAN) {
--        MeasureSword(weapon.frame, holster);
-+        MeasureSword(weapon.frame, g_holster_frame);
-     }
-     weapon.frame->parent = hand;
-     weapon.frame->reference = followed;
-+    kept.Back();
-     return true;
- }
- 
--// Toan's pouch ("kaban") is on his left, where his sword goes: at the belt, it is on his right. Mirrored above its own
--// matrix, so its motions still swing it.
--void PlacePouch(CCharacter &body, bool right) {
-+// Toan's pouch ("kaban") is on his left, where his sword goes: at the belt, it is drawn on his right. Mirrored above its own
-+// matrix, so its motions still swing it; only while he is drawn.
-+CFrame *FindPouch(CCharacter &body) {
-     char    hip_name[] = "jnt1_1", pouch_name[] = "kaban";
-     CFrame *hip = body.frame->SearchFrame(hip_name);
--    CFrame *pouch = hip != nullptr ? hip->SearchFrame(pouch_name) : nullptr;
--    if (pouch == nullptr || (pouch->reference != 0) == right) {
--        return;
--    }
--    if (!right) {
--        pouch->parent = hip;
--        pouch->reference = false;
--        pouch->world_valid = false;
--        return;
--    }
--    static CFrame mirrors[2]; // a town scene's own Toan beside the town's
--    static int    next = 0;
--    CFrame       &mirror = mirrors[next++ % 2];
--    sceVu0FMATRIX m;
--    sceVu0UnitMatrix(m);
--    m[2][2] = -1.0f; // the joint's third axis is his left
--    mirror.SetReference(hip);
--    mirror.SetTransMatrix(m);
--    pouch->SetReference(&mirror);
-+    return hip != nullptr ? hip->SearchFrame(pouch_name) : nullptr;
- }
- 
-@@ -319,7 +362,7 @@
- }
- 
--void DrawXiaoCord(const Holster &where) {
-+void DrawXiaoCord(CCharacter &body, const Holster &where) {
-     char    name[] = "jnt1_1";
--    CFrame *joint = CharaMain.frame->SearchFrame(name);
-+    CFrame *joint = body.frame->SearchFrame(name);
-     if (joint == nullptr) {
-         return;
-@@ -528,7 +571,7 @@
-         from = std::min(from, p[1] - slope * p[0]);
-     }
--    from -= 0.16f - g_grasp.low[1]; // the strap, a loop, and the blade's near side
--    static float         rest[2] = {};
--    static const CFrame *last = nullptr;
-+    from -= 0.16f - g_holster_now->grasp.low[1]; // the strap, a loop, and the blade's near side
-+    float (&rest)[2] = g_holster_now->rest;
-+    const CFrame *&last = g_holster_now->last;
-     const float          ease = last == joint ? 0.35f : 1.0f; // the cloth shakes more than a sword would
-     last = joint;
-@@ -545,5 +588,5 @@
-     const Point beside{out[1] * tip[2] - out[2] * tip[1], out[2] * tip[0] - out[0] * tip[2], out[0] * tip[1] - out[1] * tip[0]};
-     // the loop it is in, from the strap round the blade
--    const Grasp &at = g_grasp;
-+    const Grasp &at = g_holster_now->grasp;
-     const float t = kGrip + at.along / long_way;
-     const float reach = std::min((back(t) - rest[0] - rest[1] * t) * long_way, 0.6f);
-@@ -566,12 +609,13 @@
- }
- 
--// The town keeps no weapon of its own: the equipped one is loaded here.
--CCharacter     g_weapon;
--CDataAlloc2<1> g_buffer{-1};
--int            g_loaded = -1; // its item number, 0 for none
-+// The town keeps no weapon of its own for Toan's town body: the equipped one is loaded here, into memory of this file's own.
-+CCharacter     g_holster_weapon;
-+CDataAlloc2<1> g_holster_buffer{-1};
-+u_char        *g_holster_memory = nullptr, *g_holster_pack = nullptr;
-+int            g_holster_loaded = -1; // its item number, 0 for none
- 
- void LoadTownWeapon(int item) {
--    g_loaded = item;
--    g_weapon.Initialize();
-+    g_holster_loaded = item;
-+    g_holster_weapon.Initialize();
-     TexManager.DeleteTextureBlock(kBlock);
-     if (item < ITEM_WEAPON_START) {
-@@ -586,12 +630,24 @@
-         return;
-     }
--    SetDataBuffer(&g_buffer, 0x8000);
--    LoadFile(path, read_buffer, nullptr);
--    g_weapon.LoadPackData3(read_buffer, cfg, &g_buffer, kBlock, &g_buffer, 0, 0);
--    if (g_weapon.frame != nullptr) {
-+    constexpr int kQuads = 0x8000;
-+    if (g_holster_memory == nullptr) {
-+        g_holster_memory = new (std::align_val_t{64}) u_char[static_cast<std::size_t>(kQuads) * 16];
-+        g_holster_pack = new (std::align_val_t{64}) u_char[coop::kPackBytes];
++    HolsterRest();
+--- a/port/src/coop/netplay_internal.hpp
++++ b/port/src/coop/netplay_internal.hpp
+@@ -355,1 +355,3 @@
+ std::uint8_t OwnOptionBits();
++extern std::uint32_t g_player_holster[coop::kMaxPlayers]; // Holstered Weapons mod: each player's own weapon rows (OwnHolsterWord), 0 not heard yet
++std::uint32_t OwnHolsterWord();
+--- a/port/src/coop/netplay.cpp
++++ b/port/src/coop/netplay.cpp
+@@ -511,2 +511,4 @@
+ std::uint8_t           g_player_options[coop::kMaxPlayers] = {};
+ COOP_SHARED(g_player_options);
++std::uint32_t          g_player_holster[coop::kMaxPlayers] = {}; // Holstered Weapons mod: sent with the options (kCmdOwnOptions' c)
++COOP_SHARED(g_player_holster);
+@@ -523,1 +525,24 @@
++// Holstered Weapons mod: this copy's Options rows for where each character's weapon is, two bits a character (0 off,
++// 1 back, 2 belt), the top bit set so that 0 means not heard yet.
++std::uint32_t OwnHolsterWord() {
++    std::uint32_t word = 0x80000000u;
++    for (int i = 0; i < 6; i++) {
++        word |= (std::uint32_t) (dc::platform::ConfigGet().holster[i] & 3) << (2 * i);
 +    }
-+    g_holster_buffer.base = g_holster_buffer.buffer = g_holster_memory;
-+    g_holster_buffer.used = 0;
-+    g_holster_buffer.limit = kQuads;
-+    auto *pack = reinterpret_cast<u_int *>(g_holster_pack);
-+    int   size = 0;
-+    if (LoadFile(path, pack, &size) == 0 || size <= 0) {
-+        std::fprintf(stderr, "holster: cannot load %s\n", path);
-+        return;
++    return word;
++}
++} // namespace netplay_internal
++
++// Holstered Weapons mod (game/holster.cpp): where player's weapon on chara is, as that player chose it (0 off, 1 back,
++// 2 belt); this copy's own player's straight from its Options; -1 for a player not heard from yet.
++int CoopPlayerHolster(int player, int chara) {
++    using namespace netplay_internal;
++    if (player < 1 || player > coop::kMaxPlayers || chara < 0 || chara >= 6) {
++        return -1;
 +    }
-+    g_holster_weapon.LoadPackData3(pack, cfg, &g_holster_buffer, kBlock, &g_holster_buffer, 0, 0);
-+    if (g_holster_weapon.frame != nullptr) {
-         CFrameAttr attr;
-         attr.clip_enable = false;
-         attr.fog_enable = true;
--        g_weapon.frame->SetAttr(attr, 1, 4);
-+        g_holster_weapon.frame->SetAttr(attr, 1, 4);
-     }
- }
-@@ -599,8 +655,31 @@
- } // namespace
- 
--// editloop.cpp, a town being loaded: what was loaded before went with the last place.
-+// editloop.cpp, a town being loaded, and a joiner's state set (netplay_stateset.cpp): the textures went with the last place.
- void HolsterTownLoad() {
--    g_loaded = -1;
--    g_weapon.Initialize();
-+    g_holster_loaded = -1;
-+    g_holster_weapon.Initialize();
++    const std::uint32_t word = !g_link.player.none() && player == g_link.player.n() ? OwnHolsterWord() : g_player_holster[player - 1];
++    return word != 0 ? (int) (word >> (2 * chara) & 3) : -1;
 +}
 +
-+// In place of a body's draw.
-+void HolsterBodyDraw(CCharacter *body, int chara) {
-+    CFrame *pouch = chara == CHARA_TOAN && Where(chara) == &kHolsters[CHARA_TOAN][1] ? FindPouch(*body) : nullptr;
-+    if (pouch == nullptr || pouch->parent == nullptr) {
-+        body->Draw();
-+        return;
-+    }
-+    CFrame   *hip = pouch->parent;
-+    const int followed = pouch->reference;
-+    Kept      kept(pouch);
-+    sceVu0FMATRIX m;
-+    sceVu0UnitMatrix(m);
-+    m[2][2] = -1.0f; // the joint's third axis is his left
-+    g_holster_mirror.SetReference(hip);
-+    g_holster_mirror.SetTransMatrix(m);
-+    pouch->SetReference(&g_holster_mirror);
-+    body->Draw();
-+    kept.Drawn();
-+    pouch->parent = hip;
-+    pouch->reference = followed;
-+    kept.Back();
- }
- 
-@@ -611,8 +690,8 @@
-     }
-     const Holster *where = Where(CHARA_TOAN);
--    PlacePouch(*player, where == &kHolsters[CHARA_TOAN][1]);
-     if (where == nullptr) {
-         return;
-     }
-+    g_holster_now = &g_holster_worn[coop::ResidentPlayer() > 0 ? coop::ResidentPlayer() : 1];
-     Holster on_strap;
-     if (where == &kHolsters[CHARA_TOAN][0] && WearStrap(*player, on_strap)) {
-@@ -626,35 +705,39 @@
-     const CUserStatus *party = SaveData->GetDngStatus();
-     const int item = party->chara_weapons[CHARA_TOAN][party->equipped_weapon_slot[CHARA_TOAN]].item_no;
--    if (item != g_loaded && ReadBGSync() == 0) {
-+    if (item != g_holster_loaded && ReadBGSync() == 0) {
-         LoadTownWeapon(item);
-     }
--    if (g_weapon.frame == nullptr) {
-+    if (g_holster_weapon.frame == nullptr) {
-         return;
-     }
-     TexManager.ReloadTexture(Vif1Packet, kBlock);
--    DrawOn(g_weapon, *player, CHARA_TOAN, *where);
--}
--
--// dun/gameloop.cpp, in place of the weapon's draw (Xiao keeps the cord on while she shoots): in his hand while he fights, else where it is kept.
-+    DrawOn(g_holster_weapon, *player, CHARA_TOAN, *where);
-+}
-+
-+// In place of a weapon's draw, whoever's (a strap or Xiao's cord stays on while they fight): in the hand while they fight,
-+// else where it is kept. seen: false for a body left out of its own first-person view.
-+void HolsterDraw(CCharacter *weapon, CCharacter *body, int chara, int player, bool fighting, bool seen) {
-+    g_holster_now = &g_holster_worn[player > 0 && player <= coop::kMaxPlayers ? player : 0];
-+    int &calm = g_holster_now->calm;
-+    calm = fighting ? 0 : std::min(calm + 1, kCalmFrames);
-+    const Holster *where = weapon->frame != nullptr && body->frame != nullptr ? Where(chara) : nullptr;
-+    Holster on_strap;
-+    if (where != nullptr && where == &kHolsters[CHARA_TOAN][0] && seen && WearStrap(*body, on_strap)) {
-+        where = &on_strap;
-+    }
-+    if (where != nullptr && where == &kHolsters[CHARA_XIAO][1] && seen) {
-+        DrawXiaoCord(*body, *where);
-+    }
-+    if (calm < kCalmFrames || where == nullptr || !DrawOn(*weapon, *body, chara, *where)) {
-+        weapon->Draw();
-+    }
-+}
-+
-+// dun/gameloop.cpp, the game's player's.
- void HolsterDungeonDraw(CCharacter *weapon) {
--    static int calm = kCalmFrames;
-+    const int  player = coop::ResidentPlayer() > 0 ? coop::ResidentPlayer() : 1;
-     const bool fighting = BtActStatus.action_on != 0 || BtActStatus.guard_mode != 0 || BtActStatus.recoil_frames > 0 ||
-                           lockOnTargetFlag != 0 || CharaMainHandViewFlag != 0;
--    calm = fighting ? 0 : calm + 1;
--    const int      chara = UserStatus->cur_chara;
--    const Holster *where = Where(chara);
--    if (chara == CHARA_TOAN) {
--        PlacePouch(CharaMain, where == &kHolsters[CHARA_TOAN][1]);
--    }
--    Holster on_strap;
--    if (where == &kHolsters[CHARA_TOAN][0] && CharaMainHandViewFlag == 0 && WearStrap(CharaMain, on_strap)) {
--        where = &on_strap;
--    }
--    if (where == &kHolsters[CHARA_XIAO][1] && CharaMainHandViewFlag == 0) {
--        DrawXiaoCord(*where);
--    }
--    if (calm < kCalmFrames || where == nullptr || !DrawOn(*weapon, CharaMain, chara, *where)) {
--        weapon->Draw();
--    }
-+    HolsterDraw(weapon, &CharaMain, UserStatus->cur_chara, player, fighting, CharaMainHandViewFlag == 0);
- }
- 
++namespace netplay_internal {
+ std::uint8_t OwnOptionBits() {
+--- a/port/src/coop/netplay_title.cpp
++++ b/port/src/coop/netplay_title.cpp
+@@ -887,1 +887,2 @@
+     g_player_options[player - 1] = command.a;
++    g_player_holster[player - 1] = command.c; // Holstered Weapons mod
+@@ -962,1 +963,2 @@
+-    if (g_player_options[g_link.player.get().slot()] == mine || (g_own_options_sent >= 0 && tick >= g_own_options_sent && tick < g_own_options_sent + 120)) {
++    const bool same = g_player_options[g_link.player.get().slot()] == mine && g_player_holster[g_link.player.get().slot()] == OwnHolsterWord(); // (Holstered Weapons mod)
++    if (same || (g_own_options_sent >= 0 && tick >= g_own_options_sent && tick < g_own_options_sent + 120)) {
+@@ -968,1 +970,2 @@
+     command.a = mine;
++    command.c = OwnHolsterWord(); // Holstered Weapons mod: where this player's weapons are, for the others' screens
