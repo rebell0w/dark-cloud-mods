@@ -10,3 +10,26 @@
 @@ -2322,1 +2326,1 @@
 -void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { (void)name, (void)model, (void)constants; }
 +void WeatherLook(const std::string &name, const float model[4][4], gfx::MeshConstants &constants) { render::WeatherWet(name, constants, model); }
+--- a/port/src/game/open_world.cpp
++++ b/port/src/game/open_world.cpp
+@@ -44,4 +44,6 @@
+ 
+ namespace dc::game {
++
++float WeatherFogNow(); // Weather mod, render/weather.cpp: how thick its fog is, in which nothing far shows
+ 
+ const render::Draw3DVisual *FrameBuiltVisual(CFrame *frame); // visualvu1.cpp (Modern Movement)
+@@ -683,10 +685,11 @@
+         // The town's own fog near by; far out and high up the eye reaches further, so that the next town still shows.
+         sceVu0FVECTOR eye{};
+         NowCamera->GetPos(eye);
+         const float out = std::hypot(eye[0], eye[2]) - 0.6f * here->reach;
+         look.far += (std::clamp(std::max(out / 1500.0f, (eye[1] - 190.0f) / 450.0f), 0.0f, 1.0f) - look.far) * 0.02f;
++        const float clear = 1.0f - WeatherFogNow();
+         if (info.fog_b != look.fog) { // not twice on what the town set once
+-            look.fog = info.fog_b *= 1.0f + 4.0f * look.far;
++            look.fog = info.fog_b *= 1.0f + 4.0f * look.far * clear;
+         }
+-        info.fog_far = std::max(info.fog_far, 105.0f + 40.0f * look.far);
++        info.fog_far = std::max(info.fog_far, (105.0f + 40.0f * look.far) * clear);
+         LandDraw(*here);

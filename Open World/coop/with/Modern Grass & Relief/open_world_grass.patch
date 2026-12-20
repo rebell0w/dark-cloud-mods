@@ -19,3 +19,47 @@
 +void GrowLater(bool on) { render::GrassLater(on); } // its plants on threads of their own while the town is far off
  
  // Cuts one model where a road goes through, as CutTown does the same town seen from outside, and closes the Demon Shaft's back.
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -47,1 +47,2 @@
+-#include "render/draw3d.hpp"
++#include "render/draw3d.hpp"
++#include "render/grass.hpp"
+@@ -2927,1 +2928,1 @@
+-constexpr bool kMeadows = false;
++constexpr bool kMeadows = true;
+@@ -2928,1 +2929,1 @@
+-void Sow(render::Draw3DVisual &ground) { (void)ground; }
++void Sow(render::Draw3DVisual &ground) { render::GrassReach(1.0f), render::GrassCapture(ground), render::GrassReach(0.0f); } // with a reach: never waited for
+@@ -2930,1 +2931,3 @@
+-    (void)ground, (void)strip, (void)with, (void)texture, (void)state, (void)transform, (void)reach;
++    render::GrassReach(reach);
++    render::GrassDraw(ground, strip, 1, with, texture, state, transform);
++    render::GrassReach(0.0f);
+--- a/port/src/render/grass.hpp
++++ b/port/src/render/grass.hpp
+@@ -50,1 +50,4 @@
+-void GrassSetPlayer(const float world[3]);
++void GrassSetPlayer(const float world[3]);
++
++/** Open World mod: grass drawn from now on has faded out this far off; 0: as far as ever. */
++void GrassReach(float reach);
+--- a/port/src/render/grass.cpp
++++ b/port/src/render/grass.cpp
+@@ -1611,1 +1611,2 @@
+-std::shared_ptr<const Settings> g_later;                  // set: plants grow later, with these
++std::shared_ptr<const Settings> g_later;                  // set: plants grow later, with these
++float                           g_reach = 0.0f;           // Open World mod: grass that has faded out this far off
+@@ -1682,1 +1683,1 @@
+-    bed.field->awaited = g_later == nullptr;
++    bed.field->awaited = g_later == nullptr && g_reach == 0.0f; // sown before it can be seen: no need to wait for it
+@@ -2690,1 +2691,5 @@
+-void GrassSetPlayer(const float world[3]) {
++void GrassReach(float reach) {
++    g_reach = reach;
++}
++
++void GrassSetPlayer(const float world[3]) {
+@@ -2781,1 +2786,1 @@
+-        distance = g_settings.distance;
++        distance = g_reach > 0.0f ? std::min(g_reach, g_settings.distance) : g_settings.distance;

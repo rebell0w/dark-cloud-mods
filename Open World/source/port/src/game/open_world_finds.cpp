@@ -108,8 +108,10 @@ float Suits(Lie lie, float x, float z) {
     static std::vector<float> trees;
     const float clear = lie == kWood ? 70.0f : 130.0f; // of trunks, the camera behind him too
     TreesNear(x, z, lie == kWood ? 220.0f : clear, trees);
-    for (std::size_t t = 0; t + 2 < trees.size(); t += 3) {
-        if (std::hypot(trees[t] - x, trees[t + 2] - z) < clear) {
+    float woods = 0.0f;
+    for (std::size_t t = 0; t + 5 < trees.size(); t += 6) {
+        woods += trees[t + 5];
+        if (std::hypot(trees[t] - x, trees[t + 2] - z) < (trees[t + 5] > 0.0f ? clear : 40.0f + trees[t + 3])) { // a lone rock only if it is in the way
             return kNowhere;
         }
     }
@@ -125,7 +127,7 @@ float Suits(Lie lie, float x, float z) {
         case kShore:
             return -Coast(x, z);
         default:
-            return static_cast<float>(trees.size());
+            return woods;
     }
 }
 

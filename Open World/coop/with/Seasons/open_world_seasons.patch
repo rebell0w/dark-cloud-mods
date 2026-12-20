@@ -24,9 +24,7 @@
  struct Work {
 --- a/port/src/game/open_world_land.cpp
 +++ b/port/src/game/open_world_land.cpp
-@@ -48,4 +48,11 @@
- #include "georama_plus.hpp"
- 
+@@ -50,1 +50,8 @@
 +namespace dc::render { // Seasons mod, seasons.cpp
 +void SeasonSource(std::string_view texture_name, std::string_view document);
 +void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::MeshConstants &constants);
@@ -35,7 +33,6 @@
 +} // namespace dc::render
 +
  namespace dc::game::openworld {
- 
 @@ -2167,6 +2174,6 @@ void Shrink(Picture &p, int times = 16) {
  
  // The Seasons mod (patches/with): the season a picture shows now, 0 as the game has it, and that painted on it.

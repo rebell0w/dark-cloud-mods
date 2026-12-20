@@ -1,12 +1,9 @@
 --- a/port/src/game/fishing_overhaul.cpp
 +++ b/port/src/game/fishing_overhaul.cpp
-@@ -66,4 +66,5 @@
- #include "dngstatusdata.hpp"
- #include "main.hpp"
+@@ -68,1 +68,2 @@
 +#include "open_world.hpp" // Open World
  #include "editmapscript.hpp"
- #include "georama_plus.hpp"
-@@ -1374,4 +1375,20 @@ Json ToJson(const Data &d) {
+@@ -1374,4 +1375,20 @@
  bool g_fish_reload = false; // the console's "fish reload": read fishing.json again
  
 +// Open World: the coasts out there, after the spots of fishing.json: no place of their own (no town has this number).
@@ -27,13 +24,13 @@
 +
  const Data &FishData() {
      static Data data;
-@@ -1433,4 +1450,5 @@ const Data &FishData() {
+@@ -1433,4 +1450,5 @@
          }
      }
 +    LandSpots(data); // Open World
      // A fish with no model of its own (a new number never given "looks_like") cannot swim.
      for (Spot &spot : data.spots) {
-@@ -4759,6 +4777,20 @@ int NearPlace() {
+@@ -4759,6 +4777,20 @@
          return -1;
      }
 +    float swim[2], water[2];

@@ -1,11 +1,28 @@
 {
+  "id": "Open World",
   "name": "Open World",
-  "version": "1.0",
+  "version": "1.1.1",
   "author": "rebel",
-  "description": "Code mod. One land that every town stands in, laid out as the game's own world map has it. Walk out of Norune's gate to Matataki, Queens, Muska Lacka or the Demon Shaft with no world map and no loading card, or fly there on Dran. Brownboo, the Wise Owl Forest, the Shipwreck, the Sun and Moon Temple, the Dark Heaven Castle and the moon are out there too, and the Moon Ship sails between the temple and the moon. On the way: chests, people of the road, shores to fish from, and caves with monsters. Villages you rebuild light lanterns along their roads. A place opens when the world map would offer it. Works in co-op. Needs Modern Movement, Ride Dran and a rebuild (Build & Play); the caves need More Dungeons, fishing needs Fishing Overhaul, the lanterns need Georama Plus. See README.md.",
+  "tags": [
+    "world"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "all",
   "requires": [
     "Modern Movement",
     "Ride Dran"
+  ],
+  "optional": [
+    "Distant Hills",
+    "Fishing Overhaul",
+    "Georama Plus",
+    "Modern Grass & Relief",
+    "Modern Sky",
+    "More Dungeons",
+    "Seasons",
+    "Shader Packs (Iris-style)",
+    "Water Remaster",
+    "Weather"
   ],
   "load_after": [
     "Distant Hills",
@@ -16,5 +33,6 @@
     "Dev Tools",
     "Modern Camera"
   ],
-  "incompatible": []
+  "save": "chests opened and caves found are in the save's quests.json; a save made out on the land needs the mod",
+  "description": "Code mod. One land that every town stands in, laid out as the game's own world map has it. Walk out of Norune's gate to Matataki, Queens, Muska Lacka or the Demon Shaft with no world map and no loading card, or fly there on Dran. Brownboo, the Wise Owl Forest, the Shipwreck, the Sun and Moon Temple, the Dark Heaven Castle and the moon are out there too, and the Moon Ship sails between the temple and the moon. Forests, meadows, palms and desert each have their own plants and rocks, and signs stand at the forks. On the way: chests, people of the road, shores to fish from, and caves with monsters. Villages you rebuild light lanterns along their roads. A place opens when the world map would offer it. Works in co-op. Needs Modern Movement, Ride Dran and a rebuild (Build & Play); the caves need More Dungeons, fishing needs Fishing Overhaul, the lanterns need Georama Plus. See README.md."
 }

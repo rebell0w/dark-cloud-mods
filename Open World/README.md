@@ -14,9 +14,10 @@ These mods add to it if they are on:
 | More Dungeons | the four caves |
 | Fishing Overhaul | fishing from the shores |
 | Georama Plus | the lanterns along the roads |
-| Seasons, Weather, Modern Grass & Relief, Modern Sky, Distant Hills, Water Remaster, Shader Packs | the land follows them |
+| Modern Grass & Relief | tall grass, flowers and dry tufts on the land around you |
+| Seasons, Weather, Modern Sky, Distant Hills, Water Remaster, Shader Packs | the land follows them |
 
-If they are on, Modern Grass & Relief must be version 1.7.3 or newer and Seasons 0.5.5 or newer: Open World does
+If they are on, Modern Grass & Relief must be version 1.7.4 or newer and Seasons 0.5.5 or newer: Open World does
 not work together with older ones.
 
 To take it out, turn it off and press Build & Play again. Your saves work with it and without it: a save made out
@@ -24,7 +25,7 @@ on the land starts you in the town you were nearest to.
 
 ## Getting about
 - **On foot:** walk out of any town's gate. Roads lead from town to town, and near the next one that town is loaded
-  behind a short still picture.
+  behind a short still picture. Where roads fork, signs stand: walk up to one to read where its road goes.
 - **On Dran:** free him in Divine Beast Cave, then find him resting in Norune and press X. Left stick steers, X climbs,
   Circle descends, R1 goes faster, Square lands.
 - **World map:** still in the menu, as ever.
@@ -52,7 +53,8 @@ Player 1 leads: doors, journeys, talks, the shop and steering Dran are theirs, a
 everybody along. The others walk the land, open chests, fish, and ride behind.
 
 ## Good to know
+- Trees, cacti, rocks and signs are solid. Bushes and grass are not.
 - Going into another town holds the picture for about half a second, and up to two on a busy PC or in co-op.
 - No monsters walk the open land. They are in the caves and the dungeons.
 - Queens' two dock arches still load the harbour, which is a map of its own.
-- Trees are the game's own flat ones, and the camera can end up inside a crown if you land in a wood.
+- The green lands have the game's own flat trees, and the camera can end up inside a crown if you land in a wood.

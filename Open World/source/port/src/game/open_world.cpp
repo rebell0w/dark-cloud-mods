@@ -101,6 +101,7 @@ struct Journey {
 struct Walk { // of each player in co-op
     bool outside = false; // on the land rather than the town's floors
     bool over = false;    // on Norune's hills, or come over them
+    float y = 0.0f, fell = 0.0f; // his height; how far he has dropped with no floor of the town's under him
 } walk[6];
 int who = 0; // that asks
 
@@ -544,7 +545,21 @@ bool ByPit() {
     return std::hypot(eye[0], eye[2]) > s.here->reach + 600.0f || InPit(eye[0] + s.here->x, eye[2] + s.here->z) > -500.0f;
 }
 
-bool Outside(const float *pos) {
+// Whether one of the polygons is a floor under him, up to a step over his feet.
+bool FloorUnder(const CCPoly *polys, int count, const float *pos) {
+    return std::any_of(polys, polys + count, [&](const CCPoly &p) {
+        const float *a = p.vertex[0], *b = p.vertex[1], *c = p.vertex[2];
+        const float  d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        if (std::fabs(d) < 1e-6f || p.normal[1] <= 0.0f) {
+            return false;
+        }
+        const float u = ((b[2] - c[2]) * (pos[0] - c[0]) + (c[0] - b[0]) * (pos[2] - c[2])) / d;
+        const float v = ((c[2] - a[2]) * (pos[0] - c[0]) + (a[0] - c[0]) * (pos[2] - c[2])) / d;
+        return u >= 0.0f && v >= 0.0f && u + v <= 1.0f && u * a[1] + v * b[1] + (1.0f - u - v) * c[1] <= pos[1] + 8.0f;
+    });
+}
+
+bool Outside(const float *pos, const CCPoly *polys, int count) {
     const Place *here = Here();
     if (here == nullptr) {
         return walk[who].outside = walk[who].over = false;
@@ -552,7 +567,15 @@ bool Outside(const float *pos) {
     // On Norune's hills, and from there till he is between its plots, he is out of town too: its own bounds stand at their foot.
     const bool plots = std::fabs(pos[0]) < 700.0f && pos[2] > -700.0f && pos[2] < 500.0f;
     walk[who].over = here->map == 0 && !plots && (walk[who].over || (pos[1] > 40.0f && std::fabs(SurfaceHeight(pos[0] + here->x, pos[2] + here->z) - pos[1]) < 12.0f));
-    return walk[who].outside = walk[who].over || !InsideTown(pos[0] + here->x, pos[2] + here->z);
+    // Come in under a roof of the town he is still in it, though there the land takes the roof for the ground; not where he
+    // only falls: he has got under a hill, and is put back on it.
+    Walk &w = walk[who];
+    if (polys != nullptr) {
+        w.fell = FloorUnder(polys, count, pos) ? 0.0f : w.fell + std::max(w.y - pos[1], 0.0f);
+        w.y = pos[1];
+    }
+    const bool roof = !w.outside && w.fell < 40.0f && UnderRoof(pos[0] + here->x, pos[1], pos[2] + here->z);
+    return w.outside = w.over || (!roof && !InsideTown(pos[0] + here->x, pos[2] + here->z));
 }
 
 void TownLoad() {
@@ -681,13 +704,15 @@ void HintDraw() {
         text = localize::LocalizeText(s.door->key, s.door->text);
     } else if (s.shut_frames > 0) {
         text = std::string("The way to ") + NameOf(s.shut) + " is not open yet";
+    } else if (const int map = walk[0].outside && s.flying == 0 && Chara != nullptr ? SignBy(Chara->pos[0] + s.here->x, Chara->pos[2] + s.here->z) : -1; map >= 0) {
+        text = std::string("To ") + NameOf(map);
     }
     if (!text.empty()) {
-        ui::Label(text, ui::ColorWhite, ui::Alignment::Center, true, 0.7f).Draw(320, 366, 0x78);
+        ui::Label(text, ui::ColorWhite, ui::Alignment::Center, true, text.contains('{') ? 0.7f : 1.0f).Draw(320, 366, 0x78); // without a button's picture 0.7 is another, tiny font
     }
 }
 
-int WalkPolys(CCPoly *polys, int count, int capacity, const float *pos) { return Outside(pos) ? LandPolys(polys, count, capacity, pos) : count; }
+int WalkPolys(CCPoly *polys, int count, int capacity, const float *pos) { return Outside(pos, polys, count) ? LandPolys(polys, count, capacity, pos) : count; }
 
 int LandPolys(CCPoly *polys, int count, int capacity, const float *pos) {
     const Place *here = Here();
@@ -706,13 +731,12 @@ int LandPolys(CCPoly *polys, int count, int capacity, const float *pos) {
     Heights(x0, z0, kCell, 2 * kAround, 2 * kAround, true, add);
     static std::vector<float> trees;
     TreesNear(pos[0] + here->x, pos[2] + here->z, 40.0f, trees);
-    for (std::size_t t = 0; t + 2 < trees.size(); t += 3) { // a trunk: four walls
-        const float x = trees[t] - here->x, y = trees[t + 1] - 10.0f, z = trees[t + 2] - here->z;
+    for (std::size_t t = 0; t + 5 < trees.size(); t += 6) { // a trunk, a rock: four walls
+        const float x = trees[t] - here->x, y = trees[t + 1] - 10.0f, z = trees[t + 2] - here->z, wide = trees[t + 3], high = std::max(90.0f, trees[t + 4] + 30.0f);
         for (int side = 0; side < 4; side++) {
-            constexpr float kTrunk = 6.0f;
             const float     a = (side + 0.5f) * 1.5707963f, b = a + 1.5707963f;
-            const float     p[3] = {x + kTrunk * std::sin(a), y, z + kTrunk * std::cos(a)}, q[3] = {x + kTrunk * std::sin(b), y, z + kTrunk * std::cos(b)};
-            const float     r[3] = {p[0], y + 90.0f, p[2]}, u[3] = {q[0], y + 90.0f, q[2]};
+            const float     p[3] = {x + wide * std::sin(a), y, z + wide * std::cos(a)}, q[3] = {x + wide * std::sin(b), y, z + wide * std::cos(b)};
+            const float     r[3] = {p[0], y + high, p[2]}, u[3] = {q[0], y + high, q[2]};
             add(p, q, r), add(u, r, q);
         }
     }
@@ -720,7 +744,11 @@ int LandPolys(CCPoly *polys, int count, int capacity, const float *pos) {
 }
 
 int CameraPolys(const CBoxVu0 &box, std::vector<CCPoly> &polys, int count) {
-    if (Here() == nullptr || InsideTown(0.5f * (box.min[0] + box.max[0]) + s.here->x, 0.5f * (box.min[2] + box.max[2]) + s.here->z)) {
+    if (Here() == nullptr) {
+        return count;
+    }
+    const float x = 0.5f * (box.min[0] + box.max[0]) + s.here->x, z = 0.5f * (box.min[2] + box.max[2]) + s.here->z;
+    if (InsideTown(x, z) || (!walk[0].outside && UnderRoof(x, 0.5f * (box.min[1] + box.max[1]), z))) {
         return count;
     }
     const float wide = std::max(box.max[0] - box.min[0], box.max[2] - box.min[2]);
@@ -792,8 +820,8 @@ float Surface(float x, float z) {
     static std::vector<float> trees;
     TreesNear(x, z, 30.0f, trees);
     float height = std::max(SurfaceHeight(x, z), kSea);
-    for (std::size_t t = 0; t + 2 < trees.size(); t += 3) {
-        height = std::max(height, trees[t + 1] + 120.0f);
+    for (std::size_t t = 0; t + 5 < trees.size(); t += 6) {
+        height = std::max(height, trees[t + 1] + trees[t + 4] + 5.0f);
     }
     return height;
 }

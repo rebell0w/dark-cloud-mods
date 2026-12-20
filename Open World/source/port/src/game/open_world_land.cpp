@@ -24,6 +24,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -204,7 +205,7 @@ struct Mesh { // one draw each range
     struct Range {
         int           texture = -1; // in Work::uri; of the land: the town whose plots it fills, -1 always drawn
         std::uint32_t first = 0, count = 0;
-        float         at[3]{}, radius = 0.0f;
+        float         at[3]{}, radius = 0.0f, reach = 0.0f; // reach: drawn from this near only, 0 from anywhere
     };
     std::vector<gfx::Vertex3D> vertices;
     std::vector<std::uint32_t> indices;
@@ -222,6 +223,7 @@ struct Piece {
     int         type = MAP_PARTS_SUBTYPE_NONE;
     int         id = -1;
     bool        shape = false; // one of the pieces roads or rivers are made of, by its number
+    std::string name;
     int         wide = 1, deep = 1; // squares
     std::string gltf;
     struct {
@@ -314,7 +316,8 @@ struct Work {
     std::vector<Mouth>              mouths;  // the caves'
     std::vector<Lamp>               lamps;
     Mesh                            lamp_mesh, pools, halo;
-    std::vector<float>              tree_at; // x, y, z each
+    std::vector<float>              tree_at; // x, y, z, how wide, how high and whether of the woods (1) each: trunks, rocks, posts
+    std::vector<std::array<float, 3>> signs; // x, z and the place it names
     std::map<int, std::vector<int>> tree_cells;
     int                             sea_texture = -1, tree_texture = -1;
     int                                              pond = -1; // the picture of the waves on Brownboo's
@@ -322,6 +325,9 @@ struct Work {
     std::thread                     maker;
     bool                            started = false, ready = false;
     std::vector<int>                season; // what each of the textures shows now
+    std::set<int>                   evergreen; // textures the seasons leave alone
+    std::vector<std::array<std::uint8_t, 6>> lawn; // each point of the land: its shares of grass, forest floor and dry earth, and its tone
+    std::map<std::array<int, 2>, std::unique_ptr<render::Draw3DVisual>> meadows; // the squares of land near him, with what grows on them
 };
 Work &b = *new Work;
 
@@ -331,6 +337,7 @@ constexpr float kShaftTop = 600.0f;
 constexpr float kVillage[3] = {kPitX - 88.0f, kPitRim - 4.0f - kShaftTop, kPitZ + 35.0f}; // its origin: the mouth's middle comes over the pit's
 
 constexpr float kLook = 400.0f;
+constexpr std::size_t kStandsIn = 6; // numbers of Work::tree_at to each
 int LookCell(float x, float z) { return (static_cast<int>(std::floor(z / kLook)) + 500) * 1000 + static_cast<int>(std::floor(x / kLook)) + 500; }
 
 // ---- The towns' own models -----------------------------------------------------------------------------------------
@@ -424,6 +431,14 @@ std::vector<std::string> LinesOf(const std::string &path) { // without its remar
     return lines;
 }
 
+std::string InScene(const std::string &folder, std::string_view model) {
+    const std::string path = "gedit/" + folder + "/scene.scn";
+    const auto       &scene = File(path);
+    const auto        packs = PacksOf(scene);
+    const auto        pack = packs.find(std::string(model));
+    return pack == packs.end() ? std::string() : Finest(scene, path, pack->second);
+}
+
 bool ReadModel(const std::string &gltf) {
     if (!Read(gltf)) {
         return false;
@@ -460,7 +475,7 @@ void KindsOf(const std::string &folder, std::vector<Piece> &kinds, std::vector<F
                 }
                 continue;
             }
-            Piece kind{.id = id, .shape = is == "ROAD" || is == "RIVER"};
+            Piece kind{.id = id, .shape = is == "ROAD" || is == "RIVER", .name = std::string(name).substr(0, std::string(name).find('.'))};
             if (is == "ROAD" || is == "ROAD_PARTS") {
                 kind.type = MAP_PARTS_SUBTYPE_ROAD;
             } else if (is == "RIVER" || is == "RIVER_PARTS") {
@@ -1525,6 +1540,211 @@ void EachRow(F f) { // on every core but one
     }
 }
 
+// ---- What grows and lies about ---------------------------------------------------------------------------------------
+
+// One of the game's own models to be set down anywhere: on its middle, its foot at 0.
+struct Plant {
+    struct Post { // what of it stands in his way
+        float x, z, wide;
+    };
+    std::vector<gfx::Vertex3D>                v;
+    std::map<int, std::vector<std::uint32_t>> list; // by texture
+    std::vector<Post>                         posts;
+    float                                     high = 0.0f;
+};
+
+void Plants(Plant &plant, const std::vector<Triangle> &triangles) { // joins equal corners
+    std::map<std::array<float, 8>, std::uint32_t> known;
+    for (const Triangle &t : triangles) {
+        for (const gfx::Vertex3D &v : t.v) {
+            const auto [at, fresh] = known.try_emplace({v.position[0], v.position[1], v.position[2], v.normal[0], v.normal[1], v.normal[2], v.uv[0], v.uv[1]}, static_cast<std::uint32_t>(plant.v.size()));
+            if (fresh) {
+                plant.v.push_back(v);
+            }
+            plant.list[t.texture].push_back(at->second);
+            plant.high = std::max(plant.high, v.position[1]);
+        }
+    }
+}
+
+enum Apart { kWhole, kBeside, kJoined }; // one model; a plant for what stands clear of the rest; one for what hangs together at its corners
+
+// The objects of one of a town's models whose names begin so (all, if none is given; without those after a !), each plant on its own foot.
+std::vector<Plant> PlantsOf(int town, std::string_view model, std::initializer_list<std::string_view> objects, Apart apart) {
+    std::vector<Triangle> all;
+    for (const Piece &kind : b.towns[town].kinds) {
+        if (kind.name == model) {
+            all = kind.triangles;
+        }
+    }
+    if (all.empty()) {
+        for (const Part &part : PartsOf(Settings()[town].place.folder, model)) {
+            all = Triangles(part.gltf);
+            break;
+        }
+    }
+    if (all.empty()) { // in its scene, though its map does not list it
+        all = Triangles(InScene(Settings()[town].place.folder, model));
+    }
+    std::erase_if(all, [&](const Triangle &t) {
+        const std::string_view object = std::string_view(t.name).substr(t.name.rfind('/') + 1);
+        return (objects.size() != 0 && std::ranges::none_of(objects, [&](std::string_view o) { return object.starts_with(o); })) ||
+               std::ranges::any_of(objects, [&](std::string_view o) { return o.starts_with('!') && object.starts_with(o.substr(1)); });
+    });
+    const auto foot = [](const std::vector<Triangle> &of) {
+        float low = kFar;
+        for (const Triangle &t : of) {
+            low = std::min({low, t.v[0].position[1], t.v[1].position[1], t.v[2].position[1]});
+        }
+        return low;
+    };
+    if (apart != kJoined) { // not the plate of earth it stands on
+        std::erase_if(all, [low = foot(all)](const Triangle &t) { return std::max({t.v[0].position[1], t.v[1].position[1], t.v[2].position[1]}) < low + 2.5f; });
+    }
+    struct Group {
+        float                                box[4]; // x and z from and to
+        std::set<std::array<int, 3>>         corners;
+        std::vector<Triangle>                of;
+    };
+    std::vector<Group> groups;
+    for (const Triangle &t : all) {
+        Group g{.box = {kFar, kFar, -kFar, -kFar}, .of = {t}};
+        for (const gfx::Vertex3D &v : t.v) {
+            g.box[0] = std::min(g.box[0], v.position[0]), g.box[1] = std::min(g.box[1], v.position[2]);
+            g.box[2] = std::max(g.box[2], v.position[0]), g.box[3] = std::max(g.box[3], v.position[2]);
+            g.corners.insert({static_cast<int>(std::lround(v.position[0] * 10.0f)), static_cast<int>(std::lround(v.position[1] * 10.0f)), static_cast<int>(std::lround(v.position[2] * 10.0f))});
+        }
+        for (std::size_t i = 0; i < groups.size();) {
+            Group     &o = groups[i];
+            const bool one = apart == kJoined ? std::ranges::any_of(g.corners, [&](const auto &c) { return o.corners.contains(c); })
+                                              : g.box[0] < o.box[2] && g.box[2] > o.box[0] && g.box[1] < o.box[3] && g.box[3] > o.box[1];
+            if (!one) {
+                i++;
+                continue;
+            }
+            for (int c = 0; c < 2; c++) {
+                g.box[c] = std::min(g.box[c], o.box[c]), g.box[c + 2] = std::max(g.box[c + 2], o.box[c + 2]);
+            }
+            g.corners.merge(o.corners);
+            g.of.insert(g.of.end(), o.of.begin(), o.of.end());
+            groups.erase(groups.begin() + static_cast<std::ptrdiff_t>(i));
+            i = 0; // it has grown
+        }
+        groups.push_back(std::move(g));
+    }
+    std::vector<Plant> plants;
+    float              box[4] = {kFar, kFar, -kFar, -kFar};
+    for (const Group &g : groups) {
+        for (int c = 0; c < 2; c++) {
+            box[c] = std::min(box[c], g.box[c]), box[c + 2] = std::max(box[c + 2], g.box[c + 2]);
+        }
+    }
+    for (Group &g : groups) {
+        const float *of = apart == kWhole ? box : g.box, x = 0.5f * (of[0] + of[2]), z = 0.5f * (of[1] + of[3]);
+        const float  low = foot(apart == kWhole ? all : g.of), up = low + 12.0f;
+        float        stem[4] = {kFar, kFar, -kFar, -kFar}; // of what stands near the ground
+        for (Triangle &t : g.of) {
+            for (gfx::Vertex3D &v : t.v) {
+                v.position[0] -= x, v.position[1] -= low, v.position[2] -= z;
+                if (v.position[1] < up - low) {
+                    stem[0] = std::min(stem[0], v.position[0]), stem[1] = std::min(stem[1], v.position[2]);
+                    stem[2] = std::max(stem[2], v.position[0]), stem[3] = std::max(stem[3], v.position[2]);
+                }
+            }
+        }
+        if (plants.empty() || apart != kWhole) {
+            plants.emplace_back();
+        }
+        Plants(plants.back(), g.of);
+        if (stem[2] > stem[0]) {
+            const float wide[2] = {stem[2] - stem[0], stem[3] - stem[1]};
+            const int   way = wide[1] > wide[0] ? 1 : 0, posts = std::clamp(static_cast<int>(wide[way] / std::max(wide[1 - way], 1.0f)), 1, 3); // a board: side by side
+            for (int n = 0; n < posts; n++) {
+                float at[2] = {0.5f * (stem[0] + stem[2]), 0.5f * (stem[1] + stem[3])};
+                at[way] += wide[way] * ((static_cast<float>(n) + 0.5f) / static_cast<float>(posts) - 0.5f);
+                plants.back().posts.push_back({at[0], at[1], std::clamp(posts > 1 ? 0.5f * wide[way] / static_cast<float>(posts) : 0.5f * wide[1 - way], 2.0f, 60.0f)});
+            }
+        }
+    }
+    return plants;
+}
+
+// What stands in the land, by where it is, how far off it is drawn and its texture.
+using Beds = std::map<std::array<int, 3>, std::vector<std::uint32_t>>;
+
+void SetDown(Beds &beds, const Plant &plant, float x, float z, float size, float turn, const std::array<float, 3> &tone, float sink, int reach = 0, int texture = -1, bool woods = false) {
+    const int   chunk = static_cast<int>((z - kNorth) / (kStep * kChunk)) * 100 + static_cast<int>((x - kWest) / (kStep * kChunk));
+    const float c = std::cos(turn), s = std::sin(turn), y = HeightAt(x, z) - sink;
+    const auto  first = static_cast<std::uint32_t>(b.trees.vertices.size());
+    for (gfx::Vertex3D v : plant.v) {
+        const float px = v.position[0] * size, pz = v.position[2] * size, nx = v.normal[0], nz = v.normal[2];
+        v.position[0] = x + px * c + pz * s, v.position[1] = y + v.position[1] * size, v.position[2] = z - px * s + pz * c;
+        v.normal[0] = nx * c + nz * s, v.normal[2] = nz * c - nx * s;
+        for (int k = 0; k < 3; k++) {
+            v.color[k] = static_cast<std::uint8_t>(std::clamp(128.0f * tone[k], 0.0f, 255.0f));
+        }
+        b.trees.vertices.push_back(v);
+    }
+    for (const auto &[own, list] : plant.list) {
+        auto &to = beds[{chunk, reach, texture >= 0 ? texture : own}];
+        for (const std::uint32_t i : list) {
+            to.push_back(first + i);
+        }
+    }
+    for (const Plant::Post &p : plant.posts) {
+        const float px = x + size * (p.x * c + p.z * s), pz = z + size * (p.z * c - p.x * s);
+        b.tree_cells[LookCell(px, pz)].push_back(static_cast<int>(b.tree_at.size() / kStandsIn));
+        b.tree_at.insert(b.tree_at.end(), {px, HeightAt(px, pz), pz, p.wide * size, plant.high * size, woods ? 1.0f : 0.0f});
+    }
+}
+
+const Plant &One(const std::vector<Plant> &of, float chance) { return of[std::min(static_cast<std::size_t>(chance * static_cast<float>(of.size())), of.size() - 1)]; }
+
+// The signs at the roads' forks and outside the gates: each names where the road behind it goes.
+struct Way {
+    int road, stop; // of Roads()
+    int way;        // 1: on along it, -1: back
+    int map;
+};
+constexpr Way kWays[] = {
+    {0, 2, 1, 1},  {0, 4, 1, 1},   {0, 4, -1, 0}, {2, 0, 1, 60}, {0, 7, -1, 0},  {3, 0, 1, 3},   {3, 5, -1, 1},   {1, 6, 1, 2},   {1, 8, 1, 2},  {1, 8, -1, 0},
+    {7, 0, 1, 14}, {1, 11, -1, 0}, {4, 0, 1, 3},  {4, 5, -1, 2}, {5, 1, 1, 40},  {2, 1, 1, 60},  {2, 1, -1, 0},   {6, 0, 1, 40},  {5, 4, -1, 3}, {6, 3, -1, 60},
+};
+
+void MakeSigns(Beds &beds) {
+    const std::vector<Plant> board = PlantsOf(kQueens, "e03h06", {"kanban", "!kanban1"}, kWhole);
+    if (board.empty()) {
+        return;
+    }
+    for (const Way &w : kWays) {
+        const Stop  &stop = Roads()[w.road][w.stop];
+        const Place *of = stop.place >= 0 ? &Settings()[stop.place].place : nullptr;
+        const float  sx = of != nullptr ? of->x + stop.x : MapX(stop.x), sz = of != nullptr ? of->z + stop.z : MapZ(stop.z);
+        const auto  &road = b.roads[w.road];
+        int          i = 0;
+        for (int n = 0; n < static_cast<int>(road.size()); n++) {
+            i = std::hypot(road[n].x - sx, road[n].z - sz) < std::hypot(road[i].x - sx, road[i].z - sz) ? n : i;
+        }
+        for (float gone = 0.0f; gone < 150.0f && i + w.way > 0 && i + w.way + 1 < static_cast<int>(road.size()); i += w.way) {
+            gone += std::hypot(road[i + w.way].x - road[i].x, road[i + w.way].z - road[i].z);
+        }
+        i = std::clamp(i, 1, static_cast<int>(road.size()) - 2);
+        const float dx = (road[i + 1].x - road[i - 1].x) * static_cast<float>(w.way), dz = (road[i + 1].z - road[i - 1].z) * static_cast<float>(w.way), n = std::max(std::hypot(dx, dz), 1e-3f);
+        for (const float side : {-(kRoadHalf + 12.0f), kRoadHalf + 12.0f}) { // on his right, if there is no other road
+            const float x = road[i].x + dz / n * side, z = road[i].z - dx / n * side;
+            if ((RoadAt(x, z).away < kRoadHalf && side < 0.0f) || std::ranges::any_of(b.signs, [&](const auto &s) { return std::hypot(s[0] - x, s[1] - z) < 40.0f; })) {
+                continue;
+            }
+            SetDown(beds, board.front(), x, z, 1.3f, std::atan2(-dx, -dz), {1.0f, 1.0f, 1.0f}, 2.0f, 1);
+            b.signs.push_back({x, z, static_cast<float>(w.map)});
+            if (std::getenv("KZ_WORLD_LOG") != nullptr) {
+                std::fprintf(stderr, "openworld: a sign to %d at %.0f %.0f %.0f\n", w.map, x, HeightAt(x, z), z);
+            }
+            break;
+        }
+    }
+}
+
 void MakeTrees(const std::vector<float> &trees, const std::vector<int> &inner, const std::vector<float> &on_road, const std::vector<gfx::Vertex3D> &points) {
     // Matataki's own trees, two crossed pictures each.
     std::vector<Triangle> tree;
@@ -1549,47 +1769,98 @@ void MakeTrees(const std::vector<float> &trees, const std::vector<int> &inner, c
         }
     }
     const int across = high[0] - low[0] > high[2] - low[2] ? 0 : 2;
+    Plant     leafy{.posts = {{0.0f, 0.0f, 6.0f}}};
+    for (int cross = 0; cross < 2; cross++) {
+        std::vector<Triangle> sheet = tree;
+        for (Triangle &t : sheet) {
+            for (gfx::Vertex3D &v : t.v) {
+                const float side = v.position[across] - 0.5f * (low[across] + high[across]);
+                v.position[0] = cross == 0 ? side : 0.0f, v.position[1] -= low[1], v.position[2] = cross == 0 ? 0.0f : side;
+                v.normal[0] = v.normal[2] = 0.0f, v.normal[1] = 1.0f;
+            }
+        }
+        Plants(leafy, sheet);
+    }
+    // The other lands' own: palms, cacti, the desert's bushes and bones, and rocks.
+    std::vector<Plant> palms = PlantsOf(kQueens, "e03t01", {}, kWhole);
+    for (const auto &[town, model] : {std::pair{kQueens, "e03t02"}, {3, "e04t01"}}) {
+        std::ranges::move(PlantsOf(town, model, {}, kWhole), std::back_inserter(palms));
+    }
+    const std::vector<Plant> cacti = PlantsOf(0, "e01t02", {}, kBeside), ribs = PlantsOf(3, "e04g02", {"obj5__s"}, kWhole);
+    const std::vector<Plant> rocks = PlantsOf(3, "e04g02", {"obj10__s"}, kJoined), arch = PlantsOf(3, "e04g02", {"obj10__s"}, kWhole);
+    for (const Plant &cactus : cacti) { // Norune's picture, but they stand in the desert
+        for (const auto &[texture, list] : cactus.list) {
+            b.evergreen.insert(texture);
+        }
+    }
+    std::vector<Plant>       bushes = PlantsOf(3, "e04m01", {"kusa__a40t"}, kBeside);
+    for (Plant &bush : bushes) { // he walks through them
+        bush.posts.clear();
+    }
+    if (std::getenv("KZ_WORLD_LOG") != nullptr) {
+        std::fprintf(stderr, "openworld: plants: %zu palms, %zu cacti, %zu bushes, %zu rocks, %zu ribs, %zu arch\n", palms.size(), cacti.size(), bushes.size(), rocks.size(), ribs.size(), arch.size());
+    }
 
-    std::map<int, std::vector<std::uint32_t>> woods; // by chunk
-    for (int k = 2; k < kDown * 2; k++) {            // a chance every half square
+    Beds beds;
+    MakeSigns(beds);
+    for (int k = 2; k < kDown * 2; k++) { // a chance every half square
         for (int i = 2; i < kAcross * 2; i++) {
             const std::uint32_t seed = Hash(static_cast<std::uint32_t>(k * 4093 + i) ^ 0x5eedu);
             auto                rnd = [&](std::uint32_t n) { return static_cast<float>(Hash(seed + n) & 0xFFFF) / 65535.0f; };
             const float         x = kWest + (i + rnd(1)) * kStep * 0.5f, z = kNorth + (k + rnd(2)) * kStep * 0.5f;
             const int           pi = static_cast<int>((x - kWest) / kStep), pk = static_cast<int>((z - kNorth) / kStep);
             const std::size_t   p = static_cast<std::size_t>(std::min(pk, kDown)) * (kAcross + 1) + std::min(pi, kAcross);
-            if (trees[p] <= 0.0f || points[p].normal[1] < 0.78f || inner[p] >= 0 || on_road[p] > 0.0f) {
+            constexpr float     kLoose = 0.012f;
+            const float         chance = rnd(3), loose = rnd(8) / kLoose, turn = kPi * rnd(5), even = 0.85f + 0.3f * rnd(6);
+            const bool          grows = chance < trees[p] * 0.17f;
+            if ((!grows && loose > 1.0f) || points[p].normal[1] < 0.78f || inner[p] >= 0 || on_road[p] > 0.0f) {
                 continue;
             }
-            const float clump = Smooth(0.35f, 0.65f, Fractal(x / 1100.0f, z / 1100.0f, 71u, 3, false)), y = HeightAt(x, z);
-            if (rnd(3) > trees[p] * clump * 0.17f || y < kSea + 30.0f || y > 620.0f) {
+            const float y = HeightAt(x, z);
+            if (y < kSea + 30.0f || y > 620.0f) {
                 continue;
             }
-            const float size = 0.8f + 0.7f * rnd(4), turn = kPi * rnd(5), tone = 0.85f + 0.3f * rnd(6);
-            b.tree_cells[LookCell(x, z)].push_back(static_cast<int>(b.tree_at.size() / 3));
-            b.tree_at.insert(b.tree_at.end(), {x, y, z});
-            auto &list = woods[(pk / kChunk) * 100 + pi / kChunk];
-            for (int cross = 0; cross < 2; cross++) {
-                const float a = turn + cross * 0.5f * kPi;
-                for (const Triangle &t : tree) {
-                    for (gfx::Vertex3D v : t.v) {
-                        const float side = (v.position[across] - 0.5f * (low[across] + high[across])) * size;
-                        v.position[1] = y - 4.0f + (v.position[1] - low[1]) * size;
-                        v.position[0] = x + side * std::cos(a), v.position[2] = z + side * std::sin(a);
-                        v.normal[0] = v.normal[2] = 0.0f, v.normal[1] = 1.0f;
-                        std::fill_n(v.color, 3, static_cast<std::uint8_t>(128.0f * tone));
-                        list.push_back(static_cast<std::uint32_t>(b.trees.vertices.size()));
-                        b.trees.vertices.push_back(v);
-                    }
+            const Nature nature = NatureAt(x, z);
+            const float  sand = nature.weight[kSand], dry = nature.weight[kDry] + sand;
+            if (grows && chance <= trees[p] * Smooth(0.35f, 0.65f, Fractal(x / 1100.0f, z / 1100.0f, 71u, 3, false)) * 0.17f) {
+                const float size = 0.8f + 0.7f * rnd(4);
+                if (palms.empty() || rnd(7) > Smooth(0.25f, 0.7f, dry)) {
+                    SetDown(beds, leafy, x, z, size, turn, {even, even, even}, 4.0f, 0, -1, true);
+                } else {
+                    SetDown(beds, One(palms, rnd(9)), x, z, 0.8f + 0.6f * rnd(4), 2.0f * turn, {even, even, even}, 2.0f, 0, -1, true);
                 }
+                continue;
+            }
+            // What lies about: never by a road or a cave, and clear of the towns.
+            if (loose > 1.0f || (trees[p] <= 0.0f && sand < 0.5f) || RoadAt(x, z).away < 130.0f || MouthNear(x, z, kHill + 80.0f) != nullptr || InPit(x, z) > -300.0f ||
+                std::ranges::any_of(b.towns, [&](const Town &t) { const int c = Index(x - t.set->place.x, z - t.set->place.z); return c >= 0 && (t.kind[c] != kOutside || t.away[c] < 90.0f); })) {
+                continue;
+            }
+            const auto tone = [&](float shade) { return std::array{nature.tint[0] * even * shade, nature.tint[1] * even * shade, nature.tint[2] * even * shade}; };
+            const bool desert = rnd(7) < Smooth(0.35f, 0.65f, sand), barren = desert || rnd(7) < Smooth(0.35f, 0.65f, dry);
+            float      pick = loose;
+            const auto is = [&](const std::vector<Plant> &of, float share) { return (pick -= share) < 0.0f && pick >= -share && !of.empty(); };
+            if (desert && is(cacti, 0.16f)) {
+                SetDown(beds, One(cacti, rnd(9)), x, z, 1.0f + 0.9f * rnd(4), 2.0f * turn, {even, even, even}, 1.5f, 1);
+            } else if (desert && is(palms, 0.05f)) {
+                SetDown(beds, One(palms, rnd(9)), x, z, 0.8f + 0.6f * rnd(4), 2.0f * turn, {even, even, even}, 2.0f);
+            } else if (desert && is(ribs, 0.008f)) {
+                SetDown(beds, ribs.front(), x, z, 0.7f + 0.5f * rnd(4), 2.0f * turn, {even, even, even}, 12.0f);
+            } else if (barren && is(arch, 0.006f)) {
+                SetDown(beds, arch.front(), x, z, 0.8f + 0.5f * rnd(4), 2.0f * turn, {even, even, even}, 10.0f);
+            } else if (barren && is(bushes, 0.22f)) {
+                SetDown(beds, One(bushes, rnd(9)), x, z, 0.5f + 0.5f * rnd(4), 2.0f * turn, {even, even, even}, 2.0f, 1);
+            } else if (is(rocks, barren ? 0.12f : 0.1f + 0.15f * nature.weight[kRock])) { // a big one here and there
+                const float size = 0.1f + 0.25f * rnd(4) + (rnd(10) > 0.85f ? 0.45f : 0.0f);
+                SetDown(beds, One(rocks, rnd(9)), x, z, size, 2.0f * turn, barren ? std::array{even, even, even} : tone(0.8f), 22.0f * size, size > 0.4f ? 0 : 1, barren ? -1 : b.ground[kRock].texture);
             }
         }
     }
-    for (const auto &[chunk, list] : woods) {
+    for (const auto &[bed, list] : beds) {
         const float wide = 0.5f * kChunk * kStep;
-        Mesh::Range range{.texture = b.tree_texture, .first = static_cast<std::uint32_t>(b.trees.indices.size()), .count = static_cast<std::uint32_t>(list.size())};
-        range.at[0] = kWest + (chunk % 100 * kChunk) * kStep + wide, range.at[2] = kNorth + (chunk / 100 * kChunk) * kStep + wide;
-        range.at[1] = 250.0f, range.radius = std::hypot(wide, wide, 500.0f);
+        Mesh::Range range{.texture = bed[2], .first = static_cast<std::uint32_t>(b.trees.indices.size()), .count = static_cast<std::uint32_t>(list.size())};
+        range.at[0] = kWest + static_cast<float>(bed[0] % 100 * kChunk) * kStep + wide, range.at[2] = kNorth + static_cast<float>(bed[0] / 100 * kChunk) * kStep + wide;
+        range.at[1] = 250.0f, range.radius = std::hypot(wide, wide, 500.0f), range.reach = bed[1] != 0 ? 5000.0f : 0.0f;
         b.trees.indices.insert(b.trees.indices.end(), list.begin(), list.end());
         b.trees.ranges.push_back(range);
     }
@@ -1929,6 +2200,7 @@ void MakeLand() {
     std::vector<float>    trees(kPoints), on_road(kPoints);
     std::vector<int>      inner(kPoints);
     b.height.assign(kPoints, 0.0f);
+    b.lawn.assign(kPoints, {});
     EachRow([&](int k) {
         for (int i = 0; i <= kAcross; i++) {
             const std::size_t p = static_cast<std::size_t>(k) * (kAcross + 1) + i;
@@ -2013,6 +2285,16 @@ void MakeLand() {
             }
             const auto tone = ToneAt(x, z, nature, pit > 0.0f ? 0.75f : 1.0f);
             std::copy(tone.begin(), tone.end(), v.color);
+            if (inner[p] < 0 && pit < -110.0f && MouthNear(x, z, kHill) == nullptr) { // grass may stand there
+                float all = 1e-6f;
+                for (const float one : w) {
+                    all += one;
+                }
+                for (int l = kGrass; l <= kDry; l++) {
+                    b.lawn[p][l] = static_cast<std::uint8_t>(255.0f * w[l] / all);
+                }
+            }
+            std::copy(tone.begin(), tone.end(), b.lawn[p].begin() + 3);
         }
     });
 
@@ -2161,6 +2443,41 @@ void Shrink(Picture &p, int times = 16) {
     }
 }
 
+// Its light and dark patches evened out, so that it makes no pattern laid side by side a hundred times; the fine grain stays.
+void Even(Picture &p) {
+    p.smaller.clear();
+    Shrink(p);
+    int w = p.w, h = p.h;
+    std::size_t level = 0;
+    for (; level < p.smaller.size() && std::max(w, h) > 16; level++) {
+        w /= 2, h /= 2;
+    }
+    if (level == 0) {
+        return;
+    }
+    const std::vector<std::uint8_t> &rough = p.smaller[level - 1];
+    float                            mean[3]{};
+    for (std::size_t i = 0; i < rough.size(); i++) {
+        if (i % 4 < 3) {
+            mean[i % 4] += 4.0f * static_cast<float>(rough[i]) / static_cast<float>(rough.size());
+        }
+    }
+    for (int y = 0; y < p.h; y++) {
+        for (int x = 0; x < p.w; x++) {
+            const float  fx = (static_cast<float>(x) + 0.5f) * static_cast<float>(w) / static_cast<float>(p.w) + static_cast<float>(w) - 0.5f;
+            const float  fy = (static_cast<float>(y) + 0.5f) * static_cast<float>(h) / static_cast<float>(p.h) + static_cast<float>(h) - 0.5f;
+            const int    ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+            const float  u = fx - static_cast<float>(ix), v = fy - static_cast<float>(iy);
+            const auto   at = [&](int i, int k, int c) { return static_cast<float>(rough[(static_cast<std::size_t>(k % h) * w + i % w) * 4 + c]); };
+            std::uint8_t *to = &p.rgba[(static_cast<std::size_t>(y) * p.w + x) * 4];
+            for (int c = 0; c < 3; c++) {
+                const float here = (at(ix, iy, c) * (1.0f - u) + at(ix + 1, iy, c) * u) * (1.0f - v) + (at(ix, iy + 1, c) * (1.0f - u) + at(ix + 1, iy + 1, c) * u) * v;
+                to[c] = static_cast<std::uint8_t>(std::clamp(static_cast<float>(to[c]) * (1.0f + 0.85f * (mean[c] / std::max(here, 8.0f) - 1.0f)), 0.0f, 255.0f));
+            }
+        }
+    }
+}
+
 // The Seasons mod (patches/with): the season a picture shows now, 0 as the game has it, and that painted on it.
 int  SeasonOf(int picture) { return (void)picture, 0; }
 void SeasonPaint(int picture, int season, Picture &p) { (void)picture, (void)season, (void)p; }
@@ -2172,6 +2489,9 @@ void Dress(Picture &p, int picture, int season) {
     for (int layer = 0; layer < kLayers; layer++) {
         if (b.ground[layer].texture == picture && (season != 0 || layer == kGrass || layer == kRoad)) { // else it tiles as it is
             Seamless(p);
+        }
+        if (b.ground[layer].texture == picture && layer <= kForest && !p.rgba.empty()) {
+            Even(p);
         }
     }
     p.smaller.clear();
@@ -2388,6 +2708,7 @@ void LandStart() {
             KindsOf(s.place.folder, town.kinds, town.fields);
         }
     }
+    ReadModel(InScene("e01", "e01t02")); // the cacti
     ReadPlace("s14", "s1401");
     ReadPlace("s04");
     if (!Caves().empty()) {
@@ -2404,11 +2725,12 @@ void LandStart() {
         }
         return -1;
     };
-    b.ground[kGrass] = {find("e01b01", "13"), 230.0f};
-    b.ground[kForest] = {find("e02b01", "1"), 260.0f};
+    // Tiles near the size the towns lay them at, so that the ground does not change its grain at their edge.
+    b.ground[kGrass] = {find("e01b01", "13"), 200.0f};
+    b.ground[kForest] = {find("e02b01", "1"), 170.0f};
     b.ground[kDry] = {find("e04b01", "4"), 230.0f};
-    b.ground[kSand] = {find("e04b01", "0"), 700.0f};
-    b.ground[kRock] = {find("s50b01", "2"), 260.0f};
+    b.ground[kSand] = {find("e04b01", "0"), 230.0f};
+    b.ground[kRock] = {find("s50b01", "2"), 150.0f};
     b.ground[kRoad] = {find("e01b01", "1"), 240.0f};
     b.sea_texture = find("e01b02", "0");
     b.pond = find("s04b02", "2");
@@ -2445,7 +2767,7 @@ void SeasonsFollow() {
     static std::size_t next = 0;
     for (int n = 0; n < 8; n++) {
         next = (next + 1) % b.uri.size();
-        const int picture = static_cast<int>(next), season = SeasonOf(picture);
+        const int picture = static_cast<int>(next), season = b.evergreen.contains(picture) ? 0 : SeasonOf(picture);
         if (season == b.season[picture]) {
             continue;
         }
@@ -2475,7 +2797,7 @@ bool LandReady() {
     b.textures.resize(b.pictures.size(), gfx::kNullTexture);
     b.season.resize(b.pictures.size());
     for (std::size_t i = 0; i < b.pictures.size(); i++) {
-        b.season[i] = SeasonOf(static_cast<int>(i));
+        b.season[i] = b.evergreen.contains(static_cast<int>(i)) ? 0 : SeasonOf(static_cast<int>(i));
         if (b.season[i] == 0) {
             b.textures[i] = Upload(b.pictures[i]);
         } else {
@@ -2502,7 +2824,7 @@ bool LandReady() {
             bytes += info ? static_cast<std::size_t>(info->width) * info->height * 16 / 3 : 0;
         }
         std::fprintf(stderr, "openworld: %zu MB of pictures\n", bytes >> 20);
-        std::fprintf(stderr, "openworld: land %zu vertices %zu triangles, %zu trees, sea %zu, %zu textures\n", vertices, triangles, b.tree_at.size() / 3,
+        std::fprintf(stderr, "openworld: land %zu vertices %zu triangles, %zu trees, sea %zu, %zu textures\n", vertices, triangles, b.tree_at.size() / kStandsIn,
                      b.sea.indices.size() / 3, b.textures.size());
         for (const Town &t : b.towns) {
             std::fprintf(stderr, "openworld: %s at %.0f %.0f, %zu triangles, plots at %.1f\n", t.set->place.folder, t.set->place.x, t.set->place.z, t.mesh.indices.size() / 3, t.plot);
@@ -2652,6 +2974,107 @@ void LampsShine(const Place &here, const std::vector<std::size_t> &lit, const gf
     }
 }
 
+// ---- The meadows -----------------------------------------------------------------------------------------------------
+
+// The Modern Grass mod's grass and flowers, if it is there, on the land near him: grown on its threads, a square at a time.
+constexpr bool kMeadows = false;
+void Sow(render::Draw3DVisual &ground) { (void)ground; }
+void Show(const render::Draw3DVisual &ground, std::size_t strip, const gfx::MeshConstants &with, const gfx::TextureBinding &texture, const gfx::DrawState &state, const gfx::MeshTransform &transform, float reach) {
+    (void)ground, (void)strip, (void)with, (void)texture, (void)state, (void)transform, (void)reach;
+}
+
+constexpr int   kMeadow = 12, kFiner = 4; // squares of the land to a side of one; how many parts each is cut into
+constexpr float kMeadowReach = 1000.0f;   // it has faded out that far from the eye
+
+std::unique_ptr<render::Draw3DVisual> MeadowAt(int ci, int ck) {
+    constexpr int kSide = kMeadow * kFiner + 1;
+    auto          out = std::make_unique<render::Draw3DVisual>();
+    out->vertex_colour = true;
+    std::vector<std::array<float, 3>> shares;
+    for (int k = 0; k < kSide; k++) {
+        for (int i = 0; i < kSide; i++) {
+            const float x = kWest + (static_cast<float>(ci) + static_cast<float>(i) / kFiner) * kStep, z = kNorth + (static_cast<float>(ck) + static_cast<float>(k) / kFiner) * kStep;
+            const int   pi = std::min(ci + i / kFiner, kAcross - 1), pk = std::min(ck + k / kFiner, kDown - 1);
+            const float u = static_cast<float>(i % kFiner) / kFiner, v = static_cast<float>(k % kFiner) / kFiner;
+            const auto *of = &b.lawn[static_cast<std::size_t>(pk) * (kAcross + 1) + pi];
+            const auto  mix = [&](int c) { return (of[0][c] * (1.0f - u) + of[1][c] * u) * (1.0f - v) + (of[kAcross + 1][c] * (1.0f - u) + of[kAcross + 2][c] * u) * v; };
+            gfx::Vertex3D &at = out->vertices.emplace_back();
+            at.position[0] = x, at.position[1] = HeightAt(x, z), at.position[2] = z;
+            const float gx = (HeightAt(x + 0.5f * kStep, z) - HeightAt(x - 0.5f * kStep, z)) / kStep, gz = (HeightAt(x, z + 0.5f * kStep) - HeightAt(x, z - 0.5f * kStep)) / kStep;
+            const float n = 1.0f / std::sqrt(gx * gx + gz * gz + 1.0f);
+            at.normal[0] = -gx * n, at.normal[1] = n, at.normal[2] = -gz * n;
+            for (int c = 0; c < 3; c++) {
+                at.color[c] = static_cast<std::uint8_t>(mix(3 + c));
+            }
+            at.color[3] = 128;
+            const float rough = 0.4f * (Noise(x / 45.0f, z / 45.0f, 91u) - 0.5f); // a ragged edge
+            shares.push_back({mix(0) / 255.0f + rough, mix(1) / 255.0f + rough, mix(2) / 255.0f + rough});
+        }
+    }
+    static constexpr const char *kGrows[] = {"e01b02", "e02b02", "e04b13", ""}; // as these of the towns' grounds; the last: bare
+    std::array<std::vector<std::uint32_t>, 4> lists;
+    for (int k = 0; k + 1 < kSide; k++) {
+        for (int i = 0; i + 1 < kSide; i++) {
+            const std::uint32_t p = static_cast<std::uint32_t>(k * kSide + i), q = p + 1, o = p + kSide, s = o + 1;
+            for (const auto &t : {std::array{p, o, q}, std::array{s, q, o}}) {
+                float all[4] = {0.0f, 0.0f, 0.0f, 1.2f}; // of three corners
+                for (const std::uint32_t c : t) {
+                    for (int l = 0; l < 3; l++) {
+                        all[l] += shares[c][l];
+                    }
+                }
+                auto &list = lists[std::ranges::max_element(all) - all];
+                list.insert(list.end(), t.begin(), t.end());
+            }
+        }
+    }
+    for (std::size_t l = 0; l < lists.size(); l++) {
+        render::Draw3DStrip &strip = out->strips.emplace_back();
+        strip.texture_name = kGrows[l], strip.ground_world_uv = true; // no look at the town's picture of that name
+        strip.first_index = static_cast<std::uint32_t>(out->indices.size()), strip.index_count = static_cast<std::uint32_t>(lists[l].size());
+        for (const std::uint32_t c : lists[l]) { // corners of its own: each layer lies its own way
+            gfx::Vertex3D v = out->vertices[c];
+            if (l < 3) {
+                Tile(v, b.ground[l].tile);
+            }
+            out->indices.push_back(static_cast<std::uint32_t>(out->vertices.size()));
+            out->vertices.push_back(v);
+        }
+    }
+    const bool bare = lists[0].empty() && lists[1].empty() && lists[2].empty();
+    if (!bare) {
+        Sow(*out);
+    } else {
+        out->strips.clear();
+    }
+    out->vertices = {}, out->indices = {};
+    return out;
+}
+
+// Those around the eye made, nearest first, one a call; those left behind dropped.
+void MeadowsFollow(float x, float y, float z) {
+    constexpr float kWide = kMeadow * kStep;
+    const float     over = std::max(0.0f, y - HeightAt(x, z));
+    const auto      away = [&](int i, int k) {
+        const float west = kWest + static_cast<float>(i) * kStep, north = kNorth + static_cast<float>(k) * kStep;
+        return std::hypot(x - std::clamp(x, west, west + kWide), z - std::clamp(z, north, north + kWide), over);
+    };
+    std::erase_if(b.meadows, [&](const auto &m) { return away(m.first[0], m.first[1]) > kMeadowReach + 500.0f; });
+    const int          mi = static_cast<int>(std::floor((x - kWest) / kWide)) * kMeadow, mk = static_cast<int>(std::floor((z - kNorth) / kWide)) * kMeadow;
+    std::array<int, 2> next{};
+    float              best = kMeadowReach + 200.0f;
+    for (int k = mk - 3 * kMeadow; k <= mk + 3 * kMeadow; k += kMeadow) {
+        for (int i = mi - 3 * kMeadow; i <= mi + 3 * kMeadow; i += kMeadow) {
+            if (i >= 0 && k >= 0 && i + kMeadow < kAcross && k + kMeadow < kDown && away(i, k) < best && !b.meadows.contains({i, k})) {
+                best = away(i, k), next = {i, k};
+            }
+        }
+    }
+    if (best < kMeadowReach + 200.0f) {
+        b.meadows[next] = MeadowAt(next[0], next[1]);
+    }
+}
+
 void LandDraw(const Place &here) {
     const RenderInfo  &info = mgRenderInfo;
     const float        model[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {-here.x, 0, -here.z, 1}};
@@ -2695,6 +3118,20 @@ void LandDraw(const Place &here) {
         }
     }
 
+    sceVu0FVECTOR eye{};
+    NowCamera->GetPos(eye);
+    if (kMeadows) {
+        MeadowsFollow(eye[0] + here.x, eye[1], eye[2] + here.z);
+        for (int l = kGrass; l <= kDry; l++) {
+            const gfx::MeshConstants with = wear(b.ground[l].texture, model, constants);
+            for (const auto &[at, ground] : b.meadows) {
+                if (!ground->strips.empty()) {
+                    Show(*ground, static_cast<std::size_t>(l), with, binding, state, transform, kMeadowReach);
+                }
+            }
+        }
+    }
+
     // The woods, the other towns and the castle: their pictures' holes left out.
     gfx::DrawState cut = state;
     cut.alpha_test = true;
@@ -2719,10 +3156,9 @@ void LandDraw(const Place &here) {
             draw(b.lamp_mesh, b.lamp_mesh.ranges[r], wear(b.lamp_mesh.ranges[r].texture, model, constants), cut);
         }
     }
-    const gfx::MeshConstants leaves = wear(b.tree_texture, model, constants);
     for (const Mesh::Range &r : b.trees.ranges) {
-        if (view.Sees(r.at, r.radius)) {
-            draw(b.trees, r, leaves, cut);
+        if (view.Sees(r.at, r.radius) && (r.reach <= 0.0f || std::hypot(eye[0] + here.x - r.at[0], eye[2] + here.z - r.at[2]) < r.reach)) {
+            draw(b.trees, r, wear(r.texture, model, constants), cut);
         }
     }
     for (const Mesh::Range &r : b.castle.ranges) {
@@ -2848,6 +3284,10 @@ bool InsideTown(float x, float z) {
     return false;
 }
 
+bool UnderRoof(float x, float y, float z) {
+    return b.made && std::ranges::any_of(b.towns, [&](const Town &town) { return TownHigh(town, x, z) > y + 20.0f; });
+}
+
 float RoadCut(const Place &place, float x, float z) {
     const Nearest road = RoadAt(x, z);
     if (road.away > 330.0f || road.town < 0 || Places()[road.town].map != place.map || road.from_town < kRise) {
@@ -2951,21 +3391,28 @@ float RoadAway(float x, float z) { return RoadAt(x, z).away; }
 
 bool RoadSide(int road, float along, float off, float out[4]) { return b.made && Beside(road, along, off, out); }
 
+int SignBy(float x, float z) {
+    const auto sign = std::ranges::find_if(b.signs, [&](const auto &s) { return std::hypot(s[0] - x, s[1] - z) < 75.0f; });
+    return !b.made || sign == b.signs.end() ? -1 : static_cast<int>((*sign)[2]);
+}
+
 void TreesNear(float x, float z, float radius, std::vector<float> &out) {
     out.clear();
     if (!b.made) {
         return;
     }
+    radius += 60.0f; // the widest rock
     const int cells[4] = {LookCell(x - radius, z - radius), LookCell(x + radius, z - radius), LookCell(x - radius, z + radius), LookCell(x + radius, z + radius)};
+    radius -= 60.0f;
     for (int i = 0; i < 4; i++) {
         const auto cell = b.tree_cells.find(cells[i]);
         if (cell == b.tree_cells.end() || std::find(cells, cells + i, cells[i]) != cells + i) {
             continue;
         }
         for (const int n : cell->second) {
-            const float *t = &b.tree_at[static_cast<std::size_t>(n) * 3];
-            if (std::hypot(t[0] - x, t[2] - z) < radius) {
-                out.insert(out.end(), t, t + 3);
+            const float *t = &b.tree_at[static_cast<std::size_t>(n) * kStandsIn];
+            if (std::hypot(t[0] - x, t[2] - z) < radius + (t[3] > 8.0f ? t[3] : 0.0f)) {
+                out.insert(out.end(), t, t + kStandsIn);
             }
         }
     }

@@ -55,7 +55,7 @@
 +    }
 @@ -2279,1 +2283,1 @@
 -        poly_count = ModernWaterPolys(ground, polys, poly_count, kTownPolys, pos, velocity, EdMoveCharaInfo.fishing == 0);
-+        poly_count = ModernWaterPolys(openworld::Outside(pos) ? nullptr : ground, polys, poly_count, kTownPolys, pos, velocity, EdMoveCharaInfo.fishing == 0); // Open World: not out of town
++        poly_count = ModernWaterPolys(openworld::Outside(pos, polys, poly_count) ? nullptr : ground, polys, poly_count, kTownPolys, pos, velocity, EdMoveCharaInfo.fishing == 0); // Open World: not out of town
 @@ -2280,1 +2284,2 @@
          poly_count = ModernLadderPolys(ground, polys, poly_count, kTownPolys, pos);
 +        poly_count = openworld::WalkPolys(polys, poly_count, kTownPolys, pos); // Open World: out of town, the land

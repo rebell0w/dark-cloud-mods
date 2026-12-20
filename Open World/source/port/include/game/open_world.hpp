@@ -60,6 +60,7 @@ float LandHeight(float x, float z);
 float SurfaceHeight(float x, float z);
 /** Whether (x, z) is inside a town, where its own walls and floors hold him, and not on a road out of it. */
 bool  InsideTown(float x, float z);
+bool  UnderRoof(float x, float y, float z); // something of a town stands well over him there
 /** How high the place's own models may stand at (x, z): a road out of it cuts them down. */
 float RoadCut(const Place &place, float x, float z);
 /** Adds the triangle to out, in pieces small enough for RoadCut where it is near a road. (x, z): where its origin stands. */
@@ -72,8 +73,10 @@ std::vector<std::pair<std::size_t, Corners>> TowerBack(const Place &place, std::
 float InPit(float x, float z);
 /** Units to the coast: above 0 on land, under 0 out at sea. */
 float Coast(float x, float z);
-/** The trees within `radius`: x, ground, z of each. */
+/** The trees, rocks and posts within `radius`: x, ground, z, how wide, how high, and whether of the woods (1; else it stands alone) each. */
 void TreesNear(float x, float z, float radius, std::vector<float> &out);
+/** The place that the sign he stands by names; -1: none. */
+int  SignBy(float x, float z);
 
 // ---- The journey ---------------------------------------------------------------------------------------------------
 
@@ -104,7 +107,7 @@ void ByTheRim(float &x, float &z);
 /** Whether the loaded town's sheet of water, which goes where the camera goes, is left out: by Brownboo's pit, where it would lie in the hole, and far from the town, where it would lie over the sea. */
 bool ByPit();
 
-bool Outside(const float *pos); // whether out there, or on a road out of a town, is where he walks
+bool Outside(const float *pos, const CCPoly *polys = nullptr, int count = 0); // whether out there, or on a road out of a town, is where he walks
 bool Outside();                 // as it last was
 bool Out(int player);           // and whether another of co-op's is, 0 the game's own
 int  LandPolys(CCPoly *polys, int count, int capacity, const float *pos); // what is underfoot there, if it is out of town
