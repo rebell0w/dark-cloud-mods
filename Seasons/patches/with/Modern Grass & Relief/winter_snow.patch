@@ -42,7 +42,7 @@
  layout(location = 6) flat in vec4 v_relief_light;
 +// Snow (mesh.vert, Seasons mod): the sky's direction in object space, and the snow's depth (0: none).
 +layout(location = 7) flat in vec4 v_snow;
-@@ -170,3 +172,31 @@
+@@ -170,3 +172,33 @@
  }
  
 +float SnowHash(vec3 p) {
@@ -68,7 +68,9 @@
 +    float detail = clamp(1.5 - 0.6 * length(fwidth(p)), 0.0, 1.0);
 +    float edge   = mix(0.5, SnowNoise(p * 0.22) * 0.65 + SnowNoise(p * 0.9) * 0.35, detail);
 +    float luma   = dot(texel, vec3(0.299, 0.587, 0.114));
-+    float cover  = smoothstep(0.38, 0.66, facing + (edge - 0.5) * 0.5 + (0.35 - luma) * 0.12) * v_snow.w;
++    // Shallow snow (depth v_snow.w under 1) lies only in patches (a broad noise, about 2 m) and thin; whole once deep.
++    float settle = smoothstep(0.0, 0.12, v_snow.w * 1.6 - 0.05 - SnowNoise(p * 0.05)) * (0.55 + 0.45 * v_snow.w);
++    float cover  = smoothstep(0.38, 0.66, facing + (edge - 0.5) * 0.5 + (0.35 - luma) * 0.12) * settle;
 +    vec3  white  = vec3(0.88, 0.91, 0.96) * (0.93 + 0.14 * edge) * v_color.rgb * kModulate;
 +    return mix(rgb, white, cover);
 +}

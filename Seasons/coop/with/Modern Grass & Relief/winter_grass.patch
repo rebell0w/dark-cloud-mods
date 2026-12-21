@@ -5,7 +5,7 @@
  
  namespace dc::render {
 +
-+int SeasonNow(); // Seasons mod, seasons.cpp: 0 spring .. 3 winter
++float SeasonSnowDepth(); // Seasons mod, seasons.cpp: how deep the snow lies, 0..1
  
  namespace {
  
@@ -13,7 +13,7 @@
  };
  
  std::mutex       g_mutex;
-+// Seasons mod: winter (SeasonNow() == 3) while this thread draws grass: short, sparse, frosted straw; no flowers,
++// Seasons mod: winter (once the snow lies a third deep, until it has half melted in spring) while this thread draws grass: short, sparse, frosted straw; no flowers,
 +// mushrooms or things in the air.
 +thread_local bool g_winter = false;
  Settings         g_settings;
@@ -67,7 +67,7 @@
      if (!shown) {
          return;
      }
-+    g_winter = SeasonNow() == 3;
++    g_winter = SeasonSnowDepth() >= 0.35f;
      const double started = Now();
      g_grown = std::max(0.0, g_grown - (started - g_grown_at) * 0.5);
      g_grown_at = started;

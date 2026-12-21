@@ -52,6 +52,12 @@ constexpr int kDaysPerSeason = 10; // Adventure Days; a town day is 3-6 minutes,
 
 enum Season { kSpring, kSummer, kAutumn, kWinter };
 
+// Snow builds up over winter's first days and melts over spring's, in eighths. A picture's "look" is a plain season
+// (0-3), or season + 4 * (eighths + 1) in winter and while spring's snow melts (LookNow).
+constexpr int kSnowSteps = 8;
+
+float SnowDepthNow();
+
 struct Made {
     int                season = -1;
     std::string        document;
@@ -233,7 +239,11 @@ bool FallenLeaf(float u, float v, float out[3]) {
 // of Norune's house mounds (e01t03), which turns as a whole: drier in summer, fallen leaves in autumn, snow in winter.
 // `dead`: Treant's clearing before the flood, nothing green to turn: sun-bleached in summer, damp and dark in
 // autumn (no leaves: its trees have none), snow in winter like any other place.
-void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool ground, bool desert, bool earth, bool dead) {
+// `look`: the season, or with the snow's depth (LookNow); a plain winter takes the depth lying now.
+void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int look, bool ground, bool desert, bool earth, bool dead) {
+    const int   season = look % 4;
+    const float depth = look >= 4 ? static_cast<float>(look / 4 - 1) / kSnowSteps : season == kWinter ? SnowDepthNow() : 0.0f;
+    const bool  snowy = season == kWinter || depth > 0.0f;
     const std::size_t count = static_cast<std::size_t>(w) * h;
     double            sum = 0;
     std::size_t       solid = 0;
@@ -253,19 +263,34 @@ void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool groun
             ToHsv(c, hue, sat, val);
             const float leaf = desert ? 0.0f : Foliage(hue, sat);
             float       amount = earth || dead ? 1.0f : leaf;
-            if ((earth || dead) && season == kSummer) {
+            // Winter starts from autumn's colours, which fade under the snow as it deepens; spring's snow melts off the
+            // game's own colours.
+            const int   colours = season == kWinter ? kAutumn : season;
+            if (snowy) {
+                for (int i = 0; i < 3; i++) {
+                    out[i] = c[i];
+                }
+            }
+            if (snowy && colours == kSpring) {
+                amount = 0.0f;
+            } else if ((earth || dead) && colours == kSummer) {
                 FromHsv(hue - 5, sat * 0.72f, std::min(1.0f, val * 1.1f), out); // sun-baked: paler, drier
-            } else if ((earth || dead) && season == kAutumn) {
+            } else if ((earth || dead) && colours == kAutumn) {
                 if (dead || !FallenLeaf((x + 0.5f) / w, (y + 0.5f) / h, out)) {
                     FromHsv(hue - 6, std::min(1.0f, sat * 1.1f), val * 0.92f, out); // damp, a little darker
                 }
-            } else if (season == kSummer) {
+            } else if (colours == kSummer) {
                 FromHsv(hue + 6, std::min(1.0f, sat * 1.25f), val * 0.86f, out); // deeper, lusher green
-            } else if (season == kAutumn) {
+            } else if (colours == kAutumn) {
                 const float n = Noise(x * patch, y * patch);
                 // trees: red to gold; ground grass: dry tan to rust
                 FromHsv(ground ? 26 + 16 * n : 8 + 38 * n, std::min(1.0f, sat * (ground ? 0.85f : 1.15f)), val, out);
-            } else {
+            }
+            if (snowy) {
+                float base[3];
+                for (int i = 0; i < 3; i++) {
+                    base[i] = c[i] + (out[i] - c[i]) * amount * (1.0f - depth);
+                }
                 const float l = 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2];
                 const float shade = std::clamp(0.86f + 0.7f * (l - average), 0.62f, 1.0f);
                 const float snow[3] = {0.84f, 0.87f, 0.93f};
@@ -279,6 +304,13 @@ void Paint(std::vector<std::uint8_t> &rgba, int w, int h, int season, bool groun
                     amount = std::max(leaf * (0.25f + 0.4f * n), 0.14f + 0.2f * n);
                 } else { // a dusting on paths and soil too, thicker in drifts
                     amount = std::max(leaf, 0.2f + 0.3f * Noise(x * patch * 2, y * patch * 2));
+                }
+                // It settles in patches first (the low spots of a broad noise), thin, and lies whole and full when deep;
+                // the first patches to settle are the last to melt.
+                const float spot = 0.7f * Noise(x * patch * 0.5f, y * patch * 0.5f) + 0.3f * Noise(x * patch * 2, y * patch * 2);
+                amount *= Smooth(0.0f, 0.12f, depth * 1.6f - 0.05f - spot) * (0.55f + 0.45f * depth);
+                for (int i = 0; i < 3; i++) {
+                    c[i] = base[i];
                 }
             }
             for (int i = 0; i < 3; i++) {
@@ -468,25 +500,90 @@ bool Animated(std::string_view texture_name) {
 
 } // namespace
 
-int SeasonNow() {
-    // KZ_SEASON=spring|summer|autumn|winter (or 0-3) holds one season, to look at it. This is asked for every part drawn and reading
-    // the environment is slow, so it is read again ten times a second (Dev Tools' season command changes it in play).
+int SeasonNow();
+
+namespace {
+
+// KZ_SEASON=spring|summer|autumn|winter (or 0-3) holds one season, to look at it, as it stands in its middle (deep snow
+// in winter, none left in spring); KZ_SNOW_DEPTH=0..1 holds the snow's depth too. Asked for every part drawn and reading
+// the environment is slow, so they are read again ten times a second (Dev Tools' season command changes them in play).
+struct Held {
+    int   season = -1; // -1: the calendar's
+    float depth = -1.0f;
+};
+
+const Held &HeldNow() {
     using Clock = std::chrono::steady_clock;
     thread_local Clock::time_point read;
-    thread_local int               held = -1;
+    thread_local Held              held;
     if (const auto now = Clock::now(); read == Clock::time_point() || now - read > std::chrono::milliseconds(100)) {
         const char            *forced = std::getenv("KZ_SEASON");
         const std::string_view s(forced != nullptr ? forced : "");
+        const char            *depth = std::getenv("KZ_SNOW_DEPTH");
         read = now;
-        held = s.empty() ? -1 : s == "summer" || s == "1" ? kSummer : s == "autumn" || s == "fall" || s == "2" ? kAutumn : s == "winter" || s == "3" ? kWinter : kSpring;
+        held.season = s.empty() ? -1 : s == "summer" || s == "1" ? kSummer : s == "autumn" || s == "fall" || s == "2" ? kAutumn : s == "winter" || s == "3" ? kWinter : kSpring;
+        held.depth = depth != nullptr && *depth != '\0' ? std::clamp(static_cast<float>(std::atof(depth)), 0.0f, 1.0f) : -1.0f;
     }
-    if (held >= 0) {
+    return held;
+}
+
+// Days into the season, with the time of day: the Adventure Day turns at 3 am (the save's clock runs 0-12 over a day,
+// and turns the day at 8.5).
+float SeasonTime() {
+    const float since = std::fmod(dc::game::SaveData->GetNowTime() - 8.5f + 24.0f, 12.0f) / 12.0f;
+    return static_cast<float>(dc::game::SaveData->GetDay() % kDaysPerSeason) + since;
+}
+
+// How deep the snow lies, 0..1: none on the first morning of winter, building over its first three days while it keeps
+// snowing (the Weather mod makes sure it does), lying whole from the fourth; it melts over spring's first two and a half.
+float SnowDepthNow() {
+    const Held &held = HeldNow();
+    if (held.depth >= 0.0f) {
+        return held.depth;
+    }
+    const int season = SeasonNow();
+    if (held.season >= 0 || dc::game::SaveData == nullptr) {
+        return season == kWinter ? 1.0f : 0.0f;
+    }
+    const float t = SeasonTime();
+    return season == kWinter ? Smooth(0.15f, 3.5f, t) : season == kSpring ? 1.0f - Smooth(0.0f, 2.5f, t) : 0.0f;
+}
+
+// The look the places show now (see kSnowSteps): kSpring is the game's own.
+int LookNow() {
+    const int season = SeasonNow();
+    if (season != kWinter && season != kSpring) {
+        return season;
+    }
+    const int step = static_cast<int>(std::lround(SnowDepthNow() * kSnowSteps));
+    return season == kSpring && step == 0 ? kSpring : season + 4 * (step + 1);
+}
+
+} // namespace
+
+int SeasonNow() {
+    if (const int held = HeldNow().season; held >= 0) {
         return held;
     }
     if (dc::game::SaveData == nullptr) {
         return kSpring;
     }
     return dc::game::SaveData->GetDay() / kDaysPerSeason % 4;
+}
+
+// Modern Grass & Relief, Weather: how deep the snow lies now, 0..1.
+float SeasonSnowDepth() {
+    return SnowDepthNow();
+}
+
+// Weather: how surely it snows now, 0..1. Winter's first snow begins a few hours into its first day and keeps falling
+// while it builds, to the fourth day; after that the weather is the season's own again.
+float SeasonSnowFalling() {
+    if (SeasonNow() != kWinter || HeldNow().season >= 0 || HeldNow().depth >= 0.0f || dc::game::SaveData == nullptr) {
+        return 0.0f;
+    }
+    const float t = SeasonTime();
+    return Smooth(0.05f, 0.3f, t) * (1.0f - Smooth(3.0f, 3.6f, t));
 }
 
 // The picture of `texture_name` is the one `document` describes (textures/gedit/s23/s2302_img-....json), unless a place
@@ -498,7 +595,7 @@ void SeasonSource(std::string_view texture_name, std::string_view document) {
 // texture.cpp: it was just loaded for the place coming up. Its painting starts now, on threads.
 void SeasonLoaded(std::string_view texture_name, std::string_view document) {
     g_document[Lower(texture_name)] = std::string(document);
-    const int season = SeasonNow();
+    const int season = LookNow();
     if (season == kSpring) {
         return;
     }
@@ -518,7 +615,7 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
     if (banner && dc::game::draw_day_flag == 0) {
         dc::game::EdStartDrawDay();
     }
-    const int season = SeasonNow();
+    const int season = LookNow(); // with the snow's depth
     if (season == kSpring) {
         return;
     }
@@ -527,7 +624,10 @@ void SeasonBinding(std::string_view texture_name, gfx::TextureBinding &binding) 
     if (turn == kStays) {
         return;
     }
-    if (season == kWinter && name.starts_with("e04")) { // Muska Lacka: frost only on desert nights (19:00-6:00)
+    if (name.starts_with("e04") && season % 4 == kSpring) { // Muska Lacka: its night frost is gone by spring
+        return;
+    }
+    if (season % 4 == kWinter && name.starts_with("e04")) { // Muska Lacka: frost only on desert nights (19:00-6:00)
         const float hour = dc::game::EdGetClock();
         if (hour >= 6.0f && hour < 19.0f) {
             return;
@@ -568,8 +668,8 @@ void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::Mes
     constexpr std::uint32_t kMeshSnow = 1u << 24; // mesh.vert kSnow
     std::string             name;
     // A lamp's light lying on the ground is drawn without fog, at full brightness: snow there would shine in the night.
-    if ((constants.flags & gfx::kMeshFog) == 0 || SeasonNow() != kWinter || TurnsNow(texture_name, name) == kStays || name[3] == 'b' ||
-        name.starts_with("e04")) {
+    const float             depth = (constants.flags & gfx::kMeshFog) != 0 ? SnowDepthNow() : 0.0f;
+    if (depth <= 0.0f || TurnsNow(texture_name, name) == kStays || name[3] == 'b' || name.starts_with("e04")) {
         return;
     }
     // model is column-major (model[column][row]): the world height of an object-space normal n is
@@ -582,7 +682,7 @@ void SeasonSnow(std::string_view texture_name, const float model[4][4], gfx::Mes
     for (int axis = 0; axis < 3; axis++) {
         constants.specular[axis] = up[axis] / length;
     }
-    constants.specular[3] = 1.0f;
+    constants.specular[3] = depth; // the shader lets it settle in patches first (winter_snow.patch)
     constants.flags |= kMeshSnow;
 }
 
