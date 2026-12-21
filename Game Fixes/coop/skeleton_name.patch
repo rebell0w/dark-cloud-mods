@@ -1,0 +1,18 @@
+--- a/port/src/localize/localize.cpp
++++ b/port/src/localize/localize.cpp
+@@ -139,6 +139,15 @@ const LocalizeTable &Table() {
+     }
+     state.language = LanguageCode;
+     state.table = LoadLanguage(LanguageCode);
++    // Game Fixes: the disc's English says "Skelton Soldier". Co-op ships no lang files, so the fix is built in.
++    if (LanguageFile(LanguageCode).starts_with("en_")) {
++        for (const char *file : {"dun.message.ww_mes.dunmsd00", "dun.message.old_data.dungeon",
++                                 "dun.message.old_data.usa.dungeon"}) {
++            for (const int id : {3002, 3003}) {
++                state.table.files[file].try_emplace(id, "Skeleton Soldier");
++            }
++        }
++    }
+     if (LanguageFile(LanguageCode).empty()) {
+         return state.table;
+     }

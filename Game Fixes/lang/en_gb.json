@@ -1,3 +1,9 @@
 {
-    "area.mt04": "MUSKA LACKA"
+    "area.mt04": "MUSKA LACKA",
+    "dun.message.ww_mes.dunmsd00.3002": "Skeleton Soldier",
+    "dun.message.ww_mes.dunmsd00.3003": "Skeleton Soldier",
+    "dun.message.old_data.dungeon.3002": "Skeleton Soldier",
+    "dun.message.old_data.dungeon.3003": "Skeleton Soldier",
+    "dun.message.old_data.usa.dungeon.3002": "Skeleton Soldier",
+    "dun.message.old_data.usa.dungeon.3003": "Skeleton Soldier"
 }
