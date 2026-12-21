@@ -1,8 +1,16 @@
 --- a/port/src/render/weather.cpp
 +++ b/port/src/render/weather.cpp
-@@ -135,4 +135,4 @@
+@@ -173,4 +173,4 @@
  // while that mod is on, makes this return its SeasonNow().
  int SeasonShown() {
 -    return -1;
 +    return dc::render::SeasonNow();
+ }
+@@ -177,6 +177,6 @@
+ 
+ // How surely it snows now, 0..1, while the Seasons mod's winter snow is still building on the ground (its first days):
+ // it has to keep falling for the snow to lie. 0 without that mod; patches/with/Seasons makes this ask it.
+ float FirstSnow() {
+-    return 0.0f;
++    return dc::render::SeasonSnowFalling();
  }

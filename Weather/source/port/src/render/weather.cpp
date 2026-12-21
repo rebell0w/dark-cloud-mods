@@ -68,6 +68,7 @@
 
 namespace dc::render {
 int SeasonNow(); // Seasons mod, render/seasons.cpp: called only with that mod on (see SeasonShown)
+float SeasonSnowFalling(); // Seasons mod, render/seasons.cpp: called only with that mod on (see FirstSnow)
 void GrassSetFoulWeather(bool foul); // Modern Grass & Relief, render/grass.cpp: called only with that mod on (see BirdsAway)
 }
 
@@ -174,6 +175,12 @@ int SeasonShown() {
     return -1;
 }
 
+// How surely it snows now, 0..1, while the Seasons mod's winter snow is still building on the ground (its first days):
+// it has to keep falling for the snow to lie. 0 without that mod; patches/with/Seasons makes this ask it.
+float FirstSnow() {
+    return 0.0f;
+}
+
 // Steady rain, a storm or a sandstorm: Modern Grass & Relief's town birds stay away. patches/with/Modern Grass &
 // Relief, applied only while that mod is on, makes this tell them (GrassSetFoulWeather).
 void BirdsAway(bool foul) {
@@ -222,6 +229,11 @@ Fields At(int town, double frame, const Odds &odds) {
     f.wet = Smooth(Quantile(1.0f - odds.wet), Quantile(1.0f - odds.wet * 0.35f), front);
     f.wet *= 0.8f + 0.2f * Noise1(frame / kFlutter, seed ^ 0x3c6ef372u);
     f.storm = Smooth(Quantile(1.0f - odds.storm), Quantile(1.0f - odds.storm * 0.4f), front);
+    // Winter's first snow: light and steady under a grey sky, whatever the front does (heavier when a front comes).
+    if (const float first = FirstSnow(); first > 0.0f) {
+        f.wet = std::max(f.wet, first * (0.3f + 0.15f * Noise1(frame / kFlutter, seed ^ 0x510e527fu)));
+        f.cloud = std::max(f.cloud, 0.9f * first);
+    }
     // Fog comes and goes on its own; the damp forest and the harbour get more. Rain thins it, a storm blows it away.
     const float foggy = odds.fog * (town == TOWN_MATATAKI ? 1.25f : town == TOWN_QUEENS ? 1.5f : 1.0f);
     f.fog = Smooth(Quantile(1.0f - foggy), Quantile(1.0f - foggy * 0.4f), Front(frame, seed ^ 0xa54ff53au)) * (1.0f - 0.5f * f.wet) * (1.0f - f.storm);
