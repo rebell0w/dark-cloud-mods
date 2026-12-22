@@ -104,12 +104,15 @@ diff -ruN a/port/src/game/gamepad.cpp b/port/src/game/gamepad.cpp
 diff -ruN a/tools/kazarov/include/platform/input.hpp b/tools/kazarov/include/platform/input.hpp
 --- a/tools/kazarov/include/platform/input.hpp	2026-12-08 07:51:42.642218100 -0600
 +++ b/tools/kazarov/include/platform/input.hpp	2026-12-08 07:54:39.138653600 -0600
-@@ -193,6 +193,9 @@
+@@ -193,6 +193,12 @@
  // longer press pad 0's bound buttons or turn its stick. Capture works as ever.
  void InputSetMenuMouse(bool on);
  
 +// Whether the mouse is a menu's pointer now (InputSetMenuMouse).
 +bool InputMenuMouseOn();
++
++// The controller alone (or a test's scripted pad): no keyboard or mouse bindings folded in.
++const InputPadState &InputGetDevicePad(int pad);
 +
  void InputSetMenuNavigation(bool on);
  
@@ -117,11 +120,16 @@ diff -ruN a/tools/kazarov/include/platform/input.hpp b/tools/kazarov/include/pla
 diff -ruN a/tools/kazarov/src/cpp/platform/input.cpp b/tools/kazarov/src/cpp/platform/input.cpp
 --- a/tools/kazarov/src/cpp/platform/input.cpp	2026-12-08 07:51:42.643736400 -0600
 +++ b/tools/kazarov/src/cpp/platform/input.cpp	2026-12-08 07:54:39.138653600 -0600
-@@ -1214,6 +1214,8 @@
+@@ -1214,6 +1214,13 @@
      Compose(0);
  }
  
 +bool InputMenuMouseOn() { return g_menu_mouse; }
++
++const InputPadState &InputGetDevicePad(int pad) {
++    static const InputPadState kAbsent;
++    return pad < 0 || pad >= kInputPadCount ? kAbsent : g_override[pad] ? *g_override[pad] : g_device[pad];
++}
 +
  void InputSetMenuMouse(bool on) {
      if (on != g_menu_mouse) {

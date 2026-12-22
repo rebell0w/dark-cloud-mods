@@ -847,6 +847,9 @@ struct View {
     bool  start_body = false;       // noclip: take where the player stands
     bool  pinned = false;           // campos placed the camera: kept through the frames before it is drawn
     bool  mouse = false;            // the mouse is the camera's (InputSetMenuMouse)
+    std::uint16_t pad_was = 0;      // the controller's buttons last frame (presses are what is new)
+    bool  pad_fast = false;         // L3: the controller flies the camera four times as fast
+    bool  pad_used = false;         // the controller moved the camera: its buttons are the ones shown
     bool  smooth = false;           // motion and look ease in and out, for recording
     bool  hud_hidden = false;
     int   place = -1;               // the map the look belongs to
@@ -890,6 +893,13 @@ int MapKey() {
 
 float KeyDown(const char *key) {
     return InputBindSourceHeld(key) ? 1.0f : 0.0f;
+}
+
+// A stick byte of the controller as -1..1, nothing inside a small dead zone (a stick at rest drifts).
+float Stick(std::uint8_t byte) {
+    constexpr float kDead = 0.18f;
+    const float     at = (static_cast<float>(byte) - 128.0f) / 127.0f;
+    return std::abs(at) <= kDead ? 0.0f : std::clamp((at - std::copysign(kDead, at)) / (1.0f - kDead), -1.0f, 1.0f);
 }
 
 void LookAlong(const float dir[3]) {
@@ -1184,11 +1194,21 @@ CCamera *ShownCamera(CCamera *game, bool play) {
     V.stepped = C.frames;
     ApplyProjection();
     const bool  keys = !C.open; // while typing, the keys are the console's
+    // the controller drives the camera on (the keyboard's bindings left out: those are the keys here); left stick
+    // moves, right stick looks, R2 / L2 up and down, L1 / R1 field of view, d-pad left / right roll, R3 resets
+    const InputPadState no_pad;
+    const InputPadState &pad = keys && V.camera != 0 ? InputGetDevicePad(0) : no_pad;
+    const auto  button = [&](int bit) { return (pad.buttons & bit) != 0 ? 1.0f : 0.0f; };
     const float fast = (KeyDown("Left_Shift") > 0.0f ? 4.0f : 1.0f) *
-                       (KeyDown("Left_Ctrl") + KeyDown("Right_Ctrl") > 0.0f ? 0.25f : 1.0f);
-    const float ahead = keys ? KeyDown("W") - KeyDown("S") : 0.0f;
-    const float side = keys ? KeyDown("D") - KeyDown("A") : 0.0f;
-    const float rise = keys ? KeyDown("Space") - KeyDown("C") : 0.0f;
+                       (KeyDown("Left_Ctrl") + KeyDown("Right_Ctrl") > 0.0f ? 0.25f : 1.0f) * (V.pad_fast ? 4.0f : 1.0f);
+    const float ahead = keys ? std::clamp(KeyDown("W") - KeyDown("S") - Stick(pad.left_y), -1.0f, 1.0f) : 0.0f;
+    const float side = keys ? std::clamp(KeyDown("D") - KeyDown("A") + Stick(pad.left_x), -1.0f, 1.0f) : 0.0f;
+    const float rise = keys ? std::clamp(KeyDown("Space") - KeyDown("C") + button(kInputR2) - button(kInputL2), -1.0f, 1.0f) : 0.0f;
+    const float look_x = Stick(pad.right_x);
+    const float look_y = Stick(pad.right_y);
+    if (pad.buttons != 0 || Stick(pad.left_x) != 0.0f || Stick(pad.left_y) != 0.0f || look_x != 0.0f || look_y != 0.0f) {
+        V.pad_used = true;
+    }
 
     // noclip: the player goes where the keys say, along the camera, through anything; the camera on takes the keys
     if (V.noclip && play) {
@@ -1236,17 +1256,20 @@ CCamera *ShownCamera(CCamera *game, bool play) {
     }
     V.pinned = false;
     const InputMenuMouse mouse = InputTakeMenuMouse();
+    if (mouse.dx != 0.0f || mouse.dy != 0.0f) {
+        V.pad_used = false; // the mouse again: its keys are the ones shown
+    }
     if (keys) {
-        V.yaw_to -= mouse.dx * 0.004f; // the game's x is mirrored: +x is screen left looking along +z
-        V.pitch_to = std::clamp(V.pitch_to + mouse.dy * 0.004f, -1.5f, 1.5f);
+        V.yaw_to -= mouse.dx * 0.004f + look_x * 0.04f; // the game's x is mirrored: +x is screen left looking along +z
+        V.pitch_to = std::clamp(V.pitch_to + mouse.dy * 0.004f + look_y * 0.03f, -1.5f, 1.5f);
         // Z / X narrow and widen the view, Q / E roll it, R puts both back
-        const float zoom = KeyDown("X") - KeyDown("Z");
+        const float zoom = KeyDown("X") - KeyDown("Z") + button(kInputR1) - button(kInputL1);
         if (zoom != 0.0f) {
             const float from = V.fov > 0.0f ? V.fov : FovOf(GameProjection());
             V.fov = std::clamp(from * std::pow(1.012f, zoom * fast), 5.0f, 150.0f);
         }
-        V.roll += (KeyDown("E") - KeyDown("Q")) * 0.015f * fast;
-        if (KeyDown("R") > 0.0f) {
+        V.roll += (KeyDown("E") - KeyDown("Q") + button(kInputRight) - button(kInputLeft)) * 0.015f * fast;
+        if (KeyDown("R") > 0.0f || button(kInputR3) > 0.0f) {
             V.fov = 0.0f;
             V.roll = 0.0f;
         }
@@ -1329,6 +1352,9 @@ void CameraCommand(int which, const std::vector<std::string_view> &args) {
                      : std::format("orbit camera, {}: mouse or A / D turn about the player, Space / C tilt, W / S or wheel: "
                                    "nearer and farther.  Esc: back to the game", WorldWord()));
     Print("Z / X field of view, Q / E roll, R puts them back, H hides the HUD.  More: fov dof smooth campos");
+    Print(which == 1 ? "Controller: left stick flies, right stick looks, R2 / L2 up and down, L3 fast, d-pad up / down speed,"
+                     : "Controller: left stick turns and comes nearer, right stick turns and tilts, R2 / L2 tilt,");
+    Print("  L1 / R1 field of view, d-pad left / right roll, R3 puts them back, Triangle hides the HUD, Select: back");
     C.open = false; // straight to it
 }
 
@@ -2360,7 +2386,17 @@ void DevConsoleStep(bool in_play) {
     }
     const bool grave = Edge("Grave", C.grave_was);
     const bool escape = Edge("Escape", C.escape_was);
-    if (!C.open && escape && (V.camera != 0 || V.frozen || V.noclip || V.fly || V.slowmo > 1 || V.fast > 1 || V.hud_hidden)) {
+    // the controller's presses with a console camera on: Select is Esc, Triangle H, Square '.', L3 fast, d-pad speed
+    const std::uint16_t pad_now = C.open ? 0 : InputGetDevicePad(0).buttons;
+    const std::uint16_t pad_pressed = V.camera != 0 ? pad_now & ~V.pad_was : 0;
+    V.pad_was = pad_now;
+    if (pad_pressed & kInputL3) {
+        V.pad_fast = !V.pad_fast;
+    }
+    if (V.camera == 1 && (pad_pressed & (kInputUp | kInputDown))) {
+        V.speed = std::clamp(V.speed * ((pad_pressed & kInputUp) ? 1.25f : 0.8f), 0.1f, 60.0f);
+    }
+    if (!C.open && (escape || (pad_pressed & kInputSelect)) && (V.camera != 0 || V.frozen || V.noclip || V.fly || V.slowmo > 1 || V.fast > 1 || V.hud_hidden)) {
         AllOff();
         C.hold_pad = true; // this Esc does not reach the game's pause menu
         Print("back to the game: camera, freeze, speed, noclip and fly off, HUD shown");
@@ -2390,10 +2426,10 @@ void DevConsoleStep(bool in_play) {
         }
     }
     static bool h_was = false, dot_was = false;
-    if (Edge("H", h_was) && !C.open && V.camera != 0) {
+    if ((Edge("H", h_was) || (pad_pressed & kInputTriangle)) && !C.open && V.camera != 0) {
         ShowHud(V.hud_hidden);
     }
-    if (Edge(".", dot_was) && !C.open && V.frozen) {
+    if ((Edge(".", dot_was) || (pad_pressed & kInputSquare)) && !C.open && V.frozen) {
         V.step_frame = C.frames; // this frame runs
     }
     if (V.hud_hidden) { // held every frame: a new floor or town sets its own
@@ -2405,7 +2441,8 @@ void DevConsoleStep(bool in_play) {
         V.mouse = V.camera != 0;
         InputSetMenuMouse(V.mouse); // the mouse looks with the camera, not with the game's
     }
-    if (C.hold_pad && !InputBindSourceHeld("Grave") && !InputBindSourceHeld("Escape") && !InputBindSourceHeld("Return")) {
+    if (C.hold_pad && !InputBindSourceHeld("Grave") && !InputBindSourceHeld("Escape") && !InputBindSourceHeld("Return") &&
+        (pad_now & kInputSelect) == 0) { // Select (camera off) lets go first, else the game takes it as pressed
         C.hold_pad = false;
     }
     if (!C.open) {
@@ -2489,7 +2526,7 @@ void DevConsoleStep(bool in_play) {
 void DevConsoleDraw() {
     if (!C.open) {
         if ((V.camera != 0 || V.frozen || V.noclip || V.fly || V.slowmo > 1 || V.fast > 1) && !V.hud_hidden) {
-            std::string state = V.frozen       ? "FROZEN (. one frame)   "
+            std::string state = V.frozen       ? V.camera != 0 && V.pad_used ? "FROZEN (Square: one frame)   " : "FROZEN (. one frame)   "
                                 : V.slowmo > 1 ? std::format("SLOW 1/{}   ", V.slowmo)
                                 : V.fast > 1   ? std::format("SPEED x{}   ", V.fast)
                                                : "";
@@ -2500,9 +2537,15 @@ void DevConsoleDraw() {
                 if (!V.play && !V.frozen) {
                     state += "   Enter: next text";
                 }
-                keys = V.camera == 1 ? "Mouse look  WASD  Space/C  Shift/Ctrl  wheel speed  "
-                                     : "Mouse or A/D turn  Space/C tilt  W/S or wheel distance  ";
-                keys += "Z/X fov  Q/E roll  R reset  H hide";
+                if (V.pad_used) {
+                    keys = V.camera == 1 ? "L stick fly  R stick look  R2/L2 up/down  L3 fast  Up/Down speed  "
+                                         : "Sticks turn  L stick distance  R stick / R2 L2 tilt  ";
+                    keys += "L1/R1 fov  Left/Right roll  R3 reset  Triangle hide  Select: back";
+                } else {
+                    keys = V.camera == 1 ? "Mouse look  WASD  Space/C  Shift/Ctrl  wheel speed  "
+                                         : "Mouse or A/D turn  Space/C tilt  W/S or wheel distance  ";
+                    keys += "Z/X fov  Q/E roll  R reset  H hide";
+                }
             } else if (V.noclip) {
                 state += "Noclip";
                 keys = "WASD move  Space/C up/down  Shift fast";
@@ -2510,7 +2553,7 @@ void DevConsoleDraw() {
                 state += "Fly";
                 keys = "WASD walk  Space/C rise/sink  Shift fast";
             }
-            keys += keys.empty() ? "Esc: back to the game" : "   Esc: back";
+            keys += keys.empty() ? "Esc: back to the game" : V.camera != 0 && V.pad_used ? "" : "   Esc: back";
             const int state_y = mode == GAME_MODE_DUNGEON ? 394 : 434; // above the dungeon's weapon panel
             ui::Label(state, ui::ColorWhite, ui::Alignment::Left, true, 0.62f).Draw(14, state_y, 0x90);
             ui::Label(keys, ui::ColorWhite, ui::Alignment::Left, true, 0.62f).Draw(14, 452, 0x90);
