@@ -1,0 +1,59 @@
+--- a/port/src/game/open_world_land.cpp
++++ b/port/src/game/open_world_land.cpp
+@@ -571,11 +571,14 @@
+     }
+     for (const Part &part : PartsOf(folder, only)) {
+         ReadModel(part.gltf);
++        if (part.name == "e02g04") { // 3D Trees mod: its round tree for the land, read with Matataki's own
++            ReadModel("trees3d/land.gltf");
++        }
+     }
+ }
+ 
+ // A model's triangles in its own space.
+-std::vector<Triangle> Triangles(const std::string &path) {
++std::vector<Triangle> Triangles(const std::string &path, bool colours = false) {
+     std::vector<Triangle> out;
+     const json            g = Json(path);
+     const auto           &bin = File(path + ".bin");
+@@ -659,6 +662,11 @@
+                             t.v[c].normal[r] = m[r] * q[0] + m[4 + r] * q[1] + m[8 + r] * q[2];
+                         }
+                         std::fill_n(t.v[c].color, 4, std::uint8_t{0x80});
++                        if (float f[4]; colours && attr.value("COLOR_0", -1) >= 0 && floats(attr.value("COLOR_0", -1), 4, i, f)) { // 3D Trees mod
++                            for (int k = 0; k < 4; k++) {
++                                t.v[c].color[k] = static_cast<std::uint8_t>(std::clamp(f[k] * 128.0f, 0.0f, 255.0f));
++                            }
++                        }
+                     }
+                     const auto same = [&](int c, int d) { return std::memcmp(t.v[c].position, t.v[d].position, sizeof(t.v[c].position)) == 0; };
+                     if (ok && !same(0, 1) && !same(1, 2) && !same(0, 2)) { // not a strip's joint
+@@ -1691,7 +1699,7 @@
+         v.position[0] = x + px * c + pz * s, v.position[1] = y + v.position[1] * size, v.position[2] = z - px * s + pz * c;
+         v.normal[0] = nx * c + nz * s, v.normal[2] = nz * c - nx * s;
+         for (int k = 0; k < 3; k++) {
+-            v.color[k] = static_cast<std::uint8_t>(std::clamp(128.0f * tone[k], 0.0f, 255.0f));
++            v.color[k] = static_cast<std::uint8_t>(std::clamp(static_cast<float>(v.color[k]) * tone[k], 0.0f, 255.0f)); // 3D Trees mod: was 128 * tone
+         }
+         b.trees.vertices.push_back(v);
+     }
+@@ -1791,6 +1799,19 @@
+         }
+         Plants(leafy, sheet);
+     }
++    { // 3D Trees mod: its round tree, when it is on
++        std::vector<Triangle> round;
++        for (Triangle &t : Triangles("trees3d/land.gltf", true)) { // a light one: thousands stand in the land
++            if (t.texture < 0) {             // its leaf clusters are the town's Georama leaves, found by name; else the
++                t.texture = b.tree_texture;  // picture of the crossed ones
++            }
++            round.push_back(t);
++        }
++        if (!round.empty()) {
++            leafy = Plant{.posts = {{0.0f, 0.0f, 6.0f}}};
++            Plants(leafy, round);
++        }
++    }
+     // The other lands' own: palms, cacti, the desert's bushes and bones, and rocks.
+     std::vector<Plant> palms = PlantsOf(kQueens, "e03t01", {}, kWhole);
+     for (const auto &[town, model] : {std::pair{kQueens, "e03t02"}, {3, "e04t01"}}) {

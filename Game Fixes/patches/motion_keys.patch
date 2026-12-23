@@ -1,0 +1,37 @@
+--- a/port/src/game/gameutil.cpp
++++ b/port/src/game/gameutil.cpp
+@@ -222,11 +222,23 @@
+ 
+     key = SearchMotKey(list, state->frame);
+ 
++    // The key at an index, or nullptr outside the list. Retail read keys[key], keys[key + 1] and keys[next_frame - 1]
++    // before checking them against the list: before the first key, past the last, or on a jump back to frame 0
++    // (next_frame - 1 wraps to about four billion), it read memory beyond the list.
++    const auto key_at = [list](int index) -> const Mot_Key * {
++        return index >= 0 && static_cast<u32>(index) < list->key_count ? &list->keys[index] : nullptr;
++    };
++
+     if (state->next_frame == state->frame + 1) {
+         u_int time = 0;
+         u_int next_time = 0;
+ 
+         next = key + 1;
++
++        if (key_at(key) == nullptr || key_at(next) == nullptr) {
++            return list->next; // nothing posed, as retail's own check further down decides for these keys
++        }
++
+         next_time = list->keys[next].frame;
+         time = list->keys[key].frame;
+ 
+@@ -236,7 +248,9 @@
+             t = state->blend;
+         }
+     } else {
+-        if (state->next_frame == list->keys[state->next_frame - 1].frame) {
++        const Mot_Key *guess = key_at(static_cast<int>(state->next_frame) - 1);
++
++        if (guess != nullptr && state->next_frame == guess->frame) {
+             next = state->next_frame - 1;
+         } else {
+             next = SearchMotKey(list, state->next_frame);

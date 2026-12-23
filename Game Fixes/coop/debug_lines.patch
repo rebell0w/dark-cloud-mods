@@ -1,0 +1,28 @@
+--- a/port/src/game/monstorunit.cpp
++++ b/port/src/game/monstorunit.cpp
+@@ -549,8 +549,6 @@
+         }
+ 
+         if (monster[index].drop_item == -1 && monster[index].drops_items != 0) {
+-            std::println("check ---> {}", static_cast<CDngStatusData *>(UserStatus)->SearchItemIndexNo(key));
+-
+             if (static_cast<CDngStatusData *>(UserStatus)->SearchItemIndexNo(key) < 0 && RandomItem->CheckItemNo(key) == 0) {
+                 monster[index].drop_item = key;
+             }
+@@ -855,7 +853,6 @@
+ 
+ void InitBee(CFrame *frame, int count) {
+     int frame_num = frame->GetFrameNum();
+-    std::println("bee num = {}", frame_num);
+ 
+     for (int i = 0; i < frame_num * count; i++) {
+         BeeTbl[i].phase = 6.0f * static_cast<float>(rand()) / 2147483648.0f;
+@@ -865,8 +862,6 @@
+     for (int i = 0; i < frame_num; i++) {
+         static_cast<CFrameVu1 *>(frame)[i].attr.draw_on = 0;
+     }
+-
+-    std::println("INIT BEE END!!");
+ }
+ 
+ void DrawBee(CFrame *frame, int count) {

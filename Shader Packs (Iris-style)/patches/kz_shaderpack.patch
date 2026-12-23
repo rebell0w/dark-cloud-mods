@@ -897,3 +897,17 @@
                                     false);
          UploadToBuffer(mesh, 0, vertices.data(), vertex_bytes);
          UploadToBuffer(mesh, vertex_bytes, indices.data(), index_bytes);
+--- a/port/src/game/frame.cpp
++++ b/port/src/game/frame.cpp
+@@ -860,7 +860,10 @@
+ 
+         float        near_z = info->near[2];
+         float        far_z = info->frame_far_z;
+-        float        guard = attr.remake_pending ? 2.0f : 1.0f;
++        // DCCK shader packs: the pack casts sun shadows from what is drawn, so models just off screen are drawn too (the
++        // screen clips them) and a tree whose crown is above the view still shades the ground in it.
++        // shortcut: twice the screen, not the sun's real reach; casters behind the camera still cast nothing.
++        float        guard = attr.remake_pending || gfx::ShaderPackOn() ? 2.0f : 1.0f;
+         Draw3DExtent extent = Draw3DVisibleExtent();
+         float        half_width = guard * extent.half_width * inv_scale;
+         float        half_height = guard * extent.half_height * inv_scale;

@@ -15,7 +15,7 @@ a market stall and a scarecrow. Towns can hold up to 40 kinds of part instead of
   the hand away. Hold the **middle button** to turn the view.
 - A part that can't go where you click says why (it doesn't fit, or there are none left) with a sound, and
   the grid flashes red.
-- **Ctrl+Z** (L2 on a pad) undoes the last part you placed, picked up or put away.
+- **Ctrl+Z** (R3 on a pad) undoes the last part you placed, picked up or put away.
 - **G** (L3 on a pad) turns the grid of plots around the hand on and off.
 
 ## Zoom out to the whole town
@@ -23,7 +23,11 @@ a market stall and a scarecrow. Towns can hold up to 40 kinds of part instead of
 <img src="../_media/georama-plus/zoom.webp" width="600">
 
 The mouse wheel zooms in and out smoothly, from closer than before out to a view of the whole town.
-On a pad, **R3** steps through near / middle / far.
+On a pad, push the **right stick** up or down to zoom (its sides and L1 / R1 turn the view). **B** on the
+keyboard steps through near / middle / far.
+
+On a pad, the help line at the top names the pad's buttons: the right stick zooms, **L3** turns the grid on and
+off and **R3** undoes (L2 / R2 still turn the part you hold).
 
 ## Sixteen new parts for Norune
 

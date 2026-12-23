@@ -189,7 +189,7 @@
          gfx::DrawState state = Draw3DState(*info, false);
          Refraction     refraction;
 -        if (PrepareRefraction(refraction)) {
-+        if (WaterRemastered()) { // Water Remaster mod
++        if (WaterRemastered() && MapNo != 23) { // Water Remaster mod (Yellow Drops keeps its own yellow lake: the sheet is the liquid)
 +            DrawRemastered(*water, *visual, constants, local_to_world, transform, state, *info, town ? &reach : nullptr);
 +        } else if (PrepareRefraction(refraction)) {
              DrawRefracted(*water, refraction, *visual, constants, transform, state);

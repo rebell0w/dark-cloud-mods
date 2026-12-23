@@ -1,7 +1,7 @@
 {
   "id": "Ride Dran",
   "name": "Ride Dran",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "rebel",
   "tags": [
     "gameplay"
@@ -14,5 +14,5 @@
   "load_after": [
     "Companions of Terra"
   ],
-  "description": "Code mod. Once you have freed Dran in Divine Beast Cave, he rests in Norune. Walk up to him and press X to climb on, then fly him over the village: the left stick steers, X climbs, Circle descends, R1 boosts, and Square lands wherever there is level ground with room for both of you. Houses, trees and hills never stop him: he rises over them by himself. With the Open World mod he carries you to every other town as well. In co-op your friends sit behind you. Needs Modern Movement and a rebuild (Build & Play)."
+  "description": "Code mod. Once you have freed Dran in Divine Beast Cave, he rests in Norune. He stands and rests the way he does in the village's own scenes, and you can't walk through him. Walk up to him and press X: he lies down and Toan climbs up onto his back, then fly him over the village: the left stick steers, X climbs, Circle descends, R1 boosts, and Square lands wherever there is level ground with room for both of you. Houses, trees and hills never stop him: he rises over them by himself. With the Open World mod he carries you to every other town as well. In co-op your friends sit behind you. Needs Modern Movement and a rebuild (Build & Play)."
 }

@@ -1,0 +1,13 @@
+--- a/port/src/game/title/sprite.cpp
++++ b/port/src/game/title/sprite.cpp
+@@ -35,7 +35,9 @@
+         w = width;
+         h = height;
+     }
+-};
++// Aligned as the other title files have it: they are one class to the linker, and code built for the aligned one copies
++// the rectangle with an aligned load (the Fairy King crash, opening_crash.patch).
++} __attribute__((aligned(16)));
+ 
+ void set2DSprite(sceVif1Packet *packet, CTexture *texture, const CRect<int> &dst, const CRect<int> &src, u_char alpha);
+ 

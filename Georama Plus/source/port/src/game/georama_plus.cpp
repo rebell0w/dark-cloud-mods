@@ -1,12 +1,12 @@
 // Georama Plus mod: a friendlier Georama (town building) mode.
 //
-// - Zoom: the mouse wheel zooms smoothly; R3 (B on the keyboard) steps through near / middle / far. Retail had the
+// - Zoom: the mouse wheel and the right stick (up / down) zoom smoothly; B steps through near / middle / far. Retail had the
 //   three distances in MoveEditCursor but nothing ever switched them.
 // - The mouse is the pointer while you build: moving it moves the hand over the ground, left click places / picks
 //   up, right click turns the part you hold (or puts the part under the hand away), the middle button held turns
 //   the view. Stick, keys and pad work as before.
 // - A part that cannot go where you click says so (sound + text) instead of doing nothing.
-// - Ctrl+Z (L2 on a pad) undoes the last part you placed, picked up or put away (while you are in Georama mode).
+// - Ctrl+Z (R3 on a pad; L2 / R2 turn the part) undoes the last part you placed, picked up or put away (while you are in Georama mode).
 // - A grid of the plots around the hand, turned on and off with G (L3 on a pad), flashing red when a part is refused.
 //
 // Hooks (patches/georama_plus.patch): editloop.cpp MoveEditCursor / MoveCamera / MainEditMode / EditMainDraw,
@@ -73,7 +73,7 @@ struct State {
     bool                mouse = false; // the mouse is ours (InputSetMenuMouse)
     std::uint32_t       buttons = 0, pressed = 0;
     float               zoom = 0.0f, zoom_goal = 0.0f;
-    bool                undo_key = false;
+    bool                undo_key = false, zoom_key = false;
     bool                grid = true, grid_key = false;
     std::vector<Action> undo;
     int                 undo_map = -1;
@@ -92,6 +92,16 @@ float Stop(const std::array<float, 4> &table, float z) {
 bool Held(const char *key) { return InputBindSourceHeld(key); }
 
 bool CtrlHeld() { return Held("Left_Ctrl") || Held("Right_Ctrl"); }
+
+// A controller was the last thing used (the pad state the game reads has keys and mouse buttons folded in: R3 is
+// also the middle mouse button and B).
+bool UsingPad() { return InputActiveGlyphFamily() != InputGlyphFamily::Keyboard; }
+
+// A controller button pressed this frame. CGamePad::Down never reports L3 / R3 outside debug mode, so read the raw
+// edge; with Select held they stay debug mode's (Select + L2 + L3 / R3: editor overlay, debug menu).
+bool PadPressed(int button) {
+    return UsingPad() && (GamePad.GetPadDown() & button) != 0 && (GamePad.GetPadOn() & PAD_SELECT) == 0;
+}
 
 void Say(std::string text, bool bad) {
     S.message = std::move(text);
@@ -297,11 +307,16 @@ void GeoramaPlusCursor(float *step_x, float *step_z, float camera_angle, bool st
     S.pressed = mouse.buttons & ~S.buttons;
     S.buttons = mouse.buttons;
 
-    // zoom: wheel (smooth) and R3 / B (the three retail stops); R3 is the debug menu's in debug builds
-    S.zoom_goal = std::clamp(S.zoom_goal - mouse.wheel * 0.25f, kZoomMin, kZoomMax);
-    if (DebugMode == 0 && GamePad.Down(PAD_R3) != 0) {
+    // zoom: the wheel and the right stick up / down (smooth; MoveCamera's height from that stick is overridden by
+    // GeoramaPlusCamera anyway), and B (the three retail stops). L1 / R1 and the stick's sides turn the view.
+    const float stick = GamePad.GetRYf();
+    const float pad_zoom = std::abs(stick) > 0.2f ? stick * 0.04f : 0.0f;
+    S.zoom_goal = std::clamp(S.zoom_goal - mouse.wheel * 0.25f + pad_zoom, kZoomMin, kZoomMax);
+    const bool zoom_key = Held("B");
+    if (zoom_key && !S.zoom_key) {
         S.zoom_goal = S.zoom_goal < 0.5f ? 1.0f : S.zoom_goal < 1.5f ? 2.0f : 0.0f;
     }
+    S.zoom_key = zoom_key;
     S.zoom += (S.zoom_goal - S.zoom) * 0.2f;
 
     if (!stepped) {
@@ -323,9 +338,9 @@ void GeoramaPlusCursor(float *step_x, float *step_z, float camera_angle, bool st
         *step_z += forward * std::cos(camera_angle) - right * std::sin(camera_angle);
     }
 
-    // G / L3 (L3 is the debug overlay's in debug builds): the grid on or off
+    // G / L3: the grid on or off
     const bool grid_key = Held("G");
-    if ((grid_key && !S.grid_key) || (DebugMode == 0 && GamePad.Down(PAD_L3) != 0)) {
+    if ((grid_key && !S.grid_key) || PadPressed(PAD_L3)) {
         S.grid = !S.grid;
         Say(S.grid ? "Grid on" : "Grid off", false);
         SndSePlay(MENU_SOUND_CURSOR, -1, 0);
@@ -333,7 +348,7 @@ void GeoramaPlusCursor(float *step_x, float *step_z, float camera_angle, bool st
     S.grid_key = grid_key;
 
     const bool undo_key = CtrlHeld() && Held("Z");
-    if ((undo_key && !S.undo_key) || (DebugMode == 0 && GamePad.Down(PAD_L2) != 0)) { // L2: the pad's undo
+    if ((undo_key && !S.undo_key) || PadPressed(PAD_R3)) { // R3: the pad's undo (L2 / R2 turn the part)
         Undo();
     }
     S.undo_key = undo_key;
@@ -418,10 +433,16 @@ void GeoramaPlusDraw() {
         DrawGrid();
     }
     // left of the compass (top right)
-    const char *hint = holding ? "Click place   Right-click turn   Wheel zoom   Middle-drag view   G grid   Ctrl+Z / L2 undo"
+    const InputGlyphFamily family = InputActiveGlyphFamily();
+    const char *pad_hint = family == InputGlyphFamily::Xbox || family == InputGlyphFamily::SteamDeck ||
+                                   family == InputGlyphFamily::SteamController || family == InputGlyphFamily::Switch
+                               ? "Right stick zoom   LS grid   RS undo"
+                               : "Right stick zoom   L3 grid   R3 undo";
+    const char *hint = UsingPad() ? pad_hint
+                     : holding ? "Click place   Right-click turn   Wheel zoom   Middle-drag view   G grid   Ctrl+Z undo"
                      : EditMenuStatus.mode == EDIT_MENU_MODE_MOVE
-                         ? "Click pick up   Right-click put away   Wheel zoom   Middle-drag view   G grid   Ctrl+Z / L2 undo"
-                         : "Wheel zoom   Middle-drag view   G grid   Ctrl+Z / L2 undo";
+                         ? "Click pick up   Right-click put away   Wheel zoom   Middle-drag view   G grid   Ctrl+Z undo"
+                         : "Wheel zoom   Middle-drag view   G grid   Ctrl+Z undo";
     ui::Label(hint, ui::ColorWhite, ui::Alignment::Left, true, 0.55f).Draw(12, 8);
     if (S.message_frames > 0) {
         ui::Label label(S.message, ui::ColorWhite, ui::Alignment::Center, true, 0.85f);

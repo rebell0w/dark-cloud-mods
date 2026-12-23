@@ -1,23 +1,191 @@
 --- a/port/src/input/mouse_look.cpp
 +++ b/port/src/input/mouse_look.cpp
-@@ -15,6 +15,10 @@
+@@ -15,6 +15,20 @@
  #include "platform/config.hpp"
  #include "platform/input.hpp"
  
++#include <cstring>
++#include <string_view>
++
++#include <libvu0.h>
++
++#include "frame.hpp"
++#include "mapparts.hpp"
++#include "render/draw3d.hpp"
++
 +namespace dc::game {
 +int ModernWaterCameraPolys(CEditGround *ground, const CBoxVu0 &box, std::vector<CCPoly> &polys, int count); // Modern Movement
++const render::Draw3DVisual *FrameBuiltVisual(CFrame *frame); // visualvu1.cpp (Modern Movement)
 +}
 +
  namespace dc::input {
  
  using namespace dc::game;
-@@ -297,7 +301,8 @@ void TownCameraArm(CCameraFollow *camera, CEditGround *ground) {
+@@ -292,12 +306,166 @@
+     return box;
+ }
+ 
++// Modern Movement: the town's drawn models as camera walls. The game gives many buildings and rock faces no
++// camera wall, or one only as tall as Toan, so the eye went into them and showed their insides.
++struct DrawnTri {
++    float v[3][3];
++    float lo[3];
++    float hi[3];
++};
++static std::vector<DrawnTri> g_drawn;
++
++// Shadows, lights, mist and effects are drawn but stop nothing.
++static bool DrawnSolid(const char *raw) {
++    const std::string_view name(raw, strnlen(raw, 32));
++    for (std::string_view skip : {"kage", "light", "effect", "func_", "kiri"}) {
++        if (name.find(skip) != std::string_view::npos) {
++            return false;
++        }
++    }
++    return true;
++}
++
++static void GatherDrawn(CFrame *frame, const float *lo, const float *hi) {
++    const short                 on = frame->attr.draw_on;
++    const render::Draw3DVisual *built = (on & 1) && DrawnSolid(frame->name) ? FrameBuiltVisual(frame) : nullptr;
++    if (built != nullptr && !built->solid_indices.empty()) {
++        sceVu0FMATRIX world;
++        frame->GetLWMatrix(world);
++        const auto &index = built->solid_indices;
++        for (std::size_t i = 0; i + 2 < index.size(); i += 3) {
++            DrawnTri t;
++            bool     valid = true;
++            for (int c = 0; c < 3 && valid; c++) {
++                if (index[i + c] >= built->vertices.size()) {
++                    valid = false;
++                    break;
++                }
++                const float  *p = built->vertices[index[i + c]].position;
++                sceVu0FVECTOR at = {p[0], p[1], p[2], 1.0f};
++                sceVu0ApplyMatrix(at, world, at);
++                for (int k = 0; k < 3; k++) {
++                    t.v[c][k] = at[k];
++                    t.lo[k] = c == 0 ? at[k] : std::min(t.lo[k], at[k]);
++                    t.hi[k] = c == 0 ? at[k] : std::max(t.hi[k], at[k]);
++                }
++            }
++            if (valid && t.hi[0] >= lo[0] && t.lo[0] <= hi[0] && t.hi[1] >= lo[1] && t.lo[1] <= hi[1] && t.hi[2] >= lo[2] && t.lo[2] <= hi[2]) {
++                g_drawn.push_back(t);
++            }
++        }
++    }
++    if (on & 2) {
++        return;
++    }
++    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
++        GatherDrawn(child, lo, hi);
++    }
++}
++
++// The drawn triangles round the camera's arm join g_town_polys (count of them so far), each facing the point it
++// looks at, so the arm stops in front of them. They are gathered round that point again when it has moved off,
++// the town changed, or a second went by (Georama pieces, levels of detail drawn since). Returns the new count.
++static int DrawnCameraPolys(CCameraFollow &camera, CEditGround *ground, int count) {
++    constexpr float kReach = 220.0f; // gathered this far round the point it looks at
++    constexpr float kMove = 60.0f;   // and again once that point moved this far (the arm is at most ~160 long)
++    static float        at[3] = {};
++    static CEditGround *from = nullptr;
++    static int          age = 0;
++    if (count < 0 || ground == nullptr) {
++        return count;
++    }
++    const float *look = camera.ref;
++    if (from != ground || ++age > 60 || std::hypot(look[0] - at[0], look[2] - at[2]) > kMove || std::fabs(look[1] - at[1]) > kMove) {
++        g_drawn.clear();
++        const float lo[3] = {look[0] - kReach, look[1] - kReach, look[2] - kReach};
++        const float hi[3] = {look[0] + kReach, look[1] + kReach, look[2] + kReach};
++        CBoxVu0     box;
++        for (int k = 0; k < 3; k++) {
++            box.min[k] = lo[k];
++            box.max[k] = hi[k];
++        }
++        box.min[3] = box.max[3] = 1.0f;
++        for (CMapParts &fixed : ground->fixed_parts) {
++            if (fixed.handle >= 0 && fixed.ripple_frame != nullptr) {
++                GatherDrawn(fixed.ripple_frame, lo, hi); // Matataki's fishing walkway
++            }
++        }
++        auto add = [&](CMapParts &part, bool fixed) {
++            if (part.handle < 0 || part.frame[0] == nullptr || (fixed ? part.CheckBox2(&box) : part.CheckBox(&box)) == 0) {
++                return;
++            }
++            // A fixed part's frames are separate pieces; a Georama part's are levels of detail, and only one
++            // that has been drawn has triangles: the finest that has.
++            for (CFrame *lod : part.frame) {
++                if (lod == nullptr) {
++                    continue;
++                }
++                const std::size_t before = g_drawn.size();
++                lod->SetPosition(part.pos);
++                lod->SetRotation(part.rotation.x, part.rotation.y, part.rotation.z);
++                GatherDrawn(lod, lo, hi);
++                if (!fixed && g_drawn.size() > before) {
++                    break;
++                }
++            }
++        };
++        for (CMapParts &fixed : ground->fixed_parts) {
++            add(fixed, true);
++        }
++        for (CMapParts &part : ground->parts) {
++            add(part, false);
++        }
++        std::copy_n(look, 3, at);
++        from = ground;
++        age = 0;
++    }
++    // Only those near the arm: from the point it looks at out to the eye (now and wanted), and up as far as it is
++    // long, where it tilts to over Toan.
++    float length = std::max(std::hypot(camera.pos[0] - look[0], camera.pos[1] - look[1], camera.pos[2] - look[2]),
++                            std::hypot(camera.next_pos[0] - camera.next_ref[0], camera.next_pos[1] - camera.next_ref[1],
++                                       camera.next_pos[2] - camera.next_ref[2]));
++    float lo[3], hi[3];
++    for (int k = 0; k < 3; k++) {
++        lo[k] = std::min({look[k], camera.next_ref[k], camera.pos[k], camera.next_pos[k]}) - 8.0f;
++        hi[k] = std::max({look[k], camera.next_ref[k], camera.pos[k], camera.next_pos[k]}) + 8.0f;
++    }
++    hi[1] = std::max(hi[1], look[1] + length + 8.0f);
++    g_town_polys.resize(static_cast<std::size_t>(count));
++    for (const DrawnTri &t : g_drawn) {
++        if (t.hi[0] < lo[0] || t.lo[0] > hi[0] || t.hi[1] < lo[1] || t.lo[1] > hi[1] || t.hi[2] < lo[2] || t.lo[2] > hi[2]) {
++            continue;
++        }
++        const float e1[3] = {t.v[1][0] - t.v[0][0], t.v[1][1] - t.v[0][1], t.v[1][2] - t.v[0][2]};
++        const float e2[3] = {t.v[2][0] - t.v[0][0], t.v[2][1] - t.v[0][1], t.v[2][2] - t.v[0][2]};
++        const float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
++        const float size = std::hypot(n[0], n[1], n[2]);
++        if (!(size > 1e-6f)) {
++            continue;
++        }
++        // Facing the point it looks at: the arm stops at faces it goes into on its way out.
++        const float toward = n[0] * (look[0] - t.v[0][0]) + n[1] * (look[1] - t.v[0][1]) + n[2] * (look[2] - t.v[0][2]);
++        const float sign = toward < 0.0f ? -1.0f : 1.0f;
++        CCPoly      poly{};
++        for (int c = 0; c < 3; c++) {
++            std::copy_n(t.v[c], 3, poly.vertex[c]);
++            poly.vertex[c][3] = 1.0f;
++        }
++        for (int k = 0; k < 3; k++) {
++            poly.normal[k] = sign * n[k] / size;
++        }
++        g_town_polys.push_back(poly);
++    }
++    return static_cast<int>(g_town_polys.size());
++}
++
+ void TownCameraArm(CCameraFollow *camera, CEditGround *ground) {
+     if (!ground || !camera->follow_on || CCamera::StopCamera) {
          return;
      }
      CBoxVu0 box = ArmBox(*camera);
 -    CameraArm(camera, MouseCameraPolys(*ground, box, 0xFFFF, g_town_polys));
-+    // Modern Movement: down in the water or a trench, its drawn sides keep the eye in
-+    CameraArm(camera, game::ModernWaterCameraPolys(ground, box, g_town_polys, MouseCameraPolys(*ground, box, 0xFFFF, g_town_polys)));
++    // Modern Movement: down in the water or a trench, its drawn sides keep the eye in; anywhere, what is drawn does
++    CameraArm(camera, DrawnCameraPolys(*camera, ground, game::ModernWaterCameraPolys(ground, box, g_town_polys, MouseCameraPolys(*ground, box, 0xFFFF, g_town_polys))));
  }
  
  bool HouseCameraArm(CCameraFollow *camera, CMapParts *parts, int count) {

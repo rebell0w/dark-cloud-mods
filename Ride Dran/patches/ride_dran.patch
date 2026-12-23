@@ -9,23 +9,26 @@
 @@ -1318,1 +1320,2 @@
      EdExchangeInfo.system_effect = SystemEffect;
 +    dranride::TownStep(); // Ride Dran
-@@ -1894,1 +1897,1 @@
+@@ -1830,1 +1833,2 @@
+     sceVu0FVECTOR eye;
++    dranride::CameraOut(NowCamera); // Ride Dran: the eye stays out of him
+@@ -1894,1 +1898,1 @@
 -    if ((EdDebugMoveFlag > 0 || MapNo < TOWN_COUNT) && EdPadDown(0x100, 2) != 0 && EdCheckViewMode() == 0 && change_time_event == 0) {
 +    if ((EdDebugMoveFlag > 0 || MapNo < TOWN_COUNT) && !dranride::Riding() && EdPadDown(0x100, 2) != 0 && EdCheckViewMode() == 0 && change_time_event == 0) { // Ride Dran: no Georama from the air
-@@ -2101,1 +2104,1 @@
+@@ -2101,1 +2105,1 @@
 -    if (change_time_event != 0 && move_count <= 0 && RunEvent(0x84, NowCamera) != 0) {
 +    if (change_time_event != 0 && move_count <= 0 && !dranride::Riding() && RunEvent(0x84, NowCamera) != 0) { // Ride Dran: the hour's change waits till he lands
-@@ -2597,1 +2600,2 @@
+@@ -2597,1 +2601,2 @@
                  EdDrawCharacter(Chara, detail, 0xA, EdVillager, marks, shadow_on, event);
 +                dranride::TownDraw(); // Ride Dran
-@@ -2729,1 +2733,2 @@
+@@ -2729,1 +2734,2 @@
              DrawSysGra();
 +            dranride::HintDraw(); // Ride Dran
-@@ -3420,2 +3425,2 @@
+@@ -3420,2 +3426,2 @@
 -    if (change_time_event != 0) {
 +    if (change_time_event != 0 && !dranride::Riding()) { // Ride Dran: the day goes on in the air
          time_step = 0.0f;
-@@ -3932,1 +3937,4 @@
+@@ -3932,1 +3938,4 @@
 +    if (dranride::Ride()) { // Ride Dran: in the saddle, the town does not walk him
 +        return;
 +    }

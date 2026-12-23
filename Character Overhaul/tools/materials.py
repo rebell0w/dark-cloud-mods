@@ -23,7 +23,7 @@ CLASS = {
     'cloth': (.86, 0, .45, 0, 'weave', .05), 'wool': (.92, 0, .65, 0, 'knit', .06), 'linen': (.88, 0, .35, 0, 'weave', .05),
     'silk': (.4, 0, .6, 0, 'fine', .02), 'felt': (.93, 0, .7, 0, 'felt', .05), 'leather': (.52, 0, .06, 0, 'grain', .05),
     'suede': (.78, 0, .3, 0, 'grain', .05), 'patent': (.22, 0, .05, 0, 'grain', 0), 'gold': (.3, 1, 0, 0, 'scratch', .03),
-    'steel': (.34, 1, 0, 0, 'scratch', .03), 'painted': (.46, .3, 0, 0, 'scratch', .03), 'gem': (.07, 0, 0, 0, None, 0),
+    'steel': (.34, 1, 0, 0, 'scratch', .03), 'painted': (.46, .3, 0, 0, 'scratch', .03), 'gem': (.07, 0, 0, 0, None, 0), 'stone': (1, 0, 1, 0, None, 0),  # Toan's Atla stone and its rim: matt; sheen 1 tells figure.glsl to keep their painted colours
     'glass': (.05, .12, 0, 0, None, 0), 'wood': (.75, 0, .1, 0, 'strand', .05), 'bone': (.42, 0, .05, .25, 'pores', .02),
 }
 
@@ -45,7 +45,7 @@ ZONES = {
     'c01d02': (M + 'c01d_1.png', [(0, 0, 16, 16, 'cloth'), (0, 0, 8, 8, 'hair'), (0, 0, 4, 4, 'skin', 'dark', 'hair'), (4, 0, 8, 2, 'skin'), (4, 2, 6, 4, 'wool'),
                                   (6, 2, 8, 4, 'leather', 'gold', 'gold'), (8, 0, 16, 8, 'cloth'), (0, 8, 8, 12, 'linen'), (8, 8, 12, 12, 'wool'),
                                   (12, 8, 16, 10, 'skin'), (12, 10, 14, 12, 'cloth'), (14, 10, 16, 12, 'wool'), (0, 12, 4, 16, 'felt'), (8, 12, 16, 16, 'wool')]),
-    'c01d03': (M + 'c01d_2.png', [(0, 0, 16, 16, 'leather'), (8, 0, 14, 2, 'leather', 'grey', 'steel'), (12, 2, 14, 4, 'gem'), (14, 2, 16, 4, 'steel'),
+    'c01d03': (M + 'c01d_2.png', [(0, 0, 16, 16, 'leather'), (8, 0, 14, 2, 'leather', 'grey', 'steel'), (12, 2, 14, 4, 'stone'), (14, 2, 16, 4, 'stone'),
                                   (4, 4, 8, 8, 'wool'), (8, 8, 16, 16, 'suede'), (0, 8, 8, 16, 'leather', 'white', 'steel')]),
     'c01d04': (M + 'c01d_3.png', [(0, 0, 16, 16, 'wool')]), 'c01d05': (M + 'c01d_4.png', [(0, 0, 16, 16, 'wool')]),
     'c04b01': (M + 'c04b_2.png', [(0, 0, 16, 16, 'skin')]),

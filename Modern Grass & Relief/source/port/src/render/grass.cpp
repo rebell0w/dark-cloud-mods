@@ -9,6 +9,7 @@
 #include <deque>
 #include <condition_variable>
 #include <functional>
+#include <numeric>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -2881,10 +2882,11 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
     // Full blades (and the player parting them) near the camera; further out, the coarse squares at less detail.
     const float fine_reach = 150.0f / scale, mid_reach = 560.0f / scale;
     // Scene passes: levels go by depth along the view (as mesh.vert's grass fade sees it, in clip w), and over the
-    // last quarter of a level's reach its clumps fade out one by one while the next level's fade in. A shadow pass
+    // last half of a level's reach its clumps fade out one by one while the next level's fade in. A shadow pass
     // draws each square at one level, as before.
     constexpr uint32_t kGrassFade = 1u << 20, kReliefBits = 0xFu << 16;
     constexpr float    kAlways = 0.0f, kNever = 1e30f;
+    constexpr float    kFadeFrom = 0.5f; // a level fades over the last half of its reach, as mesh.vert's grass fade does
     const bool         fade_lod = !shadow_pass;
     const float        depth_row[4] = {mvp[3], mvp[7], mvp[11], mvp[15]};
     const float depth_scale = std::sqrt(depth_row[0] * depth_row[0] + depth_row[1] * depth_row[1] + depth_row[2] * depth_row[2]);
@@ -3217,7 +3219,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
             if (md - mh < fine_reach) {
                 // Near: its fine cells; until they are all built, the square as it was.
                 if (cells_ready(ci, cj, true) || square.mesh[0] == gfx::kNullMesh) {
-                    const bool both = fade_lod && md + mh > fine_reach * 0.75f && build(grass, square, picks, 1, true);
+                    const bool both = fade_lod && md + mh > fine_reach * kFadeFrom && build(grass, square, picks, 1, true);
                     draw_cells(ci, cj, both ? fine_reach : kNever);
                     if (both) {
                         draw_static(grass, square, picks, 1, mc, md, salt, 0, fine_reach, vanish);
@@ -3242,13 +3244,16 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
         const int fi1 = std::min(grass.far.columns - 1, static_cast<int>(std::floor((camera[0] + reach * 1.6f - grass.x0) / far_size)));
         const int fj0 = std::max(0, static_cast<int>(std::floor((camera[2] - reach * 1.6f - grass.z0) / far_size)));
         const int fj1 = std::min(grass.far.rows - 1, static_cast<int>(std::floor((camera[2] + reach * 1.6f - grass.z0) / far_size)));
-        // After a cut to another camera most squares in view are missing: grown together, the wide ones first (they cover
-        // the most), before the loop below comes to them one by one.
-        thread_local std::vector<Want> wants;
+        // After a cut to another camera most squares in view are missing: grown together, nearest first (see the sort), before
+        // the loop below comes to them one by one.
+        thread_local std::vector<Want>  wants;
+        thread_local std::vector<float> aways; // each want's distance from the camera (object units)
         wants.clear();
-        const auto want = [&](const Cell &cell, const std::uint32_t *picks, int level) {
+        aways.clear();
+        const auto want = [&](const Cell &cell, const std::uint32_t *picks, int level, float away) {
             if (cell.detail != detail_of(level)) {
                 wants.push_back({&cell, picks, level});
+                aways.push_back(away);
             }
         };
         for (int fj = fj0; !shadow_pass && fj <= fj1; fj++) {
@@ -3258,8 +3263,8 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                 if (!square_at(far, fi, fj, far_size, c, d, h)) {
                     continue;
                 }
-                if (k.shape == kBlades && d + h > mid_reach * 0.75f) {
-                    want(far, grass.far.picks.data(), 2);
+                if (k.shape == kBlades && d + h > mid_reach * kFadeFrom) {
+                    want(far, grass.far.picks.data(), 2, d);
                 }
                 if (d - h >= mid_reach) {
                     continue;
@@ -3271,8 +3276,8 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                             continue;
                         }
                         const bool near = d - h < fine_reach, sparse = near && busy() && !cells_ready(ci, cj, false);
-                        if (d + h > fine_reach * 0.75f || (sparse && square.mesh[0] == gfx::kNullMesh)) {
-                            want(square, grass.coarse.picks.data(), 1);
+                        if (d + h > fine_reach * kFadeFrom || (sparse && square.mesh[0] == gfx::kNullMesh)) {
+                            want(square, grass.coarse.picks.data(), 1, d);
                         }
                         if (!near || sparse) {
                             continue;
@@ -3281,7 +3286,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                             for (int i = ci * kCoarse; i < std::min(grass.columns, (ci + 1) * kCoarse); i++) {
                                 const Cell &cell = grass.cells[static_cast<std::size_t>(j) * grass.columns + i];
                                 if (square_at(cell, i, j, grass.cell, c, d, h)) {
-                                    want(cell, nullptr, 0);
+                                    want(cell, nullptr, 0, d);
                                 }
                             }
                         }
@@ -3289,7 +3294,20 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                 }
             }
         }
-        std::ranges::stable_sort(wants, std::greater{}, &Want::level);
+        // Squares that draw nothing yet first, nearest first: a busy grower grows only the first part each draw, and
+        // with the far ones first the ground round the player stayed bare for seconds. Then the rest, the wide ones first.
+        thread_local std::vector<std::size_t> order;
+        order.resize(wants.size());
+        std::iota(order.begin(), order.end(), std::size_t{0});
+        std::ranges::stable_sort(order, {}, [&](std::size_t n) {
+            return ready(*wants[n].cell) ? std::pair{1, -static_cast<float>(wants[n].level)} : std::pair{0, aways[n]};
+        });
+        thread_local std::vector<Want> sorted;
+        sorted.clear();
+        for (const std::size_t n : order) {
+            sorted.push_back(wants[n]);
+        }
+        wants.swap(sorted);
         for (std::size_t at = 0; at < wants.size() && (at == 0 || (!busy() && Now() - started < 0.0025)); at += kHands) {
             grow(grass, std::span(wants).subspan(at, std::min<std::size_t>(kHands, wants.size() - at)));
         }
@@ -3319,7 +3337,7 @@ void GrassDraw(const Draw3DVisual &visual, std::size_t first_strip, std::size_t 
                     continue;
                 }
                 // Its coarse squares; where they fade out, the far square fading in (flowers and mushrooms just go).
-                const bool far_too = blades && fade_lod && dist - half < mid_reach && dist + half > mid_reach * 0.75f &&
+                const bool far_too = blades && fade_lod && dist - half < mid_reach && dist + half > mid_reach * kFadeFrom &&
                                      build(grass, far, grass.far.picks.data(), 2, true);
                 if (far_too) {
                     draw_static(grass, far, grass.far.picks.data(), 2, centre, dist, fi * 7 + fj * 13, 0, mid_reach, kNever);

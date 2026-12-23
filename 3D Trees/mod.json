@@ -1,0 +1,21 @@
+{
+  "id": "3D Trees",
+  "name": "3D Trees",
+  "version": "0.3.0",
+  "author": "rebel",
+  "tags": [
+    "graphics"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "picture",
+  "coop": true,
+  "optional": [
+    "Open World",
+    "Waving Cloth"
+  ],
+  "load_after": [
+    "Open World",
+    "Waving Cloth"
+  ],
+  "description": "Code mod. The towns' flat trees, each one picture that turned to face the camera, become real round trees you can walk around: a trunk with branches and a full crown of leaf clusters. In Matataki the painted tree line all round the town's ledges becomes rows of real trees, with only its dark trunks left behind them as the deep wood's shade; Goro's clearing gets the same, its trees and the painted wood round it; Norune's Georama trees get round leafy crowns. The round trees lean a little in a slow wind, in gusts. They are drawn with the game's own pictures (each place's tree and the leaves of its Georama tree), so HD Textures and Seasons change them with the rest. With Open World on, the trees of its land are round and leafy too, in a lighter cut, as there are thousands. With Waving Cloth on, it leaves these round trees to this mod's sway. Needs a rebuild (Build & Play). KZ_TREES3D_LOG=1 lists the trees it made round; KZ_TREES3D_SWAY=0 keeps them still."
+}

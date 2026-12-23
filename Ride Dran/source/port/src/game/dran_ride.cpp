@@ -1,7 +1,8 @@
 // Ride Dran: once he is freed in Divine Beast Cave, Dran rests in Norune. X beside him climbs on; the left stick flies
 // him the way the camera looks, X climbs, Circle descends, R1 goes faster, Square lands where there is room for both.
 //
-// He is the boss's own model and motions (dun/monstor/c12a.chr). He never runs into the town: a map of how high its
+// He is the model and motions of the Norune scene where he is freed (gedit/e01/chara/e21c12a.chr): it stands, lies down and
+// shivers, where the boss's own (dun/monstor/c12a) only fights. He never runs into the town: a map of how high its
 // drawn models stand (ground, roofs, trees; `Town`) keeps him above whatever is under and ahead of him. Riding replaces
 // Toan's whole walking step (editloop.cpp MoveChara), so no talk, door, jump or fall happens in the air.
 // KZ_DRAN_LOG=1 prints what he does.
@@ -60,10 +61,12 @@ constexpr int   kBlock = 67;   // texture block, free in Norune (villagers 50-63
 constexpr float kScale = 1.0f; // of the boss's size
 constexpr std::array<float, 3> kHome = {-520.0f, 580.0f, 2.4f}; // the meadow beside the Mayor's mound: x, z, heading
 
-// His motions (c12a's info.cfg) and Toan's sitting one (gedit/e03/chara/e228c01d.chr, its KEY_START is 200).
-enum : int { kFlap = 0, kLand = 1, kShake = 5, kTakeOff = 7, kRoar = 8, kSitDown = 9, kGroom = 10, kGetUp = 11, kShuffle = 12 };
-constexpr float kCrouched = 127.9f; // of kTakeOff: down on his belly, his head on the ground
-enum : int { kSit = 200, kSitLoop = 202 };
+// His motions (e21c12a.cfg: fly, lie, a landing from the air to standing, stand, shiver, rear up, roar) and Toan's: standing,
+// the jump Modern Movement's town jump plays, and sitting (gedit/e03/chara/e228c01d.chr, its KEY_START is 200).
+enum : int { kFlap = 0, kLie = 2, kLand = 3, kStand = 4, kShiver = 6, kRearUp = 7, kRoar = 8 };
+constexpr float kTouch = 120.0f, kLanded = 149.0f; // of kLand: his feet reach the ground; he stands
+constexpr float kBlend = 0.04f;                    // of a motion into the next a frame: he lies down and gets up slowly
+enum : int { kStill = 0, kJump = 8, kSit = 200, kSitLoop = 202 };
 
 constexpr float kCruise = 3.6f;     // a frame; Toan runs 1.6
 constexpr float kBoost = 6.5f;
@@ -74,12 +77,17 @@ constexpr float kClear = 18.0f;     // his feet stay this far over ground and ro
 constexpr float kCeiling = 420.0f;  // over the town's ground where he rests
 constexpr float kEdge = 180.0f;     // he turns along the end of the land this far from it
 constexpr float kFootprint = 30.0f; // half his length on the ground
-constexpr float kBody = 25.0f;      // Toan keeps this far from his middle
-constexpr float kReach = 52.0f;     // and climbs on from this far
-constexpr int   kMountFrames = 30;
+constexpr float kFur = 8.0f;        // Toan keeps this far out from his bones
+constexpr float kReach = 14.0f;     // and climbs on from this far out
+constexpr float kAside = 42.0f;     // he gets down this far to the side of his middle, clear of him lying
+// Getting on: he lies down; Toan hops onto his flank, then onto his back, and sits. Getting off: he lies down again and
+// Toan jumps down beside him.
+constexpr int   kLower = 10, kHop = 16, kPause = 5, kSettle = 10;
+constexpr int   kMountFrames = kLower + kHop + kPause + kHop + kSettle;
+constexpr int   kLetDown = 24; // frames he lies down before Toan jumps off
 constexpr int   kLiftFrames = 70;
 
-enum Posture { kSitting, kStanding, kAsleep };
+enum Posture { kStanding, kLying };
 enum Mode { kRest, kMount, kLift, kFly, kDescend, kDismount };
 
 constexpr bool kCoop = false; // true in co-op (coop/): every copy must do the same on the same tick
@@ -98,10 +106,12 @@ struct Dran {
     int            look_rest = 0;      // frames since the player turned the camera
     float          saddle[3]{};        // where Toan sits
     bool           aboard[6]{};        // co-op: who sits behind him
-    float          beat = 0;           // the flap's last time, for its sound
-    Posture        posture = kSitting;
-    int            act = kSitDown;     // the motion he does or last did at rest
-    int            again = 0;          // times more
+    float          beat = 0;           // the flap's or the landing's last time, for its sound
+    int            down = 0;           // getting off: the frame his landing ended, or 0
+    float          lo[2]{}, hi[2]{};   // round his bones as he stands or lies now, in his frame: across (right), along (ahead)
+    float          top = 0.0f;         // and how high over his feet
+    Posture        posture = kStanding;
+    int            act = kStand;       // the motion he does at rest
     float          breath = 0;         // 0 to 1, in and out
     int            wait = 0;           // frames until he does something else
     std::minstd_rand dice{20011214};
@@ -114,6 +124,7 @@ struct Body { // his model
     CDataAlloc2<1> buffer{-1};
     CCharacter     chara;
     bool           loaded = false;
+    std::vector<CFrame *> bones; // what Toan keeps out of
 } body;
 
 bool Log() {
@@ -324,7 +335,7 @@ bool CanLand(float x, float z, float yaw, float &ground, float step[3]) {
     EdMoveCharaInfo.camera->GetPos(eye);
     const float seen = (eye[0] - x) * std::cos(yaw) - (eye[2] - z) * std::sin(yaw) >= 0.0f ? 1.0f : -1.0f; // the side the player sees
     for (const float side : {seen, -seen}) {
-        const float sx = x + side * 36.0f * std::cos(yaw), sz = z - side * 36.0f * std::sin(yaw);
+        const float sx = x + side * kAside * std::cos(yaw), sz = z - side * kAside * std::sin(yaw);
         if (std::fabs(Top(sx, sz) - ground) < 6.0f && !Wet(sx, ground, sz) && Floor(sx, ground, sz, floor) && std::fabs(floor - ground) < 6.0f) {
             step[0] = sx, step[1] = floor, step[2] = sz;
             return true;
@@ -373,12 +384,17 @@ void Place() {
 }
 
 // Where Toan's feet go for him to sit on Dran's back: his sitting motion has his hips 7 over his feet and 4.6 behind.
-void Saddle(float out[3]) {
-    char    name[] = "spine";
-    CFrame *spine = body.chara.frame->SearchFrame(name);
+// His model where he is, its bones as the motion has them now.
+CFrame *Posed() {
     body.chara.frame->SetScale(kScale, kScale, kScale);
     body.chara.frame->SetRotation(s.pitch, s.yaw, s.bank);
     body.chara.frame->SetPosition(s.pos[0], s.pos[1], s.pos[2]);
+    return body.chara.frame;
+}
+
+void Saddle(float out[3]) {
+    char    name[] = "spine";
+    CFrame *spine = Posed()->SearchFrame(name);
     sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f}, back{};
     (spine != nullptr ? spine : body.chara.frame)->GetWorldPosition(back, origin);
     sceVu0FMATRIX frame;
@@ -387,6 +403,22 @@ void Saddle(float out[3]) {
     constexpr float kAhead = 4.6f;
     for (int i = 0; i < 3; i++) {
         out[i] = back[i] + (frame[1][i] * kUp + frame[2][i] * kAhead) / kScale;
+    }
+}
+
+// Round his bones as he stands or lies now (head, neck, back, tail, feet), in his frame, his fur added.
+void Bound() {
+    Posed();
+    const float sn = std::sin(s.yaw), cs = std::cos(s.yaw);
+    s.lo[0] = s.lo[1] = 1e9f, s.hi[0] = s.hi[1] = -1e9f, s.top = 0.0f;
+    for (CFrame *bone : body.bones) {
+        sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f}, at{};
+        bone->GetWorldPosition(at, origin);
+        const float dx = at[0] - s.pos[0], dz = at[2] - s.pos[2], local[2] = {dx * cs - dz * sn, dx * sn + dz * cs};
+        for (int i = 0; i < 2; i++) {
+            s.lo[i] = std::min(s.lo[i], local[i] - kFur), s.hi[i] = std::max(s.hi[i], local[i] + kFur);
+        }
+        s.top = std::max(s.top, at[1] - s.pos[1] + kFur);
     }
 }
 
@@ -404,9 +436,12 @@ bool SitMotions(CCharacter *chara) {
     return chara->motion[1] != nullptr && chara->motion_start[1] == kSit;
 }
 
-void StepToan(const float at[3], float yaw, float pitch, float bank, bool sitting) {
+void StepToan(const float at[3], float yaw, float pitch, float bank, int motion) {
     auto *toan = static_cast<CMainChara *>(Chara);
-    toan->SetMotion(sitting && SitMotions(toan) ? kSitLoop : 0, 0);
+    if (motion == kSitLoop && !SitMotions(toan)) {
+        motion = kStill;
+    }
+    toan->SetMotion(motion, motion == kJump ? 2 : 0);
     toan->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
     toan->move_info.landed = 0;
     toan->FootSoundEnable(0);
@@ -422,6 +457,12 @@ void StepCamera() {
     const bool locked = EdMoveCharaInfo.key_lock != 0;
     if (s.mode == kMount || s.mode == kLift) {
         EdMoveCharaInfo.camera->AddHeight((70.0f - EdMoveCharaInfo.camera->GetHeight()) * 0.04f);
+    }
+    if (s.mode == kDismount && s.down != 0) { // round to the side Toan gets down on, so the town's camera starts out behind him
+        CCameraFollow *camera = EdMoveCharaInfo.camera;
+        const float    side = std::atan2(s.pos[0] - s.to[0], s.pos[2] - s.to[2]); // the camera's angle is the way it looks
+        camera->AddAngle(std::clamp(std::remainder(side - camera->GetAngle(), 2.0f * kPi) * 0.06f, -0.05f, 0.05f));
+        camera->AddHeight((40.0f - camera->GetHeight()) * 0.05f);
     }
     Watch(EdMoveCharaInfo.camera, locked ? 0.0f : EdGetRXf(1), locked ? 0.0f : EdGetRYf(1), s.look_rest);
 }
@@ -493,64 +534,53 @@ void Level(float by) {
     s.bank -= s.bank * by;
 }
 
-// Down to the ground and still there.
-void Crouch(float speed) {
-    const float now = body.chara.GetNowTime(); // until they have blended this is still the motion before's
-    body.chara.SetMotion(kTakeOff, body.chara.motion_no == kTakeOff && now >= kCrouched && now < 145.0f ? 1 : 0, speed);
-}
-
-// What he does with himself: he sits or stands about, now and then scratches, shakes his head, shuffles his feet or
-// rears up for a roar, and sometimes lies down for a nap. Each motion is done once and its end held.
+// What he does with himself: he stands breathing, now and then shivers his fur or rears up for a roar, and lies down
+// for a while. The once-only motions go back to standing when they end.
 void Idle() {
-    const auto              some = [](int low, int high) { return std::uniform_int_distribution<int>(low, high)(s.dice); }; // frames
-    const auto              act = [&](int motion, Posture after, int rest) {
-        s.act = motion;
-        s.posture = after;
-        s.wait = rest;
-        body.chara.SetMotion(motion, motion == body.chara.motion_no ? 2 | 4 : 2);
-    };
-    if (s.posture == kAsleep && s.act == kTakeOff) {
-        Crouch(0.08f);
-    } else {
-        body.chara.SetMotion(s.act, 2, s.act == kRoar ? 0.13f : -1.0f);
+    const auto some = [](int low, int high) { return std::uniform_int_distribution<int>(low, high)(s.dice); }; // frames
+    const bool ended = body.chara.motion_no == s.act && body.chara.motion_state == 3;
+    if (s.act == kRearUp && ended) {
+        s.act = kRoar;
+    } else if ((s.act == kShiver || s.act == kRoar) && ended) {
+        s.act = kStand;
     }
-    if (s.again > 0 && body.chara.motion_state == 3) {
-        s.again--;
-        act(s.act, s.posture, s.wait);
-    }
+    body.chara.SetMotion(s.act, s.act == kStand || s.act == kLie ? 0 : 2);
     if (--s.wait > 0) {
         return;
     }
     const int chance = some(0, 99);
-    if (s.posture == kSitting) {
-        if (chance < 45) {
-            act(kGroom, kSitting, some(700, 1500));
-            s.again = some(0, 2);
-        } else {
-            act(kGetUp, kStanding, some(400, 900));
-        }
-    } else if (s.posture == kAsleep || chance < 25) {
-        act(kShuffle, kStanding, some(500, 1000));
-    } else if (chance < 45) {
-        act(kShake, kStanding, some(500, 1000));
-    } else if (chance < 60) {
-        act(kRoar, kStanding, some(600, 1100));
-    } else if (chance < 75) {
-        act(kTakeOff, kAsleep, some(1800, 3600));
+    if (s.posture == kLying) {
+        s.posture = kStanding, s.act = kStand, s.wait = some(700, 1400);
+    } else if (chance < 30) {
+        s.posture = kLying, s.act = kLie, s.wait = some(1500, 3600);
+    } else if (chance < 80) {
+        s.act = kShiver, s.wait = some(500, 1100);
     } else {
-        act(kSitDown, kSitting, some(600, 1400));
+        s.act = kRearUp, s.wait = some(700, 1300);
+    }
+    if (Log()) {
+        std::fprintf(stderr, "dran: rest motion %d for %d\n", s.act, s.wait);
     }
 }
 
 bool LoadBody() {
     SetDataBuffer(&body.buffer, 0x20000);
     body.chara.Initialize();
-    char path[] = "dun/monstor/c12a.chr", info[] = "info.cfg";
+    char path[] = "gedit/e01/chara/e21c12a.chr", info[] = "e21c12a.cfg";
     LoadFile(path, read_buffer, nullptr);
     body.chara.LoadPackData2(read_buffer, info, &body.buffer, kBlock, &body.buffer, 0);
     if (body.chara.frame == nullptr) {
         std::fprintf(stderr, "dran: %s failed to load\n", path);
         return false;
+    }
+    body.chara.motion_type.state.blend_step = kBlend;
+    body.bones.clear();
+    for (const char *bone : {"face", "jow", "neck", "spine", "hip", "tail_1", "tail_2", "r_arm3", "l_arm3", "r_leg4", "l_leg4", "r_leg1", "l_leg1"}) {
+        char name[16];
+        std::snprintf(name, sizeof(name), "%s", bone);
+        if (CFrame *frame = body.chara.frame->SearchFrame(name); frame != nullptr) {
+            body.bones.push_back(frame);
+        }
     }
     CFrameAttr attr;
     attr.clip_enable = false;
@@ -578,6 +608,47 @@ void Watch(CCameraFollow *camera, float rx, float ry, int &rest) {
     // Left alone, it comes round behind him.
     if (rest > 60 && s.speed > 1.0f) {
         camera->AddAngle(std::clamp(std::remainder(s.yaw - kPi - camera->GetAngle(), 2.0f * kPi) * 0.03f, -0.02f, 0.02f));
+    }
+}
+
+// The town's camera once it has moved: an arm through him stops in front of him, as Modern Camera's does at walls.
+void CameraOut(CCamera *camera) {
+    if (camera != static_cast<CCamera *>(EdMoveCharaInfo.camera) || !s.placed || !body.loaded || s.mode != kRest) {
+        return;
+    }
+    constexpr float kGap = 4.0f, kNear = 12.0f;
+    const float     sn = std::sin(s.yaw), cs = std::cos(s.yaw);
+    const auto      local = [&](const float *p, float out[3]) {
+        const float dx = p[0] - s.pos[0], dz = p[2] - s.pos[2];
+        out[0] = dx * cs - dz * sn, out[1] = dx * sn + dz * cs, out[2] = p[1] - s.pos[1];
+    };
+    float a[3], b[3];
+    local(camera->ref, a), local(camera->pos, b);
+    // A little inside the box, so Toan standing against him (pushed out to its side) still looks from outside.
+    const float lo[3] = {s.lo[0] + 2.0f, s.lo[1] + 2.0f, 0.0f}, hi[3] = {s.hi[0] - 2.0f, s.hi[1] - 2.0f, s.top};
+    float       enter = 0.0f, leave = 1.0f;
+    for (int i = 0; i < 3; i++) {
+        const float d = b[i] - a[i];
+        if (std::fabs(d) < 1e-6f) {
+            if (a[i] < lo[i] || a[i] > hi[i]) {
+                return;
+            }
+            continue;
+        }
+        const float t0 = (lo[i] - a[i]) / d, t1 = (hi[i] - a[i]) / d;
+        enter = std::max(enter, std::min(t0, t1)), leave = std::min(leave, std::max(t0, t1));
+        if (enter > leave) {
+            return; // the arm misses him
+        }
+    }
+    const float length = std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    if (enter <= 0.0f || length < kNear) {
+        return; // what it looks at is in him: nothing to stand in front of
+    }
+    // shortcut: pulls straight in, no tilt up over Toan as Modern Camera does; add one if close views look cramped.
+    const float f = std::max(enter * length - kGap, kNear) / length;
+    for (int i = 0; i < 3; i++) {
+        camera->pos[i] = camera->ref[i] + (camera->pos[i] - camera->ref[i]) * f;
     }
 }
 
@@ -614,7 +685,7 @@ void TownLoad() {
     }
     s.pos[0] = kHome[0], s.pos[2] = kHome[1];
     s.yaw = kHome[2], s.pitch = s.bank = s.speed = s.rise = 0.0f, s.motion = -1;
-    s.posture = kSitting, s.act = kSitDown, s.again = 0, s.wait = 500;
+    s.posture = kStanding, s.act = kStand, s.wait = 500;
     s.loaded = true;
 }
 
@@ -648,18 +719,24 @@ void TownStep() {
     Idle();
     Level(0.1f);
     Place();
-    const float breath = 1.0f + (s.posture == kAsleep ? 0.016f : 0.008f) * std::sin(2.0f * kPi * s.breath); // the motions' ends are quite still
-    s.breath = std::fmod(s.breath + (s.posture == kAsleep ? 0.004f : 0.006f), 1.0f);
+    const float breath = 1.0f + (s.posture == kLying ? 0.012f : 0.005f) * std::sin(2.0f * kPi * s.breath); // his loops are quite still
+    s.breath = std::fmod(s.breath + (s.posture == kLying ? 0.004f : 0.006f), 1.0f);
     body.chara.SetScale(kScale, kScale * breath, kScale * (2.0f - breath));
     StepPose();
 
-    // Toan walks round him.
-    const float dx = Chara->pos[0] - s.pos[0], dz = Chara->pos[2] - s.pos[2], away = std::hypot(dx, dz);
+    // Toan walks round him, not through him: the box round his bones, in his frame.
+    Bound();
+    const float sn = std::sin(s.yaw), cs = std::cos(s.yaw), dx = Chara->pos[0] - s.pos[0], dz = Chara->pos[2] - s.pos[2];
+    float       across = dx * cs - dz * sn, along = dx * sn + dz * cs;
+    const float away = std::max({s.lo[0] - across, across - s.hi[0], s.lo[1] - along, along - s.hi[1]}); // how far out of it he is
     if (std::fabs(Chara->pos[1] - s.pos[1]) < 20.0f) {
         s.near = away < kReach && static_cast<CMainChara *>(Chara)->move_info.landed != 0;
-        if (away < kBody && away > 0.01f) {
-            sceVu0FVECTOR out = {s.pos[0] + dx / away * kBody, Chara->pos[1], s.pos[2] + dz / away * kBody, 1.0f};
-            Chara->SetPosition(out);
+        if (away < 0.0f) { // out by the nearest side
+            const float out[4] = {across - s.lo[0], s.hi[0] - across, along - s.lo[1], s.hi[1] - along};
+            const int   side = static_cast<int>(std::min_element(out, out + 4) - out);
+            (side < 2 ? across : along) = side == 0 ? s.lo[0] : side == 1 ? s.hi[0] : side == 2 ? s.lo[1] : s.hi[1];
+            sceVu0FVECTOR at = {s.pos[0] + across * cs + along * sn, Chara->pos[1], s.pos[2] - across * sn + along * cs, 1.0f};
+            Chara->SetPosition(at);
         }
     }
 }
@@ -681,16 +758,16 @@ bool Ride() {
     TakePose();
     const float ground = Top(s.pos[0], s.pos[2]);
     switch (s.mode) {
-    case kMount: // he gets down for him
+    case kMount: // he lies down for him
         body.chara.SetScale(kScale, kScale, kScale);
-        Crouch(0.17f);
+        body.chara.SetMotion(kLie, 0);
         if (s.t >= kMountFrames) {
             Enter(kLift);
         }
         break;
-    case kLift: // his take-off motion crouches and springs, then he climbs
-        body.chara.SetMotion(kTakeOff, 2);
-        if (s.t > 6) {
+    case kLift: // up on his feet with a beat of his wings, and he climbs
+        body.chara.SetMotion(kFlap, 0, 0.32f);
+        if (s.t > 12) {
             s.rise += (1.2f - s.rise) * 0.05f;
             s.pos[1] += s.rise;
         }
@@ -706,21 +783,30 @@ bool Ride() {
         s.speed *= 0.9f;
         s.rise += (-std::clamp(left * 0.04f, 0.35f, 2.0f) - s.rise) * 0.1f;
         s.pos[1] = std::max(ground, s.pos[1] + s.rise);
-        body.chara.SetMotion(left < 14.0f ? kLand : kFlap, left < 14.0f ? 2 : 0);
+        body.chara.SetMotion(kFlap, 0, 0.18f); // his feet hang under him: down to the ground, he hovers just over it
         Level(0.08f);
         if (s.pos[1] <= ground) {
             float floor = ground;
             Floor(s.pos[0], ground, s.pos[2], floor);
             s.pos[1] = floor;
-            SndSePlay(SE_RUSH_LOW_BUMP, -1, 0);
+            s.down = 0;
             Enter(kDismount);
         }
         break;
     }
-    case kDismount:
-        body.chara.SetMotion(kLand, 2);
+    case kDismount: { // his landing sets his feet down and stands him up; then he lies down to let Toan off
+        const float now = body.chara.GetNowTime();
+        if (s.down == 0 && body.chara.motion_no == kLand && now >= kLanded) {
+            s.down = s.t;
+        }
+        body.chara.SetMotion(s.down == 0 ? kLand : kLie, s.down == 0 ? 2 : 0, s.down == 0 ? 0.45f : -1.0f);
+        if (body.chara.motion_no == kLand && s.beat < kTouch && now >= kTouch) {
+            SndSePlay(SE_RUSH_LOW_BUMP, -1, 0);
+        }
+        s.beat = now;
         Level(0.2f);
         break;
+    }
     case kRest:
         break;
     }
@@ -737,18 +823,51 @@ bool Ride() {
     float *saddle = s.saddle;
     Saddle(saddle);
     const float heading = s.yaw;
-    if (s.mode == kMount || s.mode == kDismount) {
-        const bool   on = s.mode == kMount;
-        const float  f = std::clamp(s.t / static_cast<float>(kMountFrames), 0.0f, 1.0f), hop = 9.0f * std::sin(kPi * f);
-        const float *a = on ? s.from : saddle, *b = on ? saddle : s.to;
-        const float  at[3] = {a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f + hop, a[2] + (b[2] - a[2]) * f};
-        StepToan(at, heading, 0.0f, 0.0f, false);
-        if (!on && s.t >= kMountFrames) {
+    // A hop of Toan's from a to b, f of the way: his jump's arc, its top `lift` over the straight line.
+    const auto hop = [](const float *a, const float *b, float f, float lift, float out[3]) {
+        for (int i = 0; i < 3; i++) {
+            out[i] = a[i] + (b[i] - a[i]) * f;
+        }
+        out[1] += 4.0f * lift * f * (1.0f - f);
+    };
+    const auto facing = [](const float *a, const float *b) { return std::atan2(b[0] - a[0], b[2] - a[2]); };
+    if (s.mode == kMount) {
+        // His flank, halfway from where Toan stood to the saddle and half as high.
+        const float flank[3] = {(s.from[0] + saddle[0]) * 0.5f, s.from[1] + (saddle[1] - s.from[1]) * 0.5f, (s.from[2] + saddle[2]) * 0.5f};
+        const int   up = s.t - kLower, on = up - kHop - kPause, sit = on - kHop;
+        float       at[3];
+        if (up < 0) {
+            StepToan(s.from, facing(s.from, flank), 0.0f, 0.0f, kStill);
+        } else if (up < kHop) {
+            hop(s.from, flank, (up + 1) / static_cast<float>(kHop), 7.0f, at);
+            StepToan(at, facing(s.from, flank), 0.0f, 0.0f, kJump);
+        } else if (on < 0) {
+            StepToan(flank, facing(flank, saddle), 0.0f, 0.0f, kStill);
+        } else if (on < kHop) {
+            hop(flank, saddle, (on + 1) / static_cast<float>(kHop), 7.0f, at);
+            StepToan(at, facing(flank, saddle), 0.0f, 0.0f, kJump);
+        } else { // round to face ahead, and down into the saddle
+            const float f = std::clamp((sit + 1) / static_cast<float>(kSettle), 0.0f, 1.0f), from = facing(flank, saddle);
+            StepToan(saddle, from + std::remainder(heading - from, 2.0f * kPi) * f, 0.0f, 0.0f, kSitLoop);
+        }
+    } else if (s.mode == kDismount) {
+        const int off = s.down == 0 ? -1 : s.t - s.down - kLetDown;
+        float     at[3];
+        if (s.down == 0) {
+            StepToan(saddle, heading, s.pitch, s.bank, kSitLoop);
+        } else if (off < 0) { // up on his feet on Dran's back, turned to where he jumps
+            const float f = std::clamp((s.t - s.down) / 12.0f, 0.0f, 1.0f), to = facing(saddle, s.to);
+            StepToan(saddle, heading + std::remainder(to - heading, 2.0f * kPi) * f, 0.0f, 0.0f, f < 1.0f ? kSitLoop : kStill);
+        } else if (off < kHop + 4) {
+            hop(saddle, s.to, std::min(1.0f, (off + 1) / static_cast<float>(kHop + 4)), 5.0f, at);
+            StepToan(at, facing(saddle, s.to), 0.0f, 0.0f, kJump);
+        } else {
+            StepToan(s.to, facing(saddle, s.to), 0.0f, 0.0f, kStill);
             Enter(kRest);
-            s.posture = kStanding, s.act = kShuffle, s.again = 0, s.wait = 500;
+            s.posture = kLying, s.act = kLie, s.wait = 90; // he gets up again once Toan is clear
         }
     } else {
-        StepToan(saddle, heading, s.pitch, s.bank, true);
+        StepToan(saddle, heading, s.pitch, s.bank, kSitLoop);
     }
     StepCamera();
     if (Log() && s.t % 60 == 0) {

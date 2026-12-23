@@ -28,7 +28,7 @@ vec4 FigureMap(uint slot, vec2 uv, vec2 dx, vec2 dy) {
 }
 
 // Painted: the shapes rounded by soft light at the game's own strength, warm where the light leaves skin, no gloss.
-vec3 FigureDrawn(vec3 albedo, vec4 surface, float gloss, vec3 n0, float open, vec3 v, float wet, uint id) {
+vec3 FigureDrawn(vec3 albedo, vec4 surface, float gloss, vec3 n0, float open, vec3 v, float wet, bool inside, uint id) {
     vec3  n = normalize(figures[id].normal_matrix * n0);
     float ndv = clamp(dot(n, v), 0.0, 1.0), skin = surface.a * (1.0 - gloss), metal = surface.g;
     vec3  base = figures[id].ambient.rgb * figures[id].ambient_material.rgb, lamp = vec3(0.0), from = vec3(0.0);
@@ -38,6 +38,7 @@ vec3 FigureDrawn(vec3 albedo, vec4 surface, float gloss, vec3 n0, float open, ve
         for (uint i = 0u; i < min(figures[id].light_count, 4u); i++) {
             vec3  c = figures[id].light_color[i].rgb * figures[id].diffuse.rgb, l = -figures[id].light_direction[i].xyz;
             float k = dot(c, vec3(0.3, 0.6, 0.1)), ndl = dot(n, l);
+            ndl = inside ? abs(ndl) : ndl; // a sheet's inside takes light from either side, as the game lights both sides alike
             float wrap = mix(0.30, 0.55, skin);
             float d = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
             d = d * d * (3.0 - 2.0 * d);                                   // rounder than the game's, darker at the turn
@@ -53,6 +54,7 @@ vec3 FigureDrawn(vec3 albedo, vec4 surface, float gloss, vec3 n0, float open, ve
     vec3  light = (base * up + lamp * 1.04) * mix(shut, vec3(1.0), hollow);
     float top = max(light.r, max(light.g, light.b));
     light *= top > 0.75 ? (0.75 + 0.25 * (1.0 - exp(-(top - 0.75) / 0.25))) / top : 1.0; // never burnt out
+    light = mix(light, vec3(dot(light, vec3(0.3, 0.6, 0.1))), step(0.97, surface.b)); // b at 1 (no cloth goes past .85): Toan's stone and its rim keep their painted colours in any light
     if (gloss > 0.0) { // the eye keeps its drawn colours: lit as a whole, not as a ball
         vec3 whole = (base * 1.25 + max(figures[id].light_color[0].rgb, figures[id].light_color[1].rgb) * 0.40) * mix(0.88, 1.0, hollow);
         light = mix(light, max(light, min(whole, vec3(0.95))), gloss);
@@ -98,8 +100,9 @@ vec3 FigureColor(vec3 game) {
     vec3 dp1 = dFdx(p), dp2 = dFdy(p), to_eye = figures[id].world_uv[1].xyz - p;
     vec3 face = cross(dp1, dp2);
     face = dot(face, to_eye) < 0.0 ? -face : face;
-    n0 = dot(n0, face) < 0.0 ? -n0 : n0; // the inside of cloth
-    vec3 colour = FigureDrawn(albedo, surface, gloss, n0, v_figure_at.w, normalize(figures[id].normal_matrix * to_eye), state.w, id);
+    bool inside = dot(n0, face) < 0.0;
+    n0 = inside ? -n0 : n0; // the inside of cloth
+    vec3 colour = FigureDrawn(albedo, surface, gloss, n0, v_figure_at.w, normalize(figures[id].normal_matrix * to_eye), state.w, inside, id);
     if (figures[id].world_uv[1].w > 0.5) {
         // A shader pack divides the game's light out by each corner's light and lays its own: what is drawn here beyond
         // that light (soft shade, hollows, shine) goes to it as part of the colour.

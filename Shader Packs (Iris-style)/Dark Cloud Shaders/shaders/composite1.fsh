@@ -22,7 +22,8 @@ vec4 half_size(sampler2D from, float z) {
     float all = 0.0;
     for (int i = 0; i < 4; i++) {
         ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(floor(p)) + o, ivec2(0), ivec2(size) - 1);
-        float d = texture(depthtex0, (vec2(q) + 0.5) / size).r;
+        vec2 at = (vec2(q) + 0.5) / size;
+        float d = texture(dc_water, at).w > 0.5 ? texture(dc_water_depth, at).r : texture(depthtex0, at).r; // as the air pass took it
         float there = d < SKY ? -view_pos(texcoord, d).z : 1e4;
         float w = ((o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 0.02) / (0.02 + abs(there - z) / z);
         sum += texelFetch(from, q, 0) * w;
@@ -124,7 +125,9 @@ void main() {
     Light l = light_now();
     float z = 1e4;
     vec2 haze = world ? vec2(1.0) : mix(vec2(0.35, 0.45), vec2(1.0), clamp(dc_weather.w, 0.0, 1.0)); // how much of the air dims and lights what lies behind it
-    if (wet) {
+    // The open sea keeps its own look first, wet or not (a Water Remaster sheet there writes its own depth).
+    bool sea = depth < SKY && open_sea(texcoord, depth);
+    if (wet && !sea) {
         // The game's water (Water Remaster) is already lit and mirrors the sky: shadows lie on it, and the sun sparkles.
         vec3 vp = view_pos(texcoord, texture(dc_water_depth, texcoord).r), player = to_player(vp);
         z = -vp.z;
@@ -140,7 +143,7 @@ void main() {
             float s = pow(max(dot(reflect(dir, n), dc_sun.xyz), 0.0), 420.0);
             c += p_glints * seen * s * (l.sun / max(luma(l.sun), 0.05)) * mix(0.9, 2.2, l.day) * step(0.01, luma(l.sun));
         }
-    } else if (depth < SKY && open_sea(texcoord, depth)) {
+    } else if (sea) {
         z = -view_pos(texcoord, depth).z;
         float grey = clamp(dc_weather.x, 0.0, 1.0);
         haze = vec2(mix(0.12, 1.0, grey)); // the mist is the streets' own, which stand well above it; rain is everywhere

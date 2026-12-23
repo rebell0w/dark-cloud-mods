@@ -1,0 +1,21 @@
+--- a/port/src/game/menu_misc.cpp
++++ b/port/src/game/menu_misc.cpp
+@@ -55,8 +55,6 @@
+ 
+ namespace {
+ 
+-// Defined straight after MenuWeaponModelInfo: InitMenuWeaponModelReference clears twelve entries
+-// of that ten-entry table, and the two extra land here.
+ float MenuCharaOldAmbient[4];
+ 
+ constexpr std::array<int, 6> defWeapon = {ITEM_WEAPON_DAGGER_BROKEN, ITEM_WEAPON_WOODENSLINGSHOT_BROKEN, ITEM_WEAPON_MALLET_BROKEN, ITEM_WEAPON_GOLD_RING_BROKEN, ITEM_WEAPON_FIGHTING_STICK_BROKEN, ITEM_WEAPON_MACHINE_GUN_BROKEN};
+@@ -646,7 +644,8 @@
+ } // namespace
+ 
+ void InitMenuWeaponModelReference() {
+-    for (int i = 0; i < 12; i++) {
++    // Retail clears 12 entries of this 10-entry table; the two past its end landed on whatever the port put after it.
++    for (int i = 0; i < static_cast<int>(std::size(MenuWeaponModelInfo)); i++) {
+         int *entry = GetMenuWeaponModelInfo(i);
+         entry[0] = -1;
+         entry[1] = -1;

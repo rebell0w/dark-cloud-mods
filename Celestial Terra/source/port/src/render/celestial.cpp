@@ -768,9 +768,10 @@ void TownSky(const Moment &now, float angle) {
     now.Ease(k.cloud[2], std::clamp(region.ripples + region.changing * (1.1f * wander(1.1, 65u) + (vivid ? 0.4f : 0.0f)), 0.0f, 1.0f) * (1.0f - 0.85f * clear) * (1.0f - 0.5f * w.storm) * (1.0f - 0.95f * w.sand), 0.02f);
     k.cloud[3] = w.sand;
     k.terra[2] = 2.6f * (Wander(now.days * 0.25, 68u) - 0.5f); // which way the high streaks lie, slowly turning over the days
-    const float *eye = mgRenderInfo.position;
-    k.drift[0] = eye[0] + w.drift[0], k.drift[1] = eye[2] + w.drift[1];
-    k.drift[2] = eye[0] * 0.2f + w.drift[0] * 1.6f, k.drift[3] = eye[2] * 0.2f + w.drift[1] * 1.6f;
+    // Only the wind moves the clouds, never the camera (the user's wish): the map is also made over several frames, and
+    // a map made where the camera stood a moment ago slid along with it and then snapped back.
+    k.drift[0] = w.drift[0], k.drift[1] = w.drift[1];
+    k.drift[2] = w.drift[0] * 1.6f, k.drift[3] = w.drift[1] * 1.6f;
 
     NightSky(now, dark, overcast, clear_night);
     Phenomena(now, dark, overcast);

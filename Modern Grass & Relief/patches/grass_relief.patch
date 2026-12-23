@@ -328,7 +328,7 @@
  
  out float gl_ClipDistance[2];
  
-@@ -100,6 +113,52 @@
+@@ -100,6 +113,53 @@
          }
      }
  
@@ -371,9 +371,10 @@
 +        uint  bits   = (floatBitsToUint(a_uv.x) & 0xFFu) | ((floatBitsToUint(a_uv.y) & 0xFFu) << 8);
 +        float rank   = (float(bits) + 0.5) / 65536.0;
 +        float appear = uintBitsToFloat(mc.fade_appear), vanish = uintBitsToFloat(mc.fade_vanish);
-+        // Over the last quarter of each distance (0 appear: always shown).
-+        float shown = appear > 0.0 ? clamp((clip.w - 0.75 * appear) / (0.25 * appear), 0.0, 1.0) : 1.0;
-+        float gone  = clamp((clip.w - 0.75 * vanish) / (0.25 * vanish), 0.0, 1.0);
++        // Over the last half of each distance (0 appear: always shown), long enough that no line shows where one
++        // level gives way to the next or the grass ends (grass.cpp kFadeFrom).
++        float shown = appear > 0.0 ? clamp((clip.w - 0.5 * appear) / (0.5 * appear), 0.0, 1.0) : 1.0;
++        float gone  = clamp((clip.w - 0.5 * vanish) / (0.5 * vanish), 0.0, 1.0);
 +        v_relief_normal.xy = vec2(shown - rank, rank - gone);
 +        v_relief_light.w   = 1.0;
 +    }

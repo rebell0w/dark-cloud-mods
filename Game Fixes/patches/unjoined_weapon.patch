@@ -1,0 +1,28 @@
+--- a/port/src/game/btitem.cpp
++++ b/port/src/game/btitem.cpp
+@@ -108,7 +108,11 @@
+     u_int *weapon0 = &read_buffer[size];
+     BtGetWeaponNamePath3(weapon0_name.data(), unused_cfg_name.data(), defWeapon[chara_no]);
+     BtGetWeaponNamePath3(weapon1_name.data(), unused_cfg_name.data(), defWeapon[chara_no] + 1);
+-    BtGetWeaponNamePath3(weapon2_name.data(), unused_cfg_name.data(), UserStatus->chara_weapons[chara_no][UserStatus->equipped_weapon_slot[chara_no]].item_no);
++    // A character who hasn't joined yet has no equipped slot (-1), yet a floor that forces them can still be reached early
++    // (Dev Tools' warp): read no weapon row before theirs (an empty name, "commenu/weapon/", asserted), hold their starting weapon.
++    const int slot = UserStatus->equipped_weapon_slot[chara_no];
++    const int held = slot >= 0 ? UserStatus->chara_weapons[chara_no][slot].item_no : defWeapon[chara_no] + 1;
++    BtGetWeaponNamePath3(weapon2_name.data(), unused_cfg_name.data(), held);
+     std::string path = std::format("commenu/weapon/{}", weapon0_name.data());
+     LoadFile(path.data(), weapon0, &size);
+     // Weapons 1 and 2 are both placed using weapon 0's size.
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -3371,7 +3371,9 @@
+     s8           owner = status->cur_chara;
+ 
+     // The weapon's item number, counted from its character's first weapon.
+-    int model_no = status->chara_weapons[owner][status->equipped_weapon_slot[owner]].item_no;
++    // No equipped slot (-1) for a character who hasn't joined yet: their starting weapon, as selectChrUnit loads (btitem.cpp).
++    const int slot = status->equipped_weapon_slot[owner];
++    int       model_no = slot >= 0 ? status->chara_weapons[owner][slot].item_no : defWeapon__6[chara] + 1;
+ 
+     model_no -= defWeapon__6[chara];
+     BtGetWeaponNamePath2(weapon_name.data(), weapon_model_path.data(), chara, model_no);

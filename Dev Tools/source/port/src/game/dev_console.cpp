@@ -40,6 +40,7 @@
 #include "editmapscript.hpp"
 #include "itemdata.hpp"
 #include "main.hpp"
+#include "dev_fly_clips.hpp"
 #include "menu_dungeon.hpp"
 #include "menu_inventory.hpp"
 #include "monstorunit.hpp"
@@ -841,6 +842,12 @@ struct View {
     float lean = 0.0f;              // fly: tipped forward into his motion, radians
     float bank = 0.0f;              // fly: tipped into a turn, radians
     float pose_weight = 0.0f;       // fly: how far into the floating pose he has come (0-1)
+    bool  clips = false;            // fly: a hero posed by the Blender clips (a Viltrumite: steady, sure of himself)
+    float plane = 0.0f;             // fly: how far Osmond is into flying as a plane (0-1); his camera rides along it
+    float rotor_turn = 0.0f;        // fly: Osmond's rotor, radians
+    float prop_dir[3] = {};         // fly: where his rotor points, eased (the plane camera looks along it)
+    bool  prop_seen = false;        // prop_dir is set
+    bool  plane_shown = false;      // this frame the plane camera is the one shown
     float drift = 0.0f;             // fly: how fast he is carried along (0-1), eased
     float lift = 0.0f;              // fly: rising (+1) or sinking (-1), eased
     bool  start_camera = false;     // take the look of the game's camera at the next frame drawn
@@ -1018,11 +1025,159 @@ struct PosedJoint {
 };
 PosedJoint g_posed[std::size(kPose)];
 
+// fly for Toan: the clips keyed in Blender (dev_fly_clips.hpp), a Viltrumite's hover, flight and rise.
+using Quat4 = std::array<float, 4>;
+
+Quat4 RowsQuat(const float m[3][3]) { // rows: unit axes
+    const float trace = m[0][0] + m[1][1] + m[2][2];
+    if (trace > 0.0f) {
+        const float s = std::sqrt(trace + 1.0f) * 2.0f;
+        return {(m[1][2] - m[2][1]) / s, (m[2][0] - m[0][2]) / s, (m[0][1] - m[1][0]) / s, 0.25f * s};
+    }
+    if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+        const float s = std::sqrt(1.0f + m[0][0] - m[1][1] - m[2][2]) * 2.0f;
+        return {0.25f * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] - m[2][1]) / s};
+    }
+    if (m[1][1] > m[2][2]) {
+        const float s = std::sqrt(1.0f + m[1][1] - m[0][0] - m[2][2]) * 2.0f;
+        return {(m[0][1] + m[1][0]) / s, 0.25f * s, (m[1][2] + m[2][1]) / s, (m[2][0] - m[0][2]) / s};
+    }
+    const float s = std::sqrt(1.0f + m[2][2] - m[0][0] - m[1][1]) * 2.0f;
+    return {(m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25f * s, (m[0][1] - m[1][0]) / s};
+}
+
+void QuatRows(const Quat4 &q, float m[3][3]) {
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    const float r[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)},
+                           {2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)},
+                           {2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)}};
+    std::memcpy(m, r, sizeof(r));
+}
+
+Quat4 Nlerp(const Quat4 &a, const Quat4 &b, float k) {
+    const float sign = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0f ? -1.0f : 1.0f;
+    Quat4       q{};
+    float       length = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        q[i] = a[i] * (1.0f - k) + sign * b[i] * k;
+        length += q[i] * q[i];
+    }
+    length = std::sqrt(std::max(length, 1e-12f));
+    for (float &v : q) {
+        v /= length;
+    }
+    return q;
+}
+
+PosedJoint g_clip_posed[64];
+PosedJoint g_rotor_posed;
+
+const dev_fly::Hero *FlyHeroOf(CFrame *body) {
+    for (const auto &hero : dev_fly::kHeroes) {
+        char probe[32] = {};
+        std::snprintf(probe, sizeof(probe), "%s", hero.probe);
+        if (body->SearchFrame(probe) != nullptr) {
+            return &hero;
+        }
+    }
+    return nullptr;
+}
+
+// Osmond's rotor spins about its mast (its own y), over whatever the motion gave it.
+void SpinRotor(CFrame *body, const char *rotor) {
+    char name[32] = {};
+    std::snprintf(name, sizeof(name), "%s", rotor);
+    PosedJoint &posed = g_rotor_posed;
+    posed.Of(body->SearchFrame(name));
+    if (posed.frame == nullptr) {
+        return;
+    }
+    if (std::memcmp(posed.frame->local, posed.ours, sizeof(posed.ours)) == 0) {
+        std::memcpy(posed.frame->local, posed.game, sizeof(posed.game));
+    }
+    std::memcpy(posed.game, posed.frame->local, sizeof(posed.game));
+    V.rotor_turn = std::remainder(V.rotor_turn + 0.5f * V.pose_weight, 2.0f * std::numbers::pi_v<float>);
+    const float c = std::cos(V.rotor_turn), s = std::sin(V.rotor_turn);
+    const float r[3][3] = {{c, 0.0f, -s}, {0.0f, 1.0f, 0.0f}, {s, 0.0f, c}};
+    for (int k = 0; k < 3; k++) {
+        for (int i = 0; i < 3; i++) {
+            posed.frame->local[k][i] = r[k][0] * posed.game[0][i] + r[k][1] * posed.game[1][i] + r[k][2] * posed.game[2][i];
+        }
+    }
+    posed.frame->world_valid = false;
+    std::memcpy(posed.ours, posed.frame->local, sizeof(posed.ours));
+}
+
+// The clips over his joints, each its weight of the way from what the joint had: the hover as he comes off the ground,
+// the flight over it as he is carried along, the rise (fist up) over that going up. False: not one of the heroes.
+bool PoseClips(CFrame *body, float time) {
+    const dev_fly::Hero *hero = FlyHeroOf(body);
+    if (hero == nullptr) {
+        V.plane = 0.0f;
+        return false;
+    }
+    const float w = V.pose_weight;
+    const float carried = V.drift * V.drift * (3.0f - 2.0f * V.drift); // flat out only once really moving
+    V.plane = hero->rotor != nullptr ? w * carried : 0.0f;
+    if (hero->rotor != nullptr) {
+        SpinRotor(body, hero->rotor);
+    }
+    const struct {
+        const dev_fly::Clip &clip;
+        float                weight;
+    } layers[] = {{hero->hover, w}, {hero->fly, w * carried}, {hero->rise, w * (1.0f - carried) * std::max(V.lift, 0.0f)}};
+    const float t = time * 0.5f; // clip frames (30 a second) a step (60 a second)
+    for (int j = 0; j < std::min(hero->joints, static_cast<int>(std::size(g_clip_posed))); j++) {
+        char name[32] = {};
+        std::snprintf(name, sizeof(name), "%s", hero->names[j]);
+        PosedJoint &posed = g_clip_posed[j];
+        posed.Of(body->SearchFrame(name));
+        if (posed.frame == nullptr) {
+            continue;
+        }
+        if (std::memcmp(posed.frame->local, posed.ours, sizeof(posed.ours)) == 0) {
+            std::memcpy(posed.frame->local, posed.game, sizeof(posed.game)); // not stepped since: the game's again
+        }
+        std::memcpy(posed.game, posed.frame->local, sizeof(posed.game));
+        float scale[3], rows[3][3];
+        for (int r = 0; r < 3; r++) {
+            scale[r] = std::hypot(posed.game[r][0], posed.game[r][1], posed.game[r][2]);
+            for (int c = 0; c < 3; c++) {
+                rows[r][c] = posed.game[r][c] / std::max(scale[r], 1e-6f);
+            }
+        }
+        Quat4 q = RowsQuat(rows);
+        for (const auto &layer : layers) {
+            if (layer.weight <= 0.0f) {
+                continue;
+            }
+            const float  at = std::fmod(t, static_cast<float>(layer.clip.frames));
+            const int    a = static_cast<int>(at), b = (a + 1) % layer.clip.frames;
+            const float *qa = layer.clip.turn[a * hero->joints + j], *qb = layer.clip.turn[b * hero->joints + j];
+            q = Nlerp(q, Nlerp({qa[0], qa[1], qa[2], qa[3]}, {qb[0], qb[1], qb[2], qb[3]}, at - static_cast<float>(a)),
+                      std::min(layer.weight, 1.0f));
+        }
+        QuatRows(q, rows);
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                posed.frame->local[r][c] = rows[r][c] * scale[r];
+            }
+        }
+        posed.frame->world_valid = false;
+        std::memcpy(posed.ours, posed.frame->local, sizeof(posed.ours));
+    }
+    return true;
+}
+
 // Turns each joint of the pose by its angles, in its own axes, over the game's pose of it. Run inside his motion step
 // (DevConsolePoseMotion), after the motion has set the joints and before it bends his skin by them; a joint no motion
-// has written since keeps the game's pose saved, so nothing piles up.
+// has written since keeps the game's pose saved, so nothing piles up. Toan takes the Blender clips instead.
 void PoseJoints(CCharacter *chara, float time) {
     if (chara->frame == nullptr) {
+        return;
+    }
+    V.clips = PoseClips(chara->frame, time);
+    if (V.clips) {
         return;
     }
     for (std::size_t j = 0; j < std::size(kPose); j++) { // looked up at each step: a body loaded anew can stand at the last one's address, its bones elsewhere
@@ -1097,13 +1252,14 @@ void Hover(bool on, float rise_now, bool hold = false) {
         V.pose_weight = std::min(1.0f, V.pose_weight + 0.04f); // he comes off the ground into it over half a second
         V.hover_time++;
         const float t = static_cast<float>(V.hover_time);
-        // never quite steady: a slow, uneven wobble and turn, and a bob that doesn't repeat
-        tilt[0] = V.lean + V.pose_weight * (0.07f * std::sin(t * 0.021f) + 0.03f * std::sin(t * 0.057f + 1.0f));
-        tilt[1] = V.pose_weight * (0.10f * std::sin(t * 0.009f + 2.0f) + 0.04f * std::sin(t * 0.031f));
-        tilt[2] = V.bank + V.pose_weight * (0.08f * std::sin(t * 0.017f + 0.7f) + 0.03f * std::sin(t * 0.049f + 2.2f));
+        // never quite steady: a slow, uneven wobble and turn, and a bob that doesn't repeat (Toan's clips: he means it, far less)
+        const float shaky = V.pose_weight * (V.clips ? 0.3f : 1.0f);
+        tilt[0] = V.lean + shaky * (0.07f * std::sin(t * 0.021f) + 0.03f * std::sin(t * 0.057f + 1.0f));
+        tilt[1] = shaky * (0.10f * std::sin(t * 0.009f + 2.0f) + 0.04f * std::sin(t * 0.031f));
+        tilt[2] = V.bank + shaky * (0.08f * std::sin(t * 0.017f + 0.7f) + 0.03f * std::sin(t * 0.049f + 2.2f));
         constexpr float kMiddle = 8.0f; // he tips about his middle, not his feet
         offset[0] = -std::sin(rot[1]) * kMiddle * std::sin(tilt[0]);
-        offset[1] = V.pose_weight * (5.0f + 1.5f * std::sin(t * 0.06f) + 0.6f * std::sin(t * 0.137f + 1.0f)) +
+        offset[1] = V.pose_weight * 5.0f + shaky * (1.5f * std::sin(t * 0.06f) + 0.6f * std::sin(t * 0.137f + 1.0f)) +
                     kMiddle * (1.0f - std::cos(tilt[0]));
         offset[2] = -std::cos(rot[1]) * kMiddle * std::sin(tilt[0]);
     } else {
@@ -1174,6 +1330,64 @@ void ShowHud(bool shown) {
     V.hud_hidden = !shown;
 }
 
+// fly, Osmond as a plane: the camera rides behind his rotor and looks the way it points, eased in from the game's as
+// he gets going (V.plane). nullptr: not him.
+CCamera *PlaneCamera(CCamera *game) {
+    CCharacter *chara = mode == GAME_MODE_EDIT ? EdExchangeInfo.player : mode == GAME_MODE_DUNGEON ? &CharaMain : nullptr;
+    if (chara == nullptr || chara->frame == nullptr) {
+        return nullptr;
+    }
+    const dev_fly::Hero *hero = FlyHeroOf(chara->frame);
+    if (hero == nullptr || hero->rotor == nullptr) {
+        return nullptr;
+    }
+    char name[32] = {};
+    std::snprintf(name, sizeof(name), "%s", hero->rotor);
+    CFrame *rotor = chara->frame->SearchFrame(name);
+    char    pack_name[32] = "backpack"; // the rotor's mast stands on it
+    CFrame *pack = chara->frame->SearchFrame(pack_name);
+    if (rotor == nullptr || pack == nullptr) {
+        return nullptr;
+    }
+    float world[4][4], base[4][4];
+    rotor->GetLWMatrix(world);
+    pack->GetLWMatrix(base);
+    float mast[3]; // where the rotor points: from the pack up its mast to the hub; its rise kept small (the mast
+    for (int i = 0; i < 3; i++) { // leans back on the pack: flat out it still points ~25 degrees up)
+        mast[i] = (world[3][i] - base[3][i]) * (i == 1 ? 0.25f : 1.0f);
+    }
+    const float length = std::hypot(mast[0], mast[1], mast[2]);
+    if (length < 1e-6f) {
+        return nullptr;
+    }
+    float norm = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        const float want = mast[i] / length;
+        V.prop_dir[i] = V.prop_seen ? V.prop_dir[i] + (want - V.prop_dir[i]) * 0.12f : want;
+        norm += V.prop_dir[i] * V.prop_dir[i];
+    }
+    norm = std::sqrt(norm);
+    V.prop_seen = true;
+    const float   k = V.plane * V.plane * (3.0f - 2.0f * V.plane);
+    sceVu0FVECTOR from_eye{}, from_ref{};
+    game->GetPos(from_eye);
+    game->GetRef(from_ref);
+    sceVu0FVECTOR eye{0.0f, 0.0f, 0.0f, 1.0f}, ref{0.0f, 0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 3; i++) {
+        const float d = V.prop_dir[i] / norm;
+        const float chase_eye = world[3][i] - d * 60.0f + (i == 1 ? 18.0f : 0.0f);
+        const float chase_ref = world[3][i] + d * 80.0f;
+        eye[i] = from_eye[i] + (chase_eye - from_eye[i]) * k;
+        ref[i] = from_ref[i] + (chase_ref - from_ref[i]) * k;
+    }
+    CCameraFollow &camera = ConsoleCamera();
+    camera.SetPos(eye);
+    camera.SetRef(ref);
+    camera.SetRoll(0.0f);
+    camera.Step(-1);
+    return &camera;
+}
+
 // Once a frame, at the mode's draw: noclip puts the player, and the camera on moves from the keys and mouse.
 CCamera *ShownCamera(CCamera *game, bool play) {
     V.play = play;
@@ -1189,7 +1403,7 @@ CCamera *ShownCamera(CCamera *game, bool play) {
         V.hover_time = 0;
     }
     if (V.stepped == C.frames) {
-        return V.camera != 0 ? &camera : game;
+        return V.camera != 0 || V.plane_shown ? &camera : game;
     }
     V.stepped = C.frames;
     ApplyProjection();
@@ -1237,7 +1451,15 @@ CCamera *ShownCamera(CCamera *game, bool play) {
     } else if (V.hover_time > 0) {
         Hover(false, 0.0f);
     }
+    V.plane_shown = false;
     if (V.camera == 0) {
+        if (V.fly && play && V.hover_time > 0 && V.plane > 0.0f) {
+            if (CCamera *plane = PlaneCamera(game); plane != nullptr) {
+                V.plane_shown = true;
+                return plane;
+            }
+        }
+        V.prop_seen = false;
         return game;
     }
 

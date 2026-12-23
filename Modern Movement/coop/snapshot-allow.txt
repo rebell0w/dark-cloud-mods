@@ -15,12 +15,12 @@
 # Log switches (KZ_WATER_LOG): each PC's own setting.
 !ps2:*ModernWaterStep(*)::log
 !ps2:*ModernWaterPolys(*)::log
-# Modded co-op 0.3.1.15. The swim pose's joints are this PC's own pointers to his frames (found again from his body on each copy),
-# and the splash's texture is this PC's own pointer. Carried, a joiner would draw or write through the host's addresses:
-!ps2:dc::game::(anonymous_namespace)::posed*
-!ps2:dc::game::(anonymous_namespace)::pelvis*
-!ps2:dc::game::(anonymous_namespace)::hip_left*
-!ps2:dc::game::(anonymous_namespace)::hip_right*
+# Modern Movement 0.8: the jump, landing and swimming clips' state is only how he looks, each PC's own, and its kept joints
+# are this PC's pointers to his frames:
+!ps2:dc::game::(anonymous_namespace)::moving*
+!ps2:dc::game::(anonymous_namespace)::kept*
+# Modern Movement 0.8.1: how wet each hero is (Character Overhaul's wet clothes), only how he looks, as the clips above
+!ps2:dc::game::(anonymous_namespace)::drench*
 # The town walkers' own swimmers (modern_water_walkers.patch): each copy's, made again from the map as they step; swapped in
 # only inside a walker's step, never between ticks:
 !ps2:dc::game::(anonymous_namespace)::walkers*

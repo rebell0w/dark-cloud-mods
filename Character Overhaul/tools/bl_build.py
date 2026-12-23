@@ -13,8 +13,8 @@ import bl_char as B, bl_refine as R, bl_map as M, bl_shape as S, dcm
 # chest: where breathing lifts (bind pose, x y z, radius, how far). sway: nodes that trail behind, from height y0 (still) to y1.
 # level: subdivision of the near mesh by node.
 RECIPE = {
-    'toan': {'hem': {'': .05, 'boushi': .09, 'kao': .015, 'kami1': .015, 'kami2': .015, 'l_f': .09, 'r_f': .09, 'beruto': .06, 'cloth2': .07, 'cloth3': .07, 'cloth1': .05},
-             'crease': {'renzu': 40, 'kaban': 70, 'kao': 'face', 'kami1': 'lock', 'kami2': 'lock', 'boushi': 'cap'}, 'shape': {'kami2': S.shorter},
+    'toan': {'hem': {'': .05, 'renzu': 0, 'l_g': 0, 'l_hand': 0, 'boushi': .09, 'kao': .015, 'kami1': .015, 'kami2': .015, 'l_f': .09, 'r_f': .09, 'beruto': .06, 'cloth2': .07, 'cloth3': .07, 'cloth1': .05},
+             'crease': {'renzu': 0, 'l_g': 0, 'l_hand': 0, 'r_hand': 0, 'kaban': 70, 'kao': 'face', 'kami1': 'lock', 'kami2': 'lock', 'boushi': 'cap'}, 'shape': {'kami2': S.shorter},
              'chest': ((0, 11.6, .5), 1.7, .045), 'sway': {'kami1': (14.2, 12.6, .5), 'kami2': (14.2, 12.6, .5)}},
     'xiao': {'hem': {'': .05, 'kao': .06, 'r_mimi': .015, 'l_mimi': .015}, 'thin': {'skin': (None, 11.5, 99)},
              'crease': {'suzu': 60, 'kao': 'nose', 'skin': 'hair:c04b03+c04b02:11.5', 'r_mimi': 'lock', 'l_mimi': 'lock'}, 'chest': ((0, 9.6, .4), 1.4, .04), 'sway': {}},
@@ -35,13 +35,13 @@ def plain(name):
 
 
 def crease_edges(o, angle):
-    """Hard edges of a hard thing stay hard (crease on every fold over `angle`)."""
+    """Hard edges of a hard thing stay hard (crease on every fold over `angle`; 0: the part keeps the game's shape exactly, as Toan's stone)."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
     lay = bm.edges.layers.float.get('crease_edge') or bm.edges.layers.float.new('crease_edge')
     for e in bm.edges:
         if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(angle):
-            e[lay] = .75
+            e[lay] = .75 if angle else 1.
     bm.to_mesh(o.data)
     bm.free()
 

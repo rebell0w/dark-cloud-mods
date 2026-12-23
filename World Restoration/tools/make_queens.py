@@ -1086,13 +1086,15 @@ def without_stand_in(name='grid3_4_1_1_1_1_4'):
 
     for node in out['nodes']:
         node.pop('mesh', None)
-    for one in (name, 'hiyoke__a7fn', 'obj35__n', 'win1__cn'):
+    # grid3 (the plaza's floor and the block on it) is the root: left without a mesh, the loader gives its name to its
+    # first child with one (the emptied awning), and the whole floor went. So it goes in whole, the game's own.
+    for one in (name, 'hiyoke__a7fn', 'obj35__n', 'win1__cn', 'grid3'):
         node, parts = next(node for node in out['nodes'] if node.get('name') == one), []
         node['matrix'] = np.eye(4).ravel().tolist()
         for picture, p, n, uv, t in own(one):
             t = np.array(t)
             c = p[t]
-            old = (c[..., 0] < -899).all(1) & (c[..., 2] > 999).all(1) & ((c[..., 1] > 21).any(1)) if one == name else np.ones(len(t), bool)
+            old = (c[..., 0] < -899).all(1) & (c[..., 2] > 999).all(1) & ((c[..., 1] > 21).any(1)) if one == name else np.full(len(t), one != 'grid3')
             gone += int(old.sum())
             t = t[~old] if not old.all() else np.zeros((1, 3), int)  # an object needs something to be: a point
             used, t = np.unique(t, return_inverse=True)  # the game's own is drawn as long as the points are the same

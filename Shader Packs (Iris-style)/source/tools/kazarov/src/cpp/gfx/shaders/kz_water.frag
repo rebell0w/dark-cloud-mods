@@ -11,7 +11,9 @@ layout(location = 1) out float o_depth;
 
 void main() {
     // Reverse-Z: a smaller z is farther. The game draws water without writing depth, so the scene is the bed.
-    if (gl_FragCoord.z < texelFetch(raw_depth, ivec2(gl_FragCoord.xy), 0).r * 0.9995) {
+    // A Water Remaster sheet (the open sea) writes its own depth, 0.2% nearer and snapped to pixels: it is its own
+    // bed, and near the horizon, where a pixel spans a great depth, the snap is worth a pixel of slope.
+    if (gl_FragCoord.z < texelFetch(raw_depth, ivec2(gl_FragCoord.xy), 0).r * 0.997 - 1.5 * fwidth(gl_FragCoord.z)) {
         discard;
     }
     // shortcut: a mesh without usable normals counts as flat water; per-face normals if a waterfall needs them.

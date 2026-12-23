@@ -1,0 +1,42 @@
+--- a/port/src/render/cloth_sway.cpp
++++ b/port/src/render/cloth_sway.cpp
+@@ -382,6 +382,30 @@
+     };
+     std::vector<Taken>         taken;
+     std::vector<gfx::Vertex3D> corners;
++    // With 3D Trees: a crown modelled round (hundreds of triangles, not a few crossed pictures) leans whole with the
++    // wind there (trees3d.cpp), so this model's trees are left as they are
++    bool modelled = false;
++    for (std::size_t s = 0; s < visual.strips.size() && !modelled; s++) {
++        const Draw3DStrip &strip = visual.strips[s];
++        if (strip.texture < 0) {
++            continue;
++        }
++        const std::string_view name = strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name)
++                                                                 : std::string_view(strip.texture_name);
++        for (const ClothKind &kind : kKinds) {
++            if (kind.motion != Motion::Crown || name != kind.texture) {
++                continue;
++            }
++            const std::size_t end = std::min<std::size_t>(strip.first_index + strip.index_count, visual.indices.size());
++            int               crown = 0;
++            for (std::size_t k = strip.first_index; k + 2 < end; k += 3) {
++                const uint32_t *tri = &visual.indices[k];
++                crown += tri[0] < visual.vertices.size() && tri[1] < visual.vertices.size() && tri[2] < visual.vertices.size() &&
++                         Inside(kind, visual.vertices[tri[0]].uv) && Inside(kind, visual.vertices[tri[1]].uv) && Inside(kind, visual.vertices[tri[2]].uv);
++            }
++            modelled = modelled || crown > 300;
++        }
++    }
+     for (std::size_t s = 0; s < visual.strips.size(); s++) {
+         const Draw3DStrip &strip = visual.strips[s];
+         if (strip.texture < 0) {
+@@ -390,7 +414,7 @@
+         const std::string_view name = strip.texture_name.empty() ? std::string_view(TexManager.GetTexture(strip.texture)->name)
+                                                                  : std::string_view(strip.texture_name);
+         for (const ClothKind &kind : kKinds) {
+-            if (name != kind.texture) {
++            if (name != kind.texture || (modelled && kind.motion != Motion::Cloth)) {
+                 continue;
+             }
+             const std::size_t first = corners.size();

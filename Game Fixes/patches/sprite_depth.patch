@@ -1,0 +1,41 @@
+--- a/port/src/game/snd.cpp
++++ b/port/src/game/snd.cpp
+@@ -2956,6 +2956,20 @@
+     return state;
+ }
+ 
++// Game Fixes mod: a 3D sprite (dropped items, heal sparkles) wrote depth over its whole card, the clear corners too,
++// since the game's pixel test passes alpha 0. Clear texels add nothing under the game's alpha blend, so they now skip
++// depth; with a shader pack the card no longer cut a box out of the ground behind it.
++gfx::DrawState ClearTexelsNoDepth(gfx::DrawState state) {
++    const bool passes_clear = !state.alpha_test || state.alpha_func == gfx::AlphaFunc::Always ||
++                              (state.alpha_func == gfx::AlphaFunc::GEqual && state.alpha_ref == 0);
++    if (state.depth_write && state.blend && state.alpha.c == 0 && passes_clear) {
++        state.alpha_test = true;
++        state.alpha_func = gfx::AlphaFunc::Greater;
++        state.alpha_ref = 0;
++    }
++    return state;
++}
++
+ void Sprite3D(CTexture *texture, const CRect_i_ &source, int *top_left, int *top_right, int *bottom_left,
+               int *bottom_right, Colour colour, bool fog) {
+     const auto u0 = static_cast<float>(source.x);
+@@ -2969,7 +2983,7 @@
+         GsVertex(bottom_left, u0, v1, colour, fog),
+         GsVertex(bottom_right, u1, v1, colour, fog),
+     };
+-    draw2d::DrawTextured(gfx::Primitive::TriangleStrip, strip, texture->tex0, kTex1Linear, CurrentState(fog));
++    draw2d::DrawTextured(gfx::Primitive::TriangleStrip, strip, texture->tex0, kTex1Linear, ClearTexelsNoDepth(CurrentState(fog)));
+     draw2d::Get().set_test(nullptr);
+ }
+ 
+@@ -2991,7 +3005,7 @@
+         GsVertex(bottom_right, u1, v1, colour, fog),
+         GsVertex(bottom_left.data(), u0, v1, colour, fog),
+     };
+-    draw2d::DrawTextured(gfx::Primitive::Quads, quad, texture->tex0, kTex1Linear, CurrentState(fog));
++    draw2d::DrawTextured(gfx::Primitive::Quads, quad, texture->tex0, kTex1Linear, ClearTexelsNoDepth(CurrentState(fog)));
+     draw2d::Get().set_test(nullptr);
+ }
+ 

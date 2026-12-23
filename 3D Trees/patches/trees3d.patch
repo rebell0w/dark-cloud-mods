@@ -1,0 +1,25 @@
+--- a/port/src/game/dataset.cpp
++++ b/port/src/game/dataset.cpp
+@@ -618,6 +618,8 @@
+             }
+ 
+             node->SetVisual(CreateVisual(reinterpret_cast<u_int *>(model), alloc, object_attr));
++            void Trees3DRound(CFrameVu1 *, const void *); // 3D Trees mod, game/trees3d.cpp: a round mesh in place of a
++            Trees3DRound(node, model);                     // billboard tree is not turned to the camera
+         }
+     }
+ 
+--- a/port/src/game/frame.cpp
++++ b/port/src/game/frame.cpp
+@@ -837,6 +837,11 @@
+         world_valid = true;
+     } else {
+         GetLWMatrix(matrix);
++        bool Trees3DSways(const char *); // 3D Trees mod, game/trees3d.cpp: a round tree leans in the wind as it is drawn
++        void Trees3DSway(sceVu0FMATRIX);
++        if (Trees3DSways(name)) {
++            Trees3DSway(matrix);
++        }
+     }
+ 
+     if (!(attr.draw_on & 1) && (attr.draw_on & 2)) {

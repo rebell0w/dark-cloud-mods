@@ -50,7 +50,7 @@
  
 --- a/port/src/game/dran_ride.cpp
 +++ b/port/src/game/dran_ride.cpp
-@@ -40,4 +40,7 @@
+@@ -41,4 +41,7 @@
  #include "mapparts.hpp"
  #include "mglib.hpp"
 +#include "coop/coop_camera.hpp"
@@ -58,14 +58,14 @@
 +#include "coop/player_no.hpp"
  #include "render/draw3d.hpp"
  #include "savedata.hpp"
-@@ -83,5 +86,5 @@
+@@ -91,5 +94,5 @@
  enum Mode { kRest, kMount, kLift, kFly, kDescend, kDismount };
  
 -constexpr bool kCoop = false; // true in co-op (coop/): every copy must do the same on the same tick
 +constexpr bool kCoop = true;  // true in co-op (coop/): every copy must do the same on the same tick
  
  struct Dran {
-@@ -321,7 +324,5 @@
+@@ -331,7 +334,5 @@
          return false;
      }
 -    sceVu0FVECTOR eye{};
@@ -73,15 +73,15 @@
 -    const float seen = (eye[0] - x) * std::cos(yaw) - (eye[2] - z) * std::sin(yaw) >= 0.0f ? 1.0f : -1.0f; // the side the player sees
 +    const float seen = 1.0f; // each copy has its own camera
      for (const float side : {seen, -seen}) {
-         const float sx = x + side * 36.0f * std::cos(yaw), sz = z - side * 36.0f * std::sin(yaw);
-@@ -432,5 +433,5 @@
+         const float sx = x + side * kAside * std::cos(yaw), sz = z - side * kAside * std::sin(yaw);
+@@ -465,5 +466,5 @@
      const float    lx = locked ? 0.0f : EdGetLXf(1), ly = locked ? 0.0f : EdGetLYf(1);
      const float    stick = std::min(1.0f, std::hypot(lx, ly));
 -    const float    look = camera->GetAngleH();
 +    const float    look = coop::SteerAngle(0, camera->GetAngleH()); // the yaw player 1 saw, the same on every copy
      float          turn = 0.0f;
      if (stick > 0.1f) {
-@@ -565,5 +566,5 @@
+@@ -587,5 +588,5 @@
  bool Riding() { return s.mode != kRest; }
  
 -bool Mine() { return true; } // co-op (coop/): whether this screen is the rider's: the hints are his
@@ -99,14 +99,17 @@
 @@ -1820,1 +1822,2 @@
      EdExchangeInfo.system_effect = SystemEffect;
 +    dranride::TownStep(); // Ride Dran
-@@ -2784,5 +2787,5 @@
+@@ -2684,1 +2687,2 @@
+     sceVu0FVECTOR eye;
++    dranride::CameraOut(NowCamera); // Ride Dran: the eye stays out of him
+@@ -2784,5 +2788,5 @@
      }
  
 -    if ((EdDebugMoveFlag > 0 || MapNo < TOWN_COUNT) && EdPadDown(0x100, 2) != 0 && EdCheckViewMode() == 0 && change_time_event == 0 &&
 +    if ((EdDebugMoveFlag > 0 || MapNo < TOWN_COUNT) && !dranride::Riding() && EdPadDown(0x100, 2) != 0 && EdCheckViewMode() == 0 && change_time_event == 0 &&
          !CoopGeoramaHolds(ED_MENU_NONE) && !CoopTalkHoldsWalker()) { // opt8: no Georama through his talk // coop-town: each has an editor of their own
          sceVu0FVECTOR at;
-@@ -3002,5 +3005,6 @@
+@@ -3002,5 +3006,6 @@
      }
  
 -    if (change_time_event != 0 && move_count <= 0 && CoopDayTransTakes()) {
@@ -114,23 +117,23 @@
 +    } else if (change_time_event != 0 && move_count <= 0 && CoopDayTransTakes()) {
          // coop-daytrans (Jep 11-11): together, the time of day's event runs at once in a world slot of its own, every copy, whatever anyone
          // is doing; its scene shows for the players who were free as it began, the others skip it (their own state goes on). One asked
-@@ -3668,1 +3672,2 @@
+@@ -3668,1 +3673,2 @@
 +                dranride::TownDraw(); // Ride Dran
                  CoopTownCharactersDrawn(); // coop-warplight: the game's characters (the event's among them) drawn
-@@ -3818,4 +3823,5 @@
+@@ -3818,4 +3824,5 @@
              const bool hud_hidden = CoopTalkHudHiddenBegin(); // opt8: none on a talker's own screen (drawn, out of sight: the draw steps)
              DrawSysGra();
 +            dranride::HintDraw(); // Ride Dran
              CoopTalkHudHiddenEnd(hud_hidden);
          }
-@@ -4663,5 +4669,5 @@
+@@ -4663,5 +4670,5 @@
      }
  
 -    if (change_time_event != 0 && !CoopTownDayChangeHeld()) { // coop-pt1109c: a talk's clock runs on
 +    if (change_time_event != 0 && !dranride::Riding() && !CoopTownDayChangeHeld()) { // Ride Dran: the day goes on in the air; // coop-pt1109c: a talk's clock runs on
          time_step = 0.0f;
      }
-@@ -5145,5 +5151,6 @@
+@@ -5145,5 +5152,6 @@
      const bool  walks = !CoopTalkHoldsWalker() && !CoopEventSlotParked(0); // coop-eventslots: nor through his own event in his parked slot
  
 -    if (walks) {
@@ -138,7 +141,7 @@
 +    if (walks && !carried) {
          CoopFishingWalkIn(); // coop-eventslots: his fishing's own set live around his walk's step
          EdMoveChara();
-@@ -5151,5 +5158,5 @@
+@@ -5151,5 +5159,5 @@
      }
  
 -    if (!walks) {

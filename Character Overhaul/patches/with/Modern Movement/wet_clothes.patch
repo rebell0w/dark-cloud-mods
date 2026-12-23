@@ -1,0 +1,52 @@
+--- a/port/src/render/character_look.cpp
++++ b/port/src/render/character_look.cpp
+@@ -42,6 +42,10 @@
+ #include "renderinfo.hpp"
+ #include "texture.hpp"
+ 
++namespace dc::game {
++bool ModernWaterSoakAt(const float *at, int who, float *line, float *amount); // Modern Movement mod, game/modern_water.cpp
++}
++
+ namespace dc::render {
+ 
+ using dc::game::RenderInfo;
+@@ -828,6 +832,16 @@
+     const std::array<float, 2> gaze = face ? Gaze(look->part->who) : std::array<float, 2>{};
+     constants.specular[1] = gaze[0];
+     constants.specular[2] = gaze[1];
++    // Modern Movement mod: wet from the water up to where it came on him. The shader finds a point's height in the world
++    // from the normal matrix's "up" row (unit axes) times the model's scale, plus the node's height over the line.
++    constants.specular[3] = 0.0f;
++    float line = 0.0f, amount = 0.0f;
++    if (config.character_weather && dc::game::ModernWaterSoakAt(model[3], look->part->who, &line, &amount)) {
++        // shortcut: one scale for all three axes; the heroes' nodes are never scaled unevenly
++        constants.ambient[3] = std::sqrt(model[1][0] * model[1][0] + model[1][1] * model[1][1] + model[1][2] * model[1][2]);
++        constants.ambient_material[3] = model[3][1] - line;
++        constants.specular[3] = amount;
++    }
+ }
+ 
+ void CharacterLookFrame() {
+--- a/tools/kazarov/src/cpp/gfx/shaders/figure.glsl
++++ b/tools/kazarov/src/cpp/gfx/shaders/figure.glsl
+@@ -102,7 +102,18 @@
+     face = dot(face, to_eye) < 0.0 ? -face : face;
+     bool inside = dot(n0, face) < 0.0;
+     n0 = inside ? -n0 : n0; // the inside of cloth
+-    vec3 colour = FigureDrawn(albedo, surface, gloss, n0, v_figure_at.w, normalize(figures[id].normal_matrix * to_eye), state.w, inside, id);
++    float wet = state.w, soak = 0.0;
++    if (figures[id].specular.w > 0.0) { // Modern Movement mod: wet up to where the water came on him (ambient.w: the scale, ambient_material.w: the node over the line)
++        vec3  up = vec3(figures[id].normal_matrix[0].y, figures[id].normal_matrix[1].y, figures[id].normal_matrix[2].y);
++        float above = dot(up, p) * figures[id].ambient.w + figures[id].ambient_material.w;
++        soak = figures[id].specular.w * (1.0 - smoothstep(-0.4, 0.4, above));
++        wet = max(wet, soak);
++    }
++    vec3 colour = FigureDrawn(albedo, surface, gloss, n0, v_figure_at.w, normalize(figures[id].normal_matrix * to_eye), wet, inside, id);
++    if (soak > 0.0) { // soaked through, not just rained on: cloth and hair darker and deeper in colour, skin as it was
++        float cloth = soak * (1.0 - surface.a * (1.0 - gloss));
++        colour = mix(vec3(dot(colour, vec3(0.3, 0.6, 0.1))), colour, 1.0 + 0.25 * cloth) * (1.0 - 0.25 * cloth);
++    }
+     if (figures[id].world_uv[1].w > 0.5) {
+         // A shader pack divides the game's light out by each corner's light and lays its own: what is drawn here beyond
+         // that light (soft shade, hollows, shine) goes to it as part of the colour.

@@ -7,6 +7,8 @@ varying vec2 texcoord;
 #include "/lib/trace.glsl"
 #include "/lib/windows.glsl"
 uniform sampler2D shadowtex0;
+uniform sampler2D dc_water;
+uniform sampler2D dc_water_depth;
 
 // Forward-scattering air: bright towards the sun, 1 on average.
 float phase(float c, float g) { return min((1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5), 3.0); }
@@ -36,7 +38,8 @@ float specks(vec3 dir, float far_, bool flies) {
 }
 
 void main() {
-    float depth = texture(depthtex0, texcoord).r;
+    // On the game's water the air ends at its surface: the game draws it without depth, and the mist under it would pile up pale.
+    float depth = texture(dc_water, texcoord).w > 0.5 ? texture(dc_water_depth, texcoord).r : texture(depthtex0, texcoord).r;
     vec3 dir = view_dir(texcoord);
     float far_ = depth < SKY ? length(view_pos(texcoord, depth)) : 400.0;
     Light l = light_now();
