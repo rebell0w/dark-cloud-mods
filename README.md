@@ -119,8 +119,11 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 
 | Mod | Version | What it does |
 |---|---|---|
+| [Avatars](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Avatars.zip) | 0.1.1 | The people you make in the Avatar Creator live in the towns, and Toan can wear their clothes, hair and colours. Single player only. |
 | [Beta Atla Scene](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beta-Atla-Scene.zip) | 0.1 | Opening an Atla plays the longer scene from the game's beta. On/off in Options > Game > Atla Opening. Single player only. |
 | [Beyond the Walls](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beyond-the-Walls.zip) | 0.21.1 | Secret Backrooms dungeon: after reaching the Sun and Moon Temple, pushing into a wall can noclip you out of the world. Needs More Dungeons. |
+| [Celestial Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Celestial-Terra.zip) | 0.4.4 | A living sky over every town, worked out in real time: the hour's own colours, layered clouds, no two days quite the same. |
+| [Character Overhaul](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Character-Overhaul.zip) | 0.2 | Toan, Xiao, Goro, Ruby, Ungaga and Osmond remade round and smooth, with repainted faces, blinking and breathing. How they play is unchanged. |
 | [Chests (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Chests-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change what dungeon chests hold. |
 | [Companions of Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Companions-of-Terra.zip) | 1.14.1 | Pets: find their Atla in the dungeons, then they follow you, live in town, bond with you and help (dog, owl, hare, cat, fox and more), each arriving in its own cutscene. Needs HD Textures. |
 | [Dev Tools](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Dev-Tools.zip) | 0.19 | Testing aids for mod makers (jump to any dungeon floor, autosave in test runs). |
@@ -131,8 +134,11 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 | [Fishing Overhaul](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Fishing-Overhaul.zip) | 0.9.1 | Fishing becomes a real sport: hooked fish fight back (reel in, mind the tension), fish change with time of day, weather and season, rare legends per spot, and a Fish Guide (Triangle). |
 | [Game Fixes](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Game-Fixes.zip) | 0.1 | Fixes crashes in the port itself: falling in a dungeon no longer crashes to the desktop. |
 | [Georama Plus](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Georama-Plus.zip) | 0.3 | A friendlier Georama: build with the mouse, plus new parts (fishing buildings in Matataki, an Aquarium, Bait Shop and Tackle Shed in Queens). |
+| [Green Cloud](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Green-Cloud.zip) | 1.0.2 | A herb-growing business beside the main story, with made-up strains and silly effects. Needs HD Texture Loader. |
 | [HD Texture Loader](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/HD-Texture-Loader.zip) | 1.0 | The small engine change that lets the game load bigger texture pictures. Needed by HD Textures, Remastered Textures, Model Swap, Companions of Terra and others. |
+| [Holstered Weapons](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Holstered-Weapons.zip) | 0.2.0 | The weapon you aren't using is on your character's back or belt. Off, Back or Belt for each character in Options > Display. |
 | [Instruments](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Instruments.zip) | 0.5.3 | Play along with the music on the game's own instruments (controller, keyboard or MIDI keyboard); Toan holds the instrument, and songs have effects on dungeon floors. |
+| [Jiggle Physics](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Jiggle-Physics.zip) | 0.2.1 | Soft and hanging parts (ears, tails, hair, beards, capes, bells) wobble a little when their owner moves. |
 | [Model Swap](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Model-Swap.zip) | 0.3 | Content mod: any model in the game looks like a model you download. |
 | [Modern Camera](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Modern-Camera.zip) | 0.5 | Towns and houses: the camera turns all the way round (stick or mouse) and moves in closer instead of getting blocked by walls. |
 | [Modern Grass & Relief](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Modern-Grass-Relief.zip) | 1.7.1 | Grass, flowers and mushrooms grow on town ground and sway in the wind; ground textures get 3D relief. On by default. |
@@ -142,12 +148,17 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 | [More Dungeons](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/More-Dungeons.zip) | 0.3 | Framework that lets mods add dungeons beyond the game's seven. |
 | [More Options](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/More-Options.zip) | 0.1.2 | More settings in the Options menu: day banner style, separate music, ambience and sound effect volumes, and more. |
 | [Norune Farmyard](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Norune-Farmyard.zip) | 0.2 | A chicken pen with a rooster and three hens by the Mayor's airship in Norune. Needs Companions of Terra. |
+| [Open World](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Open-World.zip) | 1.1.1 | One land that every town stands in: walk or fly between them with no world map and no loading card. Needs Modern Movement and Ride Dran. |
 | [Remastered World Map](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Remastered-World-Map.zip) | 0.5.2 | A newly drawn, detailed world map of Western Terra at 2048 px instead of the original blurry 512. |
+| [Ride Dran](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Ride-Dran.zip) | 1.0.1 | Once you have freed Dran he rests in Norune: climb on and fly him over the village. Needs Modern Movement. |
 | [Seasons](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Seasons.zip) | 0.5.2 | Spring, summer, autumn and winter turn with your play time; towns change colour and get snow. |
 | [Shader Packs (Iris-style)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Shader-Packs-Iris-style.zip) | 0.7 | Runs OptiFine/Iris shader packs: lighting, sun shadows, water reflections, sky. |
 | [Shops (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Shops-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change what shops sell. |
+| [Water Remaster](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Water-Remaster.zip) | 0.2.0 | Modern water everywhere: depth, reflections, sun glitter, foam along the shore and streaming falls, in the game's own colours. |
 | [Waving Cloth](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Waving-Cloth.zip) | 0.2 | Cloth hanging on the town's houses (Norune's banner, Gaffer's Buggy covers) waves in the wind. |
+| [Weapon Remaster](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Weapon-Remaster.zip) | 1.0 | Every weapon of all six heroes modelled again by hand, in the same shapes, colours and sizes. How they play is unchanged. |
 | [Weather](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Weather.zip) | 0.4.1 | Dynamic weather in the towns: clouds, rain, thunderstorms, snow with Seasons, sandstorms in Muska Lacka, building and clearing on their own. |
+| [World Restoration](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/World-Restoration.zip) | 0.2 | Completes the towns' outsides beyond what the game's camera showed, starting with Queens' walls, harbour and lighthouse. Single player only. |
 
 ## HD and Remastered Textures (big downloads)
 
