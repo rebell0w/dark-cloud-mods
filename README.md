@@ -119,6 +119,7 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 
 | Mod | Version | What it does |
 |---|---|---|
+| [Beta Atla Scene](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beta-Atla-Scene.zip) | 0.1 | Opening an Atla plays the longer scene from the game's beta. On/off in Options > Game > Atla Opening. Single player only. |
 | [Beyond the Walls](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beyond-the-Walls.zip) | 0.21.1 | Secret Backrooms dungeon: after reaching the Sun and Moon Temple, pushing into a wall can noclip you out of the world. Needs More Dungeons. |
 | [Chests (Creation Kit)](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Chests-Creation-Kit.zip) | 1.0 | Lets Creation Kit projects change what dungeon chests hold. |
 | [Companions of Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Companions-of-Terra.zip) | 1.14.1 | Pets: find their Atla in the dungeons, then they follow you, live in town, bond with you and help (dog, owl, hare, cat, fox and more), each arriving in its own cutscene. Needs HD Textures. |
