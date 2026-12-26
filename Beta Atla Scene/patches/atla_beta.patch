@@ -1,0 +1,328 @@
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -93,4 +93,5 @@
+     int floor_shadow = 50;
+     int boss_shadow = 50;
++    bool atla_beta = true; /**< game.atla_opening: true plays the beta's longer scene when Toan opens an Atla (Beta Atla Scene mod). */
+ 
+     Config() {
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -432,4 +432,7 @@
+         return ReadBool(value, config.swap_keeps_lock_on);
+     }
++    if (name == "game.atla_opening") {
++        return ReadChoice(value, "original", "beta", config.atla_beta);
++    }
+     if (name == "game.autosave") {
+         return ReadBool(value, config.autosave);
+@@ -738,4 +741,5 @@
+     root["game"]["swap_keeps_lock_on"] = config.swap_keeps_lock_on;
+     root["game"]["autosave"] = config.autosave;
++    root["game"]["atla_opening"] = config.atla_beta ? "beta" : "original";
+     root["game"]["text_wipe"] = config.text_wipe;
+     root["game"]["language"] = std::string(kLanguageNames[config.language >= 2 && config.language <= 6 ? config.language : 0]);
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -615,4 +615,7 @@
+     OnOffRow<&Config::element_quick_select>("game.element_quick_select", "Element Quick Select",
+                                             "\"Element Quick Select\"\nD-pad Up in a dungeon\npicks the element."),
++    NamedRow<&Config::atla_beta>("game.atla_opening", "Atla Opening",
++                                 "\"Atla Opening\"\nOriginal: the game's.\nBeta: the longer scene\nfrom the beta.",
++                                 "Original|Beta"),
+     OnOffRow<&Config::swap_keeps_lock_on>("game.swap_keeps_lock_on", "Swap Keeps Lock-On",
+                                           "\"Swap Keeps Lock-On\"\nSwitching characters\nkeeps the enemy\nlocked on."),
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -2355,4 +2355,6 @@
+ 
+     if (atraGetStatus != 0 && atraShortGetType != 0) {
++        void AtlaBetaDraw(); // Beta Atla Scene mod, game/atla_beta.cpp
++        AtlaBetaDraw();
+         TexManager.ReloadTexture(Vif1Packet, 0x1C);
+         shortAtraEffect.Draw();
+--- a/port/src/game/btitem.cpp
++++ b/port/src/game/btitem.cpp
+@@ -681,4 +681,10 @@
+ }
+ 
++// Beta Atla Scene mod, game/atla_beta.cpp: the beta's longer scene in place of this one, when the player has it on.
++bool  AtlaBetaRead();
++bool  AtlaBetaSetUp();
++float AtlaBetaLater();
++void  AtlaBetaStep();
++
+ /**
+  * Starts the short presentation for picking up an Atla.
+@@ -693,10 +699,12 @@
+     BtCashBuffer.used = 0;
+     StartReadBG();
+-    itemOpenItemChr = next_block();
+-    LoadFileBG("dun/mainchara/c01d_ex00.chr", reinterpret_cast<u_long128 *>(itemOpenItemChr), &size);
+-    BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
+-    shortAtraEffectPtr = next_block();
+-    LoadFileBG(BtAtraShortEffectFile, reinterpret_cast<u_long128 *>(shortAtraEffectPtr), &size);
+-    BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++    if (!AtlaBetaRead()) {
++        itemOpenItemChr = next_block();
++        LoadFileBG("dun/mainchara/c01d_ex00.chr", reinterpret_cast<u_long128 *>(itemOpenItemChr), &size);
++        BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++        shortAtraEffectPtr = next_block();
++        LoadFileBG(BtAtraShortEffectFile, reinterpret_cast<u_long128 *>(shortAtraEffectPtr), &size);
++        BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++    }
+     SndSPSeLoadBG(1, next_block(), &size);
+     BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
+@@ -720,7 +728,9 @@
+         case 0:
+             if (SndSPSeSyncBG() == 0 && ReadBGSync() == 0) {
+-                CharaMain.LoadPackData(itemOpenItemChr, "base2.cfg", &BtCashBuffer, &BtCashBuffer);
+                 BtActStatus.shadow_visible = false;
+-                shortAtraEffect.LoadPackData2(shortAtraEffectPtr, "info.cfg", &BtCashBuffer, 0x1C, &BtCashBuffer, 0);
++                if (!AtlaBetaSetUp()) {
++                    CharaMain.LoadPackData(itemOpenItemChr, "base2.cfg", &BtCashBuffer, &BtCashBuffer);
++                    shortAtraEffect.LoadPackData2(shortAtraEffectPtr, "info.cfg", &BtCashBuffer, 0x1C, &BtCashBuffer, 0);
++                }
+                 SetMIniMapStatus(0);
+                 iventInfo = DNG_EVENT_NONE;
+@@ -753,4 +763,5 @@
+                 NowCamera__3->FollowOff();
+                 shortAtraEffect.SetMotionCamera(NowCamera__3);
++                AtlaBetaStep();
+                 BtGetAtraBoll_Sled++;
+             }
+@@ -759,7 +770,9 @@
+             break;
+         case 1: {
+-            float pose_time = CharaMain.GetNowTime();
+-
+-            if (!(pose_time < 129.0f) && pose_time <= 130.0f) {
++            AtlaBetaStep();
++            const float later = AtlaBetaLater(); // the frames the beta's scene goes on for past this one's end
++            float       pose_time = CharaMain.GetNowTime();
++
++            if (!(pose_time < 129.0f + later) && pose_time <= 130.0f + later) {
+                 BtActStatus.motion_no = 0x2F;
+             }
+@@ -775,5 +788,5 @@
+             }
+ 
+-            if (!(shortAtraEffect.motion_type.state.time < 129.5f)) {
++            if (!(shortAtraEffect.motion_type.state.time < 129.5f + later)) {
+                 AtraGetMes(map_no, BtAtraGetID, 0x28);
+                 atraGetStatus = 2;
+--- /dev/null
++++ b/port/src/game/atla_beta.cpp
+@@ -0,0 +1,212 @@
++// Beta Atla Scene mod: the scene the beta played when Toan opens an Atla. The disc still has all of it and the game reads none:
++// Toan's motion (c01atr.mot in dun/mainchara/_c01d.chr), the opening ball (atr.mot) and the light with its camera path
++// (atreffe.mds and .mot in dun/pack/main00.pac, atreffe.img in dun/etc). btitem.cpp's pickup plays it; Options > Game > Atla Opening.
++#include "common.h"
++
++#include <algorithm>
++#include <cstring>
++#include <string_view>
++
++#include "boxvu0.hpp"
++#include "btitem.hpp"
++#include "btmisc.hpp"
++#include "camerafollow.hpp"
++#include "character.hpp"
++#include "collision.hpp"
++#include "dataalloc.hpp"
++#include "dataread.hpp"
++#include "dataset.hpp"
++#include "dun/gameloop.hpp"
++#include "dungeonmap.hpp"
++#include "dungeonparts.hpp"
++#include "frame.hpp"
++#include "framevu1.hpp"
++#include "gamepad.hpp"
++#include "gameutil.hpp"
++#include "mglib.hpp"
++#include "motionmodel.hpp"
++#include "platform/config.hpp"
++#include "texture.hpp"
++
++namespace dc::game {
++
++namespace {
++
++constexpr int kEffectBlock = 0x1C; // the texture block the game's own Atla effect uses
++constexpr int kBallBlock = 0x16;   // the floating Atla's
++constexpr float kLastFrame = 208.9f; // two steps before the pickup sees the end, so the last pose and view are drawn
++
++// The numbers the pickup plays: Toan's 0x2E, then 0x2F holds his last pose. 0.45 is the beta's own speed for him.
++constexpr std::string_view kToanConfig = "MOTION 5, \"c01atr.mot\", \"c01atr.bbp\", \"c01atr.wgt\"\nKEY_START 46\n"
++                                         "KEY 2, 210, 0.45,\nKEY 210, 210, 0.45,\nMOTION_END\n";
++constexpr std::string_view kEffectConfig = "MODEL \"atreffe.mds\"\nMOTION 0, \"atreffe.mot\", \"\", \"\"\nKEY_START 0\n"
++                                           "KEY 2, 210, 0.45,\nMOTION_END\n";
++// Members of those two packs that nothing here reads: the configs above go in their place.
++constexpr char kToanConfigName[] = "base.cfg";
++constexpr char kEffectConfigName[] = "kara06.mds";
++
++bool         playing;
++u_int       *toan_pack;
++u_int       *effect_pack;
++u_int       *effect_image;
++CMotionModel ball;
++float        camera_share; // how much of the way out to its own place the camera is
++MOTION_INFO  ball_info[2] = {{.start = 2, .end = 221, .speed = 0.0f, .unk_0C = 0}, {.start = -1, .end = -1, .speed = -1.0f, .unk_0C = 0}};
++
++u_int *At(int quads) {
++    return reinterpret_cast<u_int *>(&BtCashBuffer.base[static_cast<std::ptrdiff_t>(quads) * 16]);
++}
++
++u_int *Read(const char *path) {
++    int    size = 0;
++    u_int *file = At(BtCashBuffer.used);
++    if (LoadFileBG(const_cast<char *>(path), reinterpret_cast<u_long128 *>(file), &size) == 0) {
++        return nullptr;
++    }
++    BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++    return file;
++}
++
++bool PutConfig(u_int *pack, const char *member, std::string_view text) {
++    int   size = 0;
++    auto *data = reinterpret_cast<char *>(GetPackFile(pack, const_cast<char *>(member), &size));
++    if (data == nullptr || static_cast<std::size_t>(size) < text.size()) {
++        return false;
++    }
++    std::memset(data, '\n', static_cast<std::size_t>(size));
++    std::memcpy(data, text.data(), text.size());
++    return true;
++}
++
++/** Brings the camera in front of a wall that stands between it and what it looks at; the beta's room was open all round. */
++void KeepOutOfWalls(CCamera *camera) {
++    constexpr float kGap = 3.0f;
++    sceVu0FVECTOR   ref, pos, way, middle, wall;
++    camera->GetRef(ref);
++    camera->GetPos(pos);
++    sceVu0SubVector(way, pos, ref);
++    const float distance = DistVector(pos, ref);
++    if (distance < kGap) {
++        return;
++    }
++    for (int i = 0; i < 3; i++) {
++        way[i] /= distance;
++        middle[i] = (pos[i] + ref[i]) / 2.0f;
++        pos[i] += way[i] * kGap; // a wall just behind the eye counts too
++    }
++    middle[3] = ref[3] = pos[3] = 1.0f;
++    WorkBuffer->used = 0;
++    auto     *polys = reinterpret_cast<CCPoly *>(WorkBuffer->Alloc(5000));
++    const int count = setCollisionData(NowDngMap, polys, middle, distance / 2.0f + kGap, 1.0f);
++    float     share = 1.0f;
++    if (CheckHit(polys, count, ref, pos, wall, 1, 4) >= 0) {
++        share = std::clamp((DistVector(wall, ref) - kGap) / distance, 0.0f, 1.0f);
++    }
++    camera_share = std::min(share, camera_share + 0.004f); // in at once, back out slowly
++    for (int i = 0; i < 3; i++) {
++        pos[i] = ref[i] + way[i] * distance * camera_share;
++    }
++    camera->SetPos(pos);
++}
++
++bool Has(u_int *pack, const char *member) {
++    return GetPackFile(pack, const_cast<char *>(member), nullptr) != nullptr;
++}
++
++/** Ends the pack read last before this member and gives the room back: Toan's motion is the first 7% of a 1.9 MB pack. */
++void KeepUpTo(u_int *pack, const char *member) {
++    constexpr int kHeader = 80;
++    auto         *data = reinterpret_cast<u_char *>(GetPackFile(pack, const_cast<char *>(member), nullptr));
++    if (data == nullptr || data - kHeader < reinterpret_cast<u_char *>(pack) || data >= reinterpret_cast<u_char *>(At(BtCashBuffer.used))) {
++        return; // not there, or a mod's own copy of it
++    }
++    std::memset(data - kHeader, 0, kHeader);
++    BtCashBuffer.used = static_cast<int>((data - BtCashBuffer.base + 63) / 64 * 4);
++}
++
++} // namespace
++
++/** Reads the beta's files; false leaves the pickup to the game's own scene (turned off, or a disc without them). */
++bool AtlaBetaRead() {
++    playing = false;
++    if (!dc::platform::ConfigGet().atla_beta) {
++        return false;
++    }
++    const int used = BtCashBuffer.used;
++    effect_pack = Read("dun/pack/main00.pac");
++    effect_image = Read("dun/etc/atreffe.img");
++    toan_pack = Read("dun/mainchara/_c01d.chr");
++    if (toan_pack != nullptr) {
++        KeepUpTo(toan_pack, "c01d.bbp");
++    }
++    playing = effect_pack != nullptr && effect_image != nullptr && toan_pack != nullptr && Has(effect_pack, "atr.mds") && Has(effect_pack, "atr.mot") &&
++              Has(effect_pack, "atreffe.mds") && Has(effect_pack, "atreffe.mot") && Has(toan_pack, "c01atr.mot") && Has(toan_pack, "c01atr.bbp") &&
++              Has(toan_pack, "c01atr.wgt") && PutConfig(toan_pack, kToanConfigName, kToanConfig) &&
++              PutConfig(effect_pack, kEffectConfigName, kEffectConfig);
++    if (!playing) {
++        BtCashBuffer.used = used;
++        StartReadBG();
++    }
++    return playing;
++}
++
++/** Makes Toan's motion, the light and the ball ready; false when the game's own scene plays. */
++bool AtlaBetaSetUp() {
++    if (!playing) {
++        return false;
++    }
++    camera_share = 1.0f;
++    CharaMain.LoadPackData(toan_pack, const_cast<char *>(kToanConfigName), &BtCashBuffer, &BtCashBuffer);
++    LOADTEXTURE_INFO2 images[2] = {};
++    images[0].name = reinterpret_cast<char *>(effect_image);
++    images[0].block_no = kEffectBlock;
++    TexManager.DeleteTextureBlock(kEffectBlock);
++    TexManager.LoadTextureBlockEX(kEffectBlock, images);
++    shortAtraEffect.LoadPackData2(effect_pack, const_cast<char *>(kEffectConfigName), &BtCashBuffer, kEffectBlock, &BtCashBuffer, 0);
++    ball.LoadPack(effect_pack, "atr", &BtCashBuffer, &BtCashBuffer, ball_info, 0);
++    return true;
++}
++
++/** How many frames later than the game's own scene (which ends at 130) the beta's ends. */
++float AtlaBetaLater() {
++    return playing ? 80.0f : 0.0f;
++}
++
++/** Moves the camera along the light's own path; Cross or Circle goes to the end, once the press that opened the Atla is over. */
++void AtlaBetaStep() {
++    if (!playing) {
++        return;
++    }
++    if (shortAtraEffect.motion_type.state.time >= 12.0f && GamePad.Down(PAD_CIRCLE | PAD_CROSS) != 0) {
++        int             index = 0;
++        tagMOTION_TYPE *toan = CharaMain.GetMotionParam(CharaMain.motion_no, &index, nullptr, nullptr, nullptr);
++        if (toan != nullptr) {
++            toan->state.time = kLastFrame;
++        }
++        shortAtraEffect.motion_type.state.time = kLastFrame;
++    }
++    setCameraPassData(static_cast<CFrameVu1 *>(shortAtraEffect.frame), NowCamera__3, const_cast<char *>("cam"), const_cast<char *>("int"));
++    KeepOutOfWalls(NowCamera__3);
++}
++
++/** Draws the ball, on the light's frame. */
++void AtlaBetaDraw() {
++    if (!playing || ball.frame == nullptr) {
++        return;
++    }
++    ball.motion.state.time = shortAtraEffect.motion_type.state.time;
++    ball.Step();
++    sceVu0FVECTOR place;
++    shortAtraEffect.GetPosition(place);
++    ball.frame->SetPosition(place);
++    TexManager.ReloadTexture(Vif1Packet, kBallBlock);
++    // The beta's ball shone: as bright on a dark floor as on a light one.
++    sceVu0FVECTOR ambient;
++    sceVu0FVECTOR glow = {200.0f, 165.0f, 100.0f, 128.0f};
++    MGGetAmbient(ambient);
++    MGSetAmbient(glow);
++    ball.Draw();
++    MGSetAmbient(ambient);
++}
++
++} // namespace dc::game

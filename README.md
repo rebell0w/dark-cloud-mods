@@ -101,6 +101,7 @@ A clip of what each mod does. Click one for the mod's own page with more clips a
 **Also in this repo** (nothing to film):
 
 - **[Model Swap](Model%20Swap/README.md)**: Any model in the game looks like a model you download: Toan, the party, monsters, villagers, weapons, furniture.
+- **[Beta Atla Scene](Beta%20Atla%20Scene)**: Opening an Atla plays the longer scene from the game's beta, still unused on your disc. Options > Game > Atla Opening switches it; single player only.
 - **[More Dungeons](More%20Dungeons)**: Framework that lets mods add dungeons beyond the game's seven (Beyond the Walls uses it).
 - **[More Dungeons Example](More%20Dungeons%20Example)**: A small test dungeon showing how More Dungeons works.
 - **[Dev Tools](Dev%20Tools)**: Testing aids for mod makers: an in-game console (warp, give, weather, free camera and more).
