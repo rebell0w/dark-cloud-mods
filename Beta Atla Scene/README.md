@@ -1,5 +1,7 @@
 # Beta Atla Scene
 
+<img src="../_media/beta-atla-scene/scene.webp" width="600">
+
 Opening an Atla plays the scene from the Dark Cloud beta instead of the short one.
 
 1. Turn on **Beta Atla Scene** in the Mod Manager and press **Build & Play**.

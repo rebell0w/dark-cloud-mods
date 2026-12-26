@@ -95,13 +95,72 @@ A clip of what each mod does. Click one for the mod's own page with more clips a
 <a href="More%20Options/README.md"><img src="_media/more-options/day-banner-option.webp" width="100%"></a><br>
 <b>More settings.</b> Pick how the new-day banner looks, and give music, ambience, effects, voices and enemies their own volume sliders. <a href="More%20Options/README.md">More</a>
 </td>
+<td width="50%" valign="top">
+<a href="Open%20World/README.md"><img src="_media/open-world/flight.webp" width="100%"></a><br>
+<b>One big world.</b> Every town stands in one land, laid out as the world map has it. Walk out of a gate and keep going, or fly over it all on Dran. <a href="Open%20World/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Ride%20Dran"><img src="_media/ride-dran/takeoff.webp" width="100%"></a><br>
+<b>Fly on Dran.</b> Once you have freed him, Dran rests in Norune. Climb up on his back and take off. <a href="Ride%20Dran">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Beta%20Atla%20Scene/README.md"><img src="_media/beta-atla-scene/scene.webp" width="100%"></a><br>
+<b>The beta's Atla scene.</b> Opening an Atla plays the longer scene from the game's beta. Options &gt; Game &gt; Atla Opening switches it. <a href="Beta%20Atla%20Scene/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Character%20Overhaul/README.md"><img src="_media/character-overhaul/heroes.webp" width="100%"></a><br>
+<b>The heroes, redrawn.</b> Toan, Xiao, Goro, Ruby, Ungaga and Osmond with round shapes and clean faces. They breathe, blink and glance about. <a href="Character%20Overhaul/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Weapon%20Remaster/README.md"><img src="_media/weapon-remaster/weapons.webp" width="100%"></a><br>
+<b>Every weapon, remodelled.</b> 112 weapons made again by hand, with real edges, wrapped grips, steel, gold and stone. How they play stays the same. <a href="Weapon%20Remaster/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Holstered%20Weapons/README.md"><img src="_media/holstered-weapons/stow.webp" width="100%"></a><br>
+<b>Weapons on the back or belt.</b> The weapon you aren't using hangs on your character. Off, Back or Belt for each one. <a href="Holstered%20Weapons/README.md">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="World%20Restoration/README.md"><img src="_media/world-restoration/queens.webp" width="100%"></a><br>
+<b>The towns, finished.</b> Behind the town's edge Queens now has its walls, its harbour and the old palace on the hill. <a href="World%20Restoration/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Water%20Remaster"><img src="_media/water-remaster/falls.webp" width="100%"></a><br>
+<b>Modern water.</b> It tints with depth, mirrors the banks and the sky, glitters in the sun and foams along the shore. <a href="Water%20Remaster">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Celestial%20Terra"><img src="_media/celestial-terra/night.webp" width="100%"></a><br>
+<b>A living sky.</b> Real sunsets, layered clouds, two moons, stars and shooting stars over every town. <a href="Celestial%20Terra">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Jiggle%20Physics"><img src="_media/jiggle-physics/genie.webp" width="100%"></a><br>
+<b>A little wobble.</b> The Dark Genie's belly, ears, tails, hair, beards and capes swing when their owner moves. <a href="Jiggle%20Physics">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="Avatars/README.md"><img src="_media/avatars/rosa.webp" width="100%"></a><br>
+<b>Your own people in town.</b> Make someone in the Avatar Creator, write what they say, and give them a home. Toan can wear their clothes too. <a href="Avatars/README.md">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="Green%20Cloud/README.md"><img src="_media/green-cloud/garden.webp" width="100%"></a><br>
+<b>A herb business.</b> Sage the merchant sets up by the gate. Grow, trade and work your way up, with made-up strains and silly effects. <a href="Green%20Cloud/README.md">More</a>
+</td>
 </tr>
 </table>
 
 **Also in this repo** (nothing to film):
 
 - **[Model Swap](Model%20Swap/README.md)**: Any model in the game looks like a model you download: Toan, the party, monsters, villagers, weapons, furniture.
-- **[Beta Atla Scene](Beta%20Atla%20Scene)**: Opening an Atla plays the longer scene from the game's beta, still unused on your disc. Options > Game > Atla Opening switches it; single player only.
 - **[More Dungeons](More%20Dungeons)**: Framework that lets mods add dungeons beyond the game's seven (Beyond the Walls uses it).
 - **[More Dungeons Example](More%20Dungeons%20Example)**: A small test dungeon showing how More Dungeons works.
 - **[Dev Tools](Dev%20Tools)**: Testing aids for mod makers: an in-game console (warp, give, weather, free camera and more).
