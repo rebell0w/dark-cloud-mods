@@ -1,5 +1,7 @@
 # Dark Cloud PC mods
 
+**[Join the Discord](https://discord.gg/QbbnSPR5p)** for help, news and people to play with.
+
 Mods for the Chronicle PC port of Dark Cloud. You need the game set up with the
 [Dark Cloud Mod Manager](https://github.com/rebell0w/dark-cloud-mod-manager) first.
 
