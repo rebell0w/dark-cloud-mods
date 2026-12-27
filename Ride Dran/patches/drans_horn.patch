@@ -1,0 +1,28 @@
+--- a/port/src/game/btitem.cpp
++++ b/port/src/game/btitem.cpp
+@@ -1361,5 +1361,5 @@
+     "ticket",
+     no_item_name,
+-    no_item_name,
++    "doranfue", // Ride Dran: Dran's Horn
+     no_item_name,
+     "keyhone",
+--- a/port/src/game/itemdata.cpp
++++ b/port/src/game/itemdata.cpp
+@@ -1488,3 +1488,3 @@
+     {ITEM_SORT_NONE,     0, 0x00000000, 0x0018, 0,   0,  0, ITEM_STACK_NEVER }, /* Sun Sword */
+-    {ITEM_SORT_NONE,     0, 0x00000000, 0x0000, 0,   0,  0, ITEM_STACK_NEVER }, /* no name */
++    {ITEM_SORT_KEY_ITEM, 0, 0x00000000, 0x0018, 0,   0,  0, ITEM_STACK_NEVER }, /* Dran's Horn (Ride Dran) */
+     {ITEM_SORT_NONE,     0, 0x00000000, 0x0000, 0,   0,  0, ITEM_STACK_NEVER }, /* no name */
+--- a/port/src/game/texture.cpp
++++ b/port/src/game/texture.cpp
+@@ -26,2 +26,3 @@
+ #include "dataalloc.hpp"
+ #include "dataread.hpp"
++#include "dran_ride.hpp" // Ride Dran
+@@ -602,4 +603,5 @@
+             psm = SCE_GS_PSMCT32;
+         }
++        dranride::PaintHorn(name, decoded); // Ride Dran
+         tbp = PortCreateTexture(decoded, PortTextureOwner::Manager, &cbp);
+     }

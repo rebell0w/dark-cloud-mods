@@ -5,6 +5,10 @@
 // shivers, where the boss's own (dun/monstor/c12a) only fights. He never runs into the town: a map of how high its
 // drawn models stand (ground, roofs, trees; `Town`) keeps him above whatever is under and ahead of him. Riding replaces
 // Toan's whole walking step (editloop.cpp MoveChara), so no talk, door, jump or fall happens in the air.
+// Dran's Horn is an item the original game has and never gives: Dran gives it before the first ride. Put on Toan in a town's
+// item menu, it calls Dran to him from wherever he is, to any town: down beside him, or on the wing where no ground is level.
+// A place chosen on the menu's world map while they fly is where he takes Toan (Carry): away over the land, and in over the
+// other town, where the player has him again. On foot the map is the game's own.
 // KZ_DRAN_LOG=1 prints what he does.
 #include "dran_ride.hpp"
 
@@ -18,6 +22,7 @@
 #include <numbers>
 #include <random>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <libvu0.h>
@@ -25,13 +30,17 @@
 #include "camerafollow.hpp"
 #include "character.hpp"
 #include "collision.hpp"
+#include "data/data_read.hpp"
 #include "dataalloc.hpp"
 #include "dataread.hpp"
+#include "dngstatusdata.hpp"
+#include "dungeon.h"
 #include "ebattle.hpp"
 #include "edit.hpp"
 #include "editground.hpp"
 #include "editloop.hpp"
 #include "editloop3.hpp"
+#include "editmapscript.hpp"
 #include "frame.hpp"
 #include "frameattr.hpp"
 #include "gamepad.hpp"
@@ -40,10 +49,14 @@
 #include "main.hpp"
 #include "mapparts.hpp"
 #include "mglib.hpp"
+#include "platform/png_image.hpp"
 #include "render/draw3d.hpp"
+#include "render/texture_registry.hpp"
+#include "runscript.hpp"
 #include "savedata.hpp"
 #include "snd.hpp"
 #include "sound_effect.h"
+#include "stockitem.hpp"
 #include "texture.hpp"
 #include "ui/framework.hpp"
 
@@ -88,7 +101,7 @@ constexpr int   kLetDown = 24; // frames he lies down before Toan jumps off
 constexpr int   kLiftFrames = 70;
 
 enum Posture { kStanding, kLying };
-enum Mode { kRest, kMount, kLift, kFly, kDescend, kDismount };
+enum Mode { kRest, kMount, kLift, kFly, kDescend, kDismount, kCome, kDepart, kArrive }; // kCome: to Toan, called with the horn; the last two: on the way to another place
 
 constexpr bool kCoop = false; // true in co-op (coop/): every copy must do the same on the same tick
 
@@ -103,6 +116,15 @@ struct Dran {
     float          from[3]{}, to[3]{}; // Toan's way on and off
     bool           near = false;       // Toan stands where he can climb on
     int            refuse = 0;         // frames left of "no room to land"
+    bool           gift = false;       // the horn was just given: its scene is to run
+    bool           blown = false;      // the horn was blown, the item menu is closing
+    bool           called = false;     // he comes to Toan, who gets on as he lands
+    float          face = 0;           // called: how he stands beside Toan
+    bool           hover = false;      // called: no level ground there, so he stays on the wing and Toan jumps up
+    int            bound = -1;         // the place chosen on the world map
+    bool           fading = false;     // leaving for it: the picture goes black
+    int            arrive = -1;        // the town he comes to with Toan
+    int            waited = 0;         // frames behind the black there
     int            look_rest = 0;      // frames since the player turned the camera
     float          saddle[3]{};        // where Toan sits
     bool           aboard[6]{};        // co-op: who sits behind him
@@ -244,7 +266,7 @@ bool ReadFrame(CFrame *frame) {
 
 // Keeps the map up to date, one part a frame: a part's model is there to read once the game has drawn it, and a part
 // Georama moved or took away starts the map again.
-void ReadTown() {
+void ReadTown(bool all = false) {
     const auto at = [](int i) -> CMapParts & { return i < 128 ? pEditGround->parts[i] : pEditGround->fixed_parts[i - 128]; };
     for (int i = 0; i < 192; i++) {
         const Scanned &was = s_town.part[i];
@@ -273,7 +295,7 @@ void ReadTown() {
                 now.frame = part.frame[0];
                 now.turn = part.rotation.y;
                 std::memcpy(now.pos, part.pos, sizeof(now.pos));
-                if (!kCoop) {
+                if (!kCoop && !all) {
                     return;
                 }
                 break;
@@ -453,7 +475,28 @@ void StepToan(const float at[3], float yaw, float pitch, float bank, int motion)
     toan->ClothStep(0);
 }
 
+// The camera round him: its angle, how far off and how high over what it looks at.
+void Film(float angle, float distance, float height) {
+    CCameraFollow *camera = EdMoveCharaInfo.camera;
+    camera->FollowOn();
+    camera->SetFollow(s.pos[0], s.pos[1] + 43.0f, s.pos[2]);
+    camera->SetAngleSoon(std::remainder(angle, 2.0f * kPi));
+    camera->SetDistance(distance);
+    camera->SetHeight(height);
+}
+
 void StepCamera() {
+    if (s.mode == kArrive) { // Glide sees to it
+        return;
+    }
+    if (s.mode == kDepart) { // round behind him and a little to the side, then left behind
+        CCameraFollow *camera = EdMoveCharaInfo.camera;
+        const float    side = std::remainder(camera->GetAngle() - s.yaw - kPi, 2.0f * kPi) < 0.0f ? -0.45f : 0.45f;
+        const float    round = std::remainder(s.yaw + kPi + side - camera->GetAngle(), 2.0f * kPi), late = std::max(0.0f, s.t - 40.0f);
+        Film(camera->GetAngle() + std::clamp(round * 0.035f, -0.05f, 0.05f), camera->GetDistance() + std::min(late * 0.06f, 5.0f),
+             camera->GetHeight() + (25.0f - camera->GetHeight()) * 0.03f);
+        return;
+    }
     const bool locked = EdMoveCharaInfo.key_lock != 0;
     if (s.mode == kMount || s.mode == kLift) {
         EdMoveCharaInfo.camera->AddHeight((70.0f - EdMoveCharaInfo.camera->GetHeight()) * 0.04f);
@@ -506,8 +549,9 @@ void Fly() {
     if (s.pos[1] + s.rise * 12.0f < low) {
         s.rise += (std::clamp((low - s.pos[1]) * 0.06f, 0.0f, 4.5f) - s.rise) * 0.15f;
     }
-    if (s.pos[1] + s.rise * 12.0f > high) {
-        s.rise += (std::clamp((high - s.pos[1]) * 0.05f, -kDive, 0.0f) - s.rise) * 0.15f;
+    const float ceiling = high > kSlab ? high : s.from[1] + kCeiling; // a town with no ground there: over where Toan got on
+    if (s.pos[1] + s.rise * 12.0f > ceiling) {
+        s.rise += (std::clamp((ceiling - s.pos[1]) * 0.05f, -kDive, 0.0f) - s.rise) * 0.15f;
     }
     s.pos[1] = std::max(s.pos[1] + s.rise, TopAround(s.pos[0], s.pos[2], kCell) + 3.0f);
 
@@ -521,6 +565,7 @@ void Fly() {
     if (!locked && EdPadDown(PAD_SQUARE, 1) != 0) {
         float ground = 0.0f;
         if (CanLand(s.pos[0], s.pos[2], s.yaw, ground, s.to)) {
+            s.refuse = 0;
             Enter(kDescend);
         } else {
             s.refuse = 120;
@@ -532,6 +577,68 @@ void Fly() {
 void Level(float by) {
     s.pitch -= s.pitch * by;
     s.bank -= s.bank * by;
+}
+
+// ---- Dran's Horn --------------------------------------------------------------------------------------------------
+// Not in co-op: he has one place there, the same on every copy.
+
+bool HasHorn() { return SaveData->GetDngStatus()->SearchItemIndexNo(kHorn) >= 0 || SaveData->GetStockItem()->SearchItem(kHorn) != 0; }
+
+// The way the player looks at Toan.
+float Look() {
+    sceVu0FVECTOR eye{};
+    EdMoveCharaInfo.camera->GetPos(eye);
+    return std::atan2(Chara->pos[0] - eye[0], Chara->pos[2] - eye[2]);
+}
+
+// Where he comes down with Toan at his side (s.to, s.face): beyond Toan as the player looks, else as near to that as there is room.
+bool Meet() {
+    if (static_cast<CMainChara *>(Chara)->move_info.landed == 0) {
+        return false;
+    }
+    const float look = Look();
+    for (int i = 0; i < 16; i++) {
+        const float a = look + (i % 2 != 0 ? 1.0f : -1.0f) * static_cast<float>((i + 1) / 2) * kPi / 8.0f;
+        const float x = Chara->pos[0] + kAside * std::sin(a), z = Chara->pos[2] + kAside * std::cos(a);
+        float       ground = 0.0f, step[3];
+        if (CanLand(x, z, a + kPi / 2.0f, ground, step) && std::fabs(ground - Chara->pos[1]) < 10.0f) {
+            s.to[0] = x, s.to[1] = ground, s.to[2] = z, s.face = a + kPi / 2.0f;
+            s.hover = false;
+            return true;
+        }
+    }
+    constexpr float kUp = 40.0f; // as high as Toan jumps up to him
+    float           best = Chara->pos[1] + kUp;
+    s.hover = false;
+    for (int i = 0; i < 16; i++) { // a hillside, a wood: where the least stands in his way
+        const float a = look + i * kPi / 8.0f, x = Chara->pos[0] + kAside * std::sin(a), z = Chara->pos[2] + kAside * std::cos(a);
+        if (const float top = TopAround(x, z, kCell) + 6.0f; top > kSlab && top < best) {
+            best = top;
+            s.to[0] = x, s.to[1] = std::max(top, Chara->pos[1]), s.to[2] = z, s.face = a + kPi / 2.0f;
+            s.hover = true;
+        }
+    }
+    return s.hover;
+}
+
+// Flies him down to s.to; the towns' roofs stay under him.
+void Come() {
+    const float dx = s.to[0] - s.pos[0], dz = s.to[2] - s.pos[2], left = std::hypot(dx, dz);
+    const float turn = std::remainder((left > 30.0f ? std::atan2(dx, dz) : s.face) - s.yaw, 2.0f * kPi);
+    s.yaw += std::clamp(turn * 0.08f, -0.06f, 0.06f);
+    s.speed += (std::clamp(left * 0.05f, 1.2f, kBoost) - s.speed) * 0.08f;
+    if (left > 0.01f) {
+        const float go = std::min(1.0f, s.speed / left);
+        s.pos[0] += dx * go, s.pos[2] += dz * go;
+    }
+    const float over = std::max(s.to[1] + 30.0f + std::min(left * 0.4f, 200.0f), TopAround(s.pos[0], s.pos[2], kFootprint) + kClear);
+    s.pos[1] += (over - s.pos[1]) * 0.05f;
+    body.chara.SetMotion(kFlap, 0, 0.25f);
+    Level(0.1f);
+    if (left < 1.0f && std::fabs(turn) < 0.1f) {
+        s.rise = 0.0f;
+        Enter(kDescend);
+    }
 }
 
 // What he does with himself: he stands breathing, now and then shivers his fur or rears up for a roar, and lies down
@@ -588,6 +695,142 @@ bool LoadBody() {
     body.chara.frame->SetAttr(attr, 1, 4);
     body.chara.SetScale(kScale, kScale, kScale);
     return body.loaded = true;
+}
+
+// The horn was blown and the menu is shut.
+void Call() {
+    if (Log()) {
+        std::fprintf(stderr, "dran: the horn at %.0f %.0f %.0f, top %.0f\n", Chara->pos[0], Chara->pos[1], Chara->pos[2], Top(Chara->pos[0], Chara->pos[2]));
+    }
+    if ((!s.near && !Meet()) || (!body.loaded && !LoadBody())) {
+        s.refuse = 120;
+        SndSePlay(SE_HIT_NO_DAMAGE, -1, 0);
+        return;
+    }
+    std::copy_n(Chara->pos, 3, s.from);
+    s.speed = s.rise = 0.0f;
+    s.look_rest = 0;
+    s.bound = -1;
+    if (s.near) {
+        s.hover = false;
+        Enter(kMount);
+        return;
+    }
+    SitMotions(static_cast<CMainChara *>(Chara));
+    // From where he rests, or from ahead of the player: never farther than he flies in a few seconds.
+    constexpr float kFar = 500.0f, kHigh = 180.0f;
+    const float     dx = s.pos[0] - s.to[0], dz = s.pos[2] - s.to[2];
+    if (!s.placed || std::hypot(dx, dz) > kFar) {
+        const float way = s.placed ? std::atan2(dx, dz) : Look() + 0.5f;
+        s.pos[0] = s.to[0] + kFar * std::sin(way), s.pos[2] = s.to[2] + kFar * std::cos(way);
+        s.pos[1] = std::max(s.to[1] + kHigh, TopAround(s.pos[0], s.pos[2], kFootprint) + kClear);
+        s.yaw = std::remainder(way + kPi, 2.0f * kPi), s.pitch = s.bank = 0.0f;
+    }
+    if (!s.loaded) {
+        s.motion = -1; // a model just read
+    }
+    s.loaded = s.placed = s.called = true;
+    Enter(kCome);
+}
+
+// ---- To another place on the map ------------------------------------------------------------------------------------
+
+void Black(int frames) { EdFadeIn(frames, 0.0f, 0.0f, 0.0f); } // under 0: black till it is called again
+
+// Up and away, the camera falling behind him. Cross goes on at once.
+void Depart() {
+    if (s.t == 1) {
+        s.fading = false;
+    }
+    s.speed += (9.0f - s.speed) * 0.025f;
+    s.rise += (2.6f - s.rise) * 0.03f;
+    s.pos[0] += std::sin(s.yaw) * s.speed, s.pos[2] += std::cos(s.yaw) * s.speed;
+    s.pos[1] = std::max(s.pos[1] + s.rise, TopAround(s.pos[0], s.pos[2], 2.0f * kCell) + kClear);
+    s.bank -= s.bank * 0.06f;
+    s.pitch += (-0.3f - s.pitch) * 0.04f;
+    body.chara.SetMotion(kFlap, 0, 0.32f);
+    if (!s.fading && (s.t > 150 || (s.t > 10 && EdPadDown(PAD_CROSS, 1) != 0))) {
+        s.fading = true;
+        EdFadeOut(45, 0.0f, 0.0f, 0.0f);
+    }
+}
+
+// In a glide to over the place where they can get down (s.to), the camera coming round from ahead of him to behind.
+constexpr float kGlide = 760.0f;
+
+void Glide() {
+    const float left = std::hypot(s.to[0] - s.pos[0], s.to[2] - s.pos[2]);
+    const bool  skip = s.t > 10 && EdPadDown(PAD_CROSS, 1) != 0;
+    const float go = skip ? left : std::min(left, std::clamp(left * 0.025f, 1.0f, 5.0f));
+    s.speed = go;
+    s.pos[0] += std::sin(s.yaw) * go, s.pos[2] += std::cos(s.yaw) * go;
+    const float f = 1.0f - (left - go) / kGlide;
+    const float over = std::max(s.to[1] + 75.0f + 200.0f * (1.0f - f), TopAround(s.pos[0], s.pos[2], kFootprint) + kClear);
+    const float was = s.pos[1];
+    s.pos[1] += (over - s.pos[1]) * (skip ? 1.0f : 0.06f);
+    s.pitch += (std::clamp((was - s.pos[1]) * 0.12f, -0.3f, 0.3f) - s.pitch) * 0.06f;
+    body.chara.SetMotion(kFlap, 0, 0.2f);
+    const float round = f * f * (3.0f - 2.0f * f);
+    Film(s.yaw + 0.5f + (kPi - 0.5f) * round, 260.0f - 95.0f * round, 10.0f + 60.0f * round);
+    if (left - go < 1.0f) {
+        s.pos[0] = s.to[0], s.pos[2] = s.to[2]; // still, right over it: Square lands there
+        s.speed = s.rise = 0.0f;
+        s.look_rest = 0;
+        Enter(kFly);
+    }
+}
+
+// Come to the town, behind the black: once it lets Toan walk, he is on Dran's back on the way in, to the nearest place with
+// room to land ahead of where the town put him. A town with none, or with a scene to show, has him on foot as it always does.
+void Arrive() {
+    constexpr int kSettled = 12, kPatience = 90, kScene = 35; // towns let him walk by frame 12; one still busy at 35 has a scene to show
+    const auto    leave = [] {
+        if (Log()) {
+            std::fprintf(stderr, "dran: to %d on foot after %d frames\n", MapNo, s.waited);
+        }
+        s.arrive = -1;
+        Black(30);
+    };
+    if (MapNo != s.arrive || EdInteriorFlag != 0 || pEditGround == nullptr || Chara == nullptr || ++s.waited > (GameMode == ED_MODE_EVENT ? kScene : kPatience) || (!body.loaded && !LoadBody())) {
+        return leave();
+    }
+    Black(-1);
+    ReadTown(true);
+    if (GameMode != ED_MODE_WALK || loop_counter < kSettled || static_cast<CMainChara *>(Chara)->move_info.landed == 0) {
+        return;
+    }
+    EdMoveCharaInfo.camera = &MainCamera;
+    const float yaw = Chara->rotation.y;
+    float       step[3], ground = 0.0f;
+    bool        room = false;
+    for (float far = 60.0f; far <= 480.0f && !room; far += 30.0f) {
+        for (int i = 0; i < 9 && !room; i++) { // ahead of him, to a right angle on each side
+            const float a = yaw + (i % 2 != 0 ? 1.0f : -1.0f) * static_cast<float>((i + 1) / 2) * kPi / 8.0f;
+            const float x = Chara->pos[0] + far * std::sin(a), z = Chara->pos[2] + far * std::cos(a);
+            if ((room = CanLand(x, z, yaw, ground, step))) {
+                s.to[0] = x, s.to[1] = ground, s.to[2] = z;
+            }
+        }
+    }
+    if (!room) {
+        return s.waited > kPatience / 2 ? leave() : void(); // some of the town may not have been read yet
+    }
+    if (Log()) {
+        std::fprintf(stderr, "dran: in over %d after %d frames, from %.0f %.0f to %.0f %.0f\n", MapNo, s.waited, Chara->pos[0], Chara->pos[2], s.to[0], s.to[2]);
+    }
+    s.arrive = s.bound = -1;
+    s.hover = s.called = false;
+    SitMotions(static_cast<CMainChara *>(Chara));
+    std::copy_n(Chara->pos, 3, s.from);
+    s.yaw = yaw, s.pitch = s.bank = s.rise = s.speed = 0.0f;
+    s.pos[0] = s.to[0] - kGlide * std::sin(yaw), s.pos[2] = s.to[2] - kGlide * std::cos(yaw);
+    s.pos[1] = std::max(s.to[1] + 275.0f, TopAround(s.pos[0], s.pos[2], kFootprint) + kClear);
+    s.motion = -1;
+    s.loaded = s.placed = true;
+    Enter(kArrive);
+    Film(yaw + 0.5f, 260.0f, 10.0f);
+    MainCamera.Step(-1);
+    Black(50);
 }
 
 } // namespace
@@ -690,6 +933,12 @@ void TownLoad() {
 }
 
 void TownStep() {
+    if (s.arrive >= 0) {
+        Arrive();
+    }
+    if (!kCoop && !s.loaded && EdInteriorFlag == 0 && pEditGround != nullptr && HasHorn()) { // a town he may be called to
+        ReadTown();
+    }
     if (!s.loaded || EdInteriorFlag != 0 || pEditGround == nullptr || Chara == nullptr) {
         return;
     }
@@ -741,7 +990,38 @@ void TownStep() {
     }
 }
 
+void Blow() { s.blown = true; }
+
+bool Blown() { return s.blown; }
+
+bool Gives() { return std::exchange(s.gift, false); }
+
+bool Scene() { return s.mode == kDepart || s.mode == kArrive; }
+
+bool Carry(int map) {
+    if (kCoop || (s.mode != kMount && s.mode != kLift && s.mode != kFly) || map == MapNo) {
+        return false; // the game's own way there
+    }
+    s.bound = map;
+    return true;
+}
+
+int Leaves() {
+    if (s.mode != kDepart || !s.fading || EdFadeOutCheck() == 0 || s.bound < 0) {
+        return -1;
+    }
+    s.arrive = s.bound < DUNGEON_MAP_BASE ? s.bound : -1;
+    s.waited = 0;
+    return std::exchange(s.bound, -1);
+}
+
 bool Ride() {
+    if (s.mode == kRest && s.refuse > 0) {
+        s.refuse--;
+    }
+    if (std::exchange(s.blown, false) && s.mode == kRest) {
+        Call();
+    }
     if (!s.placed || EdMoveCharaInfo.fishing != 0 || (!body.loaded && !LoadBody())) {
         return false;
     }
@@ -749,19 +1029,27 @@ bool Ride() {
         if (!s.near || EdMoveCharaInfo.key_lock != 0 || EdMoveCharaInfo.acted || EdCheckViewMode() != 0 || EdPadDown(PAD_CROSS, 1) == 0) {
             return false;
         }
+        if (!kCoop && !HasHorn()) { // before the first ride
+            EdGetItem(kHorn, 1, 0);
+            EventScriptSetItemGet(kHorn);
+            s.gift = EdCheckItemOver() == 0; // a full bag: the game's menu to throw something away comes instead
+            return true;
+        }
         std::copy_n(Chara->pos, 3, s.from);
         s.speed = s.rise = 0.0f;
         s.look_rest = 0;
+        s.bound = -1;
         Enter(kMount);
     }
     s.t++;
     TakePose();
-    const float ground = Top(s.pos[0], s.pos[2]);
+    const float ground = s.hover ? s.to[1] : Top(s.pos[0], s.pos[2]);
     switch (s.mode) {
     case kMount: // he lies down for him
         body.chara.SetScale(kScale, kScale, kScale);
-        body.chara.SetMotion(kLie, 0);
+        s.hover ? body.chara.SetMotion(kFlap, 0, 0.22f) : body.chara.SetMotion(kLie, 0);
         if (s.t >= kMountFrames) {
+            s.hover = false;
             Enter(kLift);
         }
         break;
@@ -777,6 +1065,18 @@ bool Ride() {
         break;
     case kFly:
         Fly();
+        if (s.bound >= 0 && s.mode == kFly) {
+            Enter(kDepart);
+        }
+        break;
+    case kDepart:
+        Depart();
+        break;
+    case kArrive:
+        Glide();
+        break;
+    case kCome:
+        Come();
         break;
     case kDescend: {
         const float left = s.pos[1] - ground;
@@ -787,10 +1087,12 @@ bool Ride() {
         Level(0.08f);
         if (s.pos[1] <= ground) {
             float floor = ground;
-            Floor(s.pos[0], ground, s.pos[2], floor);
+            if (!s.hover) {
+                Floor(s.pos[0], ground, s.pos[2], floor);
+            }
             s.pos[1] = floor;
             s.down = 0;
-            Enter(kDismount);
+            Enter(std::exchange(s.called, false) ? kMount : kDismount);
         }
         break;
     }
@@ -812,7 +1114,7 @@ bool Ride() {
     }
     Place();
     StepPose();
-    if (s.mode == kFly || s.mode == kLift || s.mode == kDescend) { // a wing beat each time the flap comes round
+    if (s.mode == kFly || s.mode == kLift || s.mode == kDescend || s.mode == kCome || s.hover || Scene()) { // a wing beat each time the flap comes round
         const float now = body.chara.GetNowTime();
         if (now < s.beat) {
             SndSePlay(SE_THROW, -1, 0);
@@ -866,6 +1168,10 @@ bool Ride() {
             Enter(kRest);
             s.posture = kLying, s.act = kLie, s.wait = 90; // he gets up again once Toan is clear
         }
+    } else if (s.mode == kCome || (s.mode == kDescend && s.called)) { // he waits, looking at him come
+        const float now = Chara->rotation.y;
+        StepToan(s.from, now + std::remainder(facing(s.from, s.pos) - now, 2.0f * kPi) * 0.1f, 0.0f, 0.0f, kStill);
+        return true; // and the camera stays with him
     } else {
         StepToan(saddle, heading, s.pitch, s.bank, kSitLoop);
     }
@@ -955,19 +1261,64 @@ void TownDraw() {
 }
 
 void HintDraw() {
-    if (!s.placed || !Mine()) {
+    if ((!s.placed && s.refuse == 0) || !Mine() || GameMode != ED_MODE_WALK) {
+        return;
+    }
+    if (Scene()) { // a film's black bars
+        constexpr int kBar = 26, kWide = 0x2800;
+        MGFillBox(CRect_i_(0, 0, kWide, kBar * 16), 0, 0, 0, 0x80);
+        MGFillBox(CRect_i_(0, (SCREEN_HALF_HEIGHT - kBar) * 16, kWide, kBar * 16), 0, 0, 0, 0x80);
         return;
     }
     const char *key = nullptr, *text = nullptr;
-    if (s.mode == kRest && s.near) {
-        key = "dran.mount", text = "{cross} Ride Dran";
-    } else if (s.mode == kFly && s.refuse > 0) {
+    if ((s.mode == kFly || s.mode == kRest) && s.refuse > 0) {
         key = "dran.no_room", text = "No room to land here";
+    } else if (s.mode == kRest && s.near && !kCoop && !HasHorn()) {
+        key = "dran.gift", text = "{cross} Dran has something for you";
+    } else if (s.mode == kRest && s.near) {
+        key = "dran.mount", text = "{cross} Ride Dran";
     } else if (s.mode == kLift || (s.mode == kFly && s.t < 300)) {
         key = "dran.fly", text = "{cross} Climb   {circle} Descend   {r1} Boost   {square} Land";
     }
     if (text != nullptr) {
         ui::Label(localize::LocalizeText(key, text), ui::ColorWhite, ui::Alignment::Center, true, 0.7f).Draw(320, 392, 0x78);
+    }
+}
+
+// Painted here, not a changed sheet: another mod's sheet, of any size, gets the horn too.
+void PaintHorn(std::string_view name, render::PortDecodedTexture &sheet) {
+    constexpr unsigned kCellSize = 32, kColumn = 5, kRow = 10; // the horn's place holds only its number, 214
+    const unsigned     scale = sheet.width / 256;
+    if (name != "itemicon" || scale == 0 || sheet.height < (kRow + 1) * kCellSize * scale || sheet.format != gfx::TextureFormat::Rgba8 || sheet.levels.empty() ||
+        sheet.levels[0].size() < static_cast<std::size_t>(sheet.width) * sheet.height * 4) {
+        return;
+    }
+    int                       w = 0, h = 0;
+    std::vector<std::uint8_t> file, horn;
+    if (!data::DataReadReadFile("commenu/dran_horn.png", file) || !platform::PngDecodeRgba(file, w, h, horn)) {
+        return;
+    }
+    const auto at = [&](int x, int y, int c) { return x < 0 || y < 0 || x >= w || y >= h ? 0.0f : static_cast<float>(horn[(static_cast<std::size_t>(y) * w + x) * 4 + c]); };
+    const int  size = static_cast<int>(kCellSize * scale);
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            const float fx = (x + 0.5f) / scale - 0.5f - (static_cast<int>(kCellSize) - w) / 2, fy = (y + 0.5f) / scale - 0.5f - (static_cast<int>(kCellSize) - h) / 2;
+            const int   x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));
+            float       sum[4]{};
+            for (int k = 0; k < 4; k++) { // between its four nearest dots, each by how solid it is
+                const int   px = x0 + (k & 1), py = y0 + (k >> 1);
+                const float part = ((k & 1) != 0 ? fx - x0 : 1.0f - fx + x0) * ((k >> 1) != 0 ? fy - y0 : 1.0f - fy + y0) * at(px, py, 3);
+                for (int c = 0; c < 3; c++) {
+                    sum[c] += at(px, py, c) * part;
+                }
+                sum[3] += part;
+            }
+            std::uint8_t *out = &sheet.levels[0][((static_cast<std::size_t>(kRow) * size + y) * sheet.width + kColumn * size + x) * 4];
+            for (int c = 0; c < 3; c++) {
+                out[c] = static_cast<std::uint8_t>(sum[3] > 0.0f ? sum[c] / sum[3] + 0.5f : 0.0f);
+            }
+            out[3] = static_cast<std::uint8_t>(sum[3] + 0.5f);
+        }
     }
 }
 

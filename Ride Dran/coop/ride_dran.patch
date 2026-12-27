@@ -56,10 +56,10 @@
 +#include "coop/coop_camera.hpp"
 +#include "coop/netplay.hpp"
 +#include "coop/player_no.hpp"
+ #include "platform/png_image.hpp"
  #include "render/draw3d.hpp"
- #include "savedata.hpp"
 @@ -91,5 +94,5 @@
- enum Mode { kRest, kMount, kLift, kFly, kDescend, kDismount };
+ enum Mode { kRest, kMount, kLift, kFly, kDescend, kDismount, kCome, kDepart, kArrive }; // kCome: to Toan, called with the horn; the last two: on the way to another place
  
 -constexpr bool kCoop = false; // true in co-op (coop/): every copy must do the same on the same tick
 +constexpr bool kCoop = true;  // true in co-op (coop/): every copy must do the same on the same tick

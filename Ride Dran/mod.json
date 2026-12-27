@@ -1,18 +1,22 @@
 {
   "id": "Ride Dran",
   "name": "Ride Dran",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "author": "rebel",
   "tags": [
     "gameplay"
   ],
   "chronicle": "9418a55",
   "multiplayer": "all",
+  "coop": [
+    "drans_horn.patch"
+  ],
   "requires": [
     "Modern Movement"
   ],
   "load_after": [
     "Companions of Terra"
   ],
-  "description": "Code mod. Once you have freed Dran in Divine Beast Cave, he rests in Norune. He stands and rests the way he does in the village's own scenes, and you can't walk through him. Walk up to him and press X: he lies down and Toan climbs up onto his back, then fly him over the village: the left stick steers, X climbs, Circle descends, R1 boosts, and Square lands wherever there is level ground with room for both of you. Houses, trees and hills never stop him: he rises over them by himself. With the Open World mod he carries you to every other town as well. In co-op your friends sit behind you. Needs Modern Movement and a rebuild (Build & Play)."
+  "save": "Dran's Horn is item 214, one of the original game's empty item numbers. Without the mod it stays in the bag as a nameless thing that does nothing, and it works again when the mod is back.",
+  "description": "Code mod. Once you have freed Dran in Divine Beast Cave, he rests in Norune. He stands and rests the way he does in the village's own scenes, and you can't walk through him. Walk up to him and press X: he lies down and Toan climbs up onto his back, then fly him over the village: the left stick steers, X climbs, Circle descends, R1 boosts, and Square lands wherever there is level ground with room for both of you. Houses, trees and hills never stop him: he rises over them by himself. With the Open World mod he carries you to every other town as well. Before the first ride he gives you Dran's Horn, an item the original game has but never hands out: put it on Toan in the item menu, in a town or out on the Open World mod's land, and Dran flies to you and you climb on; where no ground is level he stays in the air beside you and Toan jumps up. While you fly, choose a place on the menu's world map and Dran takes you there: you see him fly off and come in over the other town, then you have him again and land where you like (X goes on at once; places with no open ground, and dungeons, you enter on foot). On foot the world map works as it always does. The horn and the map flight are single player only for now. In co-op your friends sit behind you. Needs Modern Movement and a rebuild (Build & Play)."
 }

@@ -4,5 +4,5 @@
 !ps2:dc::game::dranride::(anonymous_namespace)::s_town
 !ps2:*dranride::*SitMotions(*)::arena
 !ps2:*dranride::*Floor(*)::polys
-!ps2:*dranride::*ReadTown()::next
+!ps2:*dranride::*ReadTown(*)::next
 !ps2:*dranride::*Log()::on
