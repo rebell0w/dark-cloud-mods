@@ -179,7 +179,7 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 | Mod | Version | What it does |
 |---|---|---|
 | [Avatars](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Avatars.zip) | 0.1.1 | The people you make in the Avatar Creator live in the towns, and Toan can wear their clothes, hair and colours. Single player only. |
-| [Beta Animations](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beta-Animations.zip) | 0.2 | Switching allies and opening an Atla play the light scenes from the game's beta. Each on/off in Options > Game. Single player only. Was called Beta Atla Scene. |
+| [Beta Animations](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beta-Animations.zip) | 0.3 | Switching allies and opening an Atla play the light scenes from the game's beta. Each on/off in Options > Game; the Select button can stay quick. Single player only. Was called Beta Atla Scene. |
 | [Beyond the Walls](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beyond-the-Walls.zip) | 0.21.3 | Secret Backrooms dungeon: after reaching the Sun and Moon Temple, pushing into a wall can noclip you out of the world. Needs More Dungeons. |
 | [Celestial Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Celestial-Terra.zip) | 0.4.4 | A living sky over every town, worked out in real time: the hour's own colours, layered clouds, no two days quite the same. |
 | [Character Overhaul](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Character-Overhaul.zip) | 0.2 | Toan, Xiao, Goro, Ruby, Ungaga and Osmond remade round and smooth, with repainted faces, blinking and breathing. How they play is unchanged. |

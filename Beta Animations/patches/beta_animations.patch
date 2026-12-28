@@ -4,37 +4,43 @@
      int floor_shadow = 50;
      int boss_shadow = 50;
 +    bool atla_beta = true; /**< game.atla_opening: true plays the beta's longer scene when Toan opens an Atla (Beta Animations mod). */
-+    bool ally_beta = true; /**< game.ally_switch: true plays the beta's scene when another ally steps in (Beta Animations mod). */
++    int ally_beta = 2; /**< game.ally_switch: the beta's scene when another ally steps in, 0 never, 1 from the Allies menu, 2 always (Beta Animations mod). */
  
      Config() {
 --- a/port/src/platform/config.cpp
 +++ b/port/src/platform/config.cpp
-@@ -432,4 +432,10 @@
+@@ -432,4 +432,15 @@
          return ReadBool(value, config.swap_keeps_lock_on);
      }
 +    if (name == "game.ally_switch") {
-+        return ReadChoice(value, "original", "beta", config.ally_beta);
++        const std::string choice = value.is_string() ? Lower(value.get<std::string>()) : "";
++        if (choice != "original" && choice != "menu" && choice != "beta") {
++            return false;
++        }
++        config.ally_beta = choice == "beta" ? 2 : choice == "menu" ? 1 : 0;
++        return true;
 +    }
 +    if (name == "game.atla_opening") {
 +        return ReadChoice(value, "original", "beta", config.atla_beta);
 +    }
      if (name == "game.autosave") {
          return ReadBool(value, config.autosave);
-@@ -738,4 +744,6 @@
+@@ -738,4 +749,6 @@
      root["game"]["swap_keeps_lock_on"] = config.swap_keeps_lock_on;
      root["game"]["autosave"] = config.autosave;
-+    root["game"]["ally_switch"] = config.ally_beta ? "beta" : "original";
++    root["game"]["ally_switch"] = config.ally_beta == 2 ? "beta" : config.ally_beta == 1 ? "menu" : "original";
 +    root["game"]["atla_opening"] = config.atla_beta ? "beta" : "original";
      root["game"]["text_wipe"] = config.text_wipe;
      root["game"]["language"] = std::string(kLanguageNames[config.language >= 2 && config.language <= 6 ? config.language : 0]);
 --- a/port/src/options/rows.cpp
 +++ b/port/src/options/rows.cpp
-@@ -615,4 +615,10 @@
+@@ -615,4 +615,11 @@
      OnOffRow<&Config::element_quick_select>("game.element_quick_select", "Element Quick Select",
                                              "\"Element Quick Select\"\nD-pad Up in a dungeon\npicks the element."),
-+    NamedRow<&Config::ally_beta>("game.ally_switch", "Ally Switch",
-+                                 "\"Ally Switch\"\nOriginal: the game's.\nBeta: the light scene\nfrom the beta.",
-+                                 "Original|Beta"),
++    SettingRow("game.ally_switch", "Ally Switch",
++               "\"Ally Switch\"\nBeta: the light scene.\nMenu Only: not with the\nSelect button.", Three,
++               [](const Config &config) { return config.ally_beta; }, [](Config &config, int choice) { config.ally_beta = choice; },
++               nullptr, "Original|Menu Only|Beta"),
 +    NamedRow<&Config::atla_beta>("game.atla_opening", "Atla Opening",
 +                                 "\"Atla Opening\"\nOriginal: the game's.\nBeta: the longer scene\nfrom the beta.",
 +                                 "Original|Beta"),
@@ -65,8 +71,8 @@
                          }
                      }
 +
-+                    bool AllyBetaRuns(int from); // Beta Animations mod, game/ally_beta.cpp
-+                    AllyBetaRuns(oldUnitNow);    // now, so that the new ally is not seen before the scene
++                    void AllyBetaStart(int from, int least); // Beta Animations mod, game/ally_beta.cpp
++                    AllyBetaStart(oldUnitNow, 1);            // now, so that the new ally is not seen before the scene
                  } else {
                      CWeaponFx.InitSet(NowWeapon->frame, "dcol0", "dcol1");
 @@ -2491,5 +2494,13 @@
@@ -74,10 +80,10 @@
              break;
 -        case GAME_TASK_CHARA_CHANGED:
 +        case GAME_TASK_CHARA_CHANGED: {
-+            bool AllyBetaRuns(int from); // Beta Animations mod
-+            bool AllyBetaPlaying();
-+            if (AllyBetaRuns(oldUnitNow)) {
-+                if (!AllyBetaPlaying()) {
++            bool AllyBetaPlaying(); // Beta Animations mod
++            bool AllyBetaStep();
++            if (AllyBetaPlaying()) {
++                if (!AllyBetaStep()) {
 +                    gameTask = GAME_TASK_PLAY;
 +                }
 +                break;
@@ -95,8 +101,8 @@
                      autoCamTrial();
 +
 +                    if (gameTask == GAME_TASK_CHARA_CHANGED) {
-+                        bool AllyBetaRuns(int from); // Beta Animations mod
-+                        AllyBetaRuns(oldUnitNow);
++                        void AllyBetaStart(int from, int least); // Beta Animations mod
++                        AllyBetaStart(oldUnitNow, 2);
 +                    }
                  }
              } else {
@@ -724,16 +730,17 @@
 +} // namespace
 +
 +/**
-+ * Plays the scene from the ally `from` to the one who was picked. True on each frame that it runs; false when the game's own
-+ * change is to play: turned off, or somebody fell and the next one steps in.
++ * Starts the scene from the ally `from` to the one who was picked, if the setting is at `least` this (1: picked in the menu, 2: with
++ * the quick switch). If not, or if somebody fell and the next one steps in, the game's own change plays.
 + */
-+bool AllyBetaRuns(int from) {
-+    if (tick < 0) {
-+        if (!dc::platform::ConfigGet().ally_beta || BtActStatus.swapped_on_death != 0 || from < 0 || from == UserStatus->cur_chara || UserStatus->hp[from] <= 0) {
-+            return false;
-+        }
++void AllyBetaStart(int from, int least) {
++    if (dc::platform::ConfigGet().ally_beta >= least && BtActStatus.swapped_on_death == 0 && from >= 0 && from != UserStatus->cur_chara && UserStatus->hp[from] > 0) {
 +        Start(from);
 +    }
++}
++
++/** One tick of the scene. False once it has ended: play goes on. */
++bool AllyBetaStep() {
 +    if (tick >= 12 && tick < end - kFade && GamePad.Down(PAD_CIRCLE | PAD_CROSS) != 0) {
 +        end = tick + kFade;
 +    }
@@ -755,7 +762,7 @@
 +    }
 +    if (tick == end) {
 +        Finish();
-+        return true;
++        return false;
 +    }
 +    MoveCamera(static_cast<float>(tick) / kTicks);
 +    tick++;
@@ -770,7 +777,6 @@
 +    }
 +}
 +
-+/** False once the scene has ended: play goes on. */
 +bool AllyBetaPlaying() {
 +    return tick >= 0;
 +}

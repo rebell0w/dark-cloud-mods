@@ -7,8 +7,10 @@ Two scenes from the Dark Cloud beta, back in the game. Each has its own switch.
 | <img src="../_media/beta-animations/ally.webp" width="400"> | <img src="../_media/beta-animations/scene.webp" width="400"> |
 
 1. Turn on **Beta Animations** in the Mod Manager and press **Build & Play**.
-2. Switch to another ally in a dungeon (Select, or **Allies** in the menu), or open an Atla. **Cross** or **Circle** skips the scene.
-3. To go back to the normal scenes: **Options > Game > Ally Switch** or **Atla Opening > Original**. No rebuild needed.
+2. Switch to another ally in a dungeon (Select, or **Allies** in the menu), or open an Atla. **Cross** or **Circle** (**A** or **B** on an Xbox controller) skips the scene.
+3. Choose in **Options > Game**. No rebuild needed.
+   - **Ally Switch:** *Beta* (always), *Menu Only* (from the **Allies** menu; the **Select** button stays quick) or *Original*.
+   - **Atla Opening:** *Beta* or *Original*.
 
 **This mod was called Beta Atla Scene.** If you have that one, delete its folder: this one has everything that was in it.
 
