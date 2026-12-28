@@ -1,0 +1,15 @@
+{
+  "id": "Beta Animations",
+  "name": "Beta Animations",
+  "version": "0.2",
+  "author": "rebel",
+  "tags": [
+    "gameplay"
+  ],
+  "chronicle": "9418a55",
+  "multiplayer": "none",
+  "incompatible": [
+    "Beta Atla Scene"
+  ],
+  "description": "Code mod. Two scenes from the Dark Cloud beta. Atla: Toan touches the ball, light breaks out of it and streams around the room (from your own disc, where it was left unused). Ally switch: a ring of light and a winding ribbon wrap your ally, a white flash, and the next one stands there (drawn anew after a recording of the beta). Cross or Circle skips them. Options > Game > Atla Opening and Ally Switch: Original or Beta. Single player only. Needs a rebuild (Build & Play)."
+}

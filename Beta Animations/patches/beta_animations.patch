@@ -1,0 +1,826 @@
+--- a/port/src/platform/config.hpp
++++ b/port/src/platform/config.hpp
+@@ -93,4 +93,6 @@
+     int floor_shadow = 50;
+     int boss_shadow = 50;
++    bool atla_beta = true; /**< game.atla_opening: true plays the beta's longer scene when Toan opens an Atla (Beta Animations mod). */
++    bool ally_beta = true; /**< game.ally_switch: true plays the beta's scene when another ally steps in (Beta Animations mod). */
+ 
+     Config() {
+--- a/port/src/platform/config.cpp
++++ b/port/src/platform/config.cpp
+@@ -432,4 +432,10 @@
+         return ReadBool(value, config.swap_keeps_lock_on);
+     }
++    if (name == "game.ally_switch") {
++        return ReadChoice(value, "original", "beta", config.ally_beta);
++    }
++    if (name == "game.atla_opening") {
++        return ReadChoice(value, "original", "beta", config.atla_beta);
++    }
+     if (name == "game.autosave") {
+         return ReadBool(value, config.autosave);
+@@ -738,4 +744,6 @@
+     root["game"]["swap_keeps_lock_on"] = config.swap_keeps_lock_on;
+     root["game"]["autosave"] = config.autosave;
++    root["game"]["ally_switch"] = config.ally_beta ? "beta" : "original";
++    root["game"]["atla_opening"] = config.atla_beta ? "beta" : "original";
+     root["game"]["text_wipe"] = config.text_wipe;
+     root["game"]["language"] = std::string(kLanguageNames[config.language >= 2 && config.language <= 6 ? config.language : 0]);
+--- a/port/src/options/rows.cpp
++++ b/port/src/options/rows.cpp
+@@ -615,4 +615,10 @@
+     OnOffRow<&Config::element_quick_select>("game.element_quick_select", "Element Quick Select",
+                                             "\"Element Quick Select\"\nD-pad Up in a dungeon\npicks the element."),
++    NamedRow<&Config::ally_beta>("game.ally_switch", "Ally Switch",
++                                 "\"Ally Switch\"\nOriginal: the game's.\nBeta: the light scene\nfrom the beta.",
++                                 "Original|Beta"),
++    NamedRow<&Config::atla_beta>("game.atla_opening", "Atla Opening",
++                                 "\"Atla Opening\"\nOriginal: the game's.\nBeta: the longer scene\nfrom the beta.",
++                                 "Original|Beta"),
+     OnOffRow<&Config::swap_keeps_lock_on>("game.swap_keeps_lock_on", "Swap Keeps Lock-On",
+                                           "\"Swap Keeps Lock-On\"\nSwitching characters\nkeeps the enemy\nlocked on."),
+--- a/port/src/game/dun/gameloop.cpp
++++ b/port/src/game/dun/gameloop.cpp
+@@ -1498,4 +1498,6 @@
+     BtActStatus.movement_locked = 0;
+     BtActStatus.in_presentation = 0;
++    void AllyBetaStop(); // Beta Animations mod
++    AllyBetaStop();
+     BtActStatus.in_water = false;
+     BtActStatus.action_no = 0;
+@@ -2354,5 +2356,9 @@
+     }
+ 
++    void AllyBetaDraw(); // Beta Animations mod, game/ally_beta.cpp
++    AllyBetaDraw();
+     if (atraGetStatus != 0 && atraShortGetType != 0) {
++        void AtlaBetaDraw(); // Beta Animations mod, game/atla_beta.cpp
++        AtlaBetaDraw();
+         TexManager.ReloadTexture(Vif1Packet, 0x1C);
+         shortAtraEffect.Draw();
+--- a/port/src/game/dun/movechara.cpp
++++ b/port/src/game/dun/movechara.cpp
+@@ -2476,4 +2476,7 @@
+                         }
+                     }
++
++                    bool AllyBetaRuns(int from); // Beta Animations mod, game/ally_beta.cpp
++                    AllyBetaRuns(oldUnitNow);    // now, so that the new ally is not seen before the scene
+                 } else {
+                     CWeaponFx.InitSet(NowWeapon->frame, "dcol0", "dcol1");
+@@ -2491,5 +2494,13 @@
+ 
+             break;
+-        case GAME_TASK_CHARA_CHANGED:
++        case GAME_TASK_CHARA_CHANGED: {
++            bool AllyBetaRuns(int from); // Beta Animations mod
++            bool AllyBetaPlaying();
++            if (AllyBetaRuns(oldUnitNow)) {
++                if (!AllyBetaPlaying()) {
++                    gameTask = GAME_TASK_PLAY;
++                }
++                break;
++            }
+             BtActStatus.action_on = 0;
+             BtActStatus.motion_no = 0;
+@@ -2515,4 +2526,5 @@
+             autoCamTrial();
+             break;
++        }
+         case GAME_TASK_UNK_123:
+             break;
+@@ -2562,4 +2574,9 @@
+ 
+                     autoCamTrial();
++
++                    if (gameTask == GAME_TASK_CHARA_CHANGED) {
++                        bool AllyBetaRuns(int from); // Beta Animations mod
++                        AllyBetaRuns(oldUnitNow);
++                    }
+                 }
+             } else {
+--- a/port/src/game/btitem.cpp
++++ b/port/src/game/btitem.cpp
+@@ -681,4 +681,10 @@
+ }
+ 
++// Beta Animations mod, game/atla_beta.cpp: the beta's longer scene in place of this one, when the player has it on.
++bool  AtlaBetaRead();
++bool  AtlaBetaSetUp();
++float AtlaBetaLater();
++void  AtlaBetaStep();
++
+ /**
+  * Starts the short presentation for picking up an Atla.
+@@ -693,10 +699,12 @@
+     BtCashBuffer.used = 0;
+     StartReadBG();
+-    itemOpenItemChr = next_block();
+-    LoadFileBG("dun/mainchara/c01d_ex00.chr", reinterpret_cast<u_long128 *>(itemOpenItemChr), &size);
+-    BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
+-    shortAtraEffectPtr = next_block();
+-    LoadFileBG(BtAtraShortEffectFile, reinterpret_cast<u_long128 *>(shortAtraEffectPtr), &size);
+-    BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++    if (!AtlaBetaRead()) {
++        itemOpenItemChr = next_block();
++        LoadFileBG("dun/mainchara/c01d_ex00.chr", reinterpret_cast<u_long128 *>(itemOpenItemChr), &size);
++        BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++        shortAtraEffectPtr = next_block();
++        LoadFileBG(BtAtraShortEffectFile, reinterpret_cast<u_long128 *>(shortAtraEffectPtr), &size);
++        BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++    }
+     SndSPSeLoadBG(1, next_block(), &size);
+     BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
+@@ -720,7 +728,9 @@
+         case 0:
+             if (SndSPSeSyncBG() == 0 && ReadBGSync() == 0) {
+-                CharaMain.LoadPackData(itemOpenItemChr, "base2.cfg", &BtCashBuffer, &BtCashBuffer);
+                 BtActStatus.shadow_visible = false;
+-                shortAtraEffect.LoadPackData2(shortAtraEffectPtr, "info.cfg", &BtCashBuffer, 0x1C, &BtCashBuffer, 0);
++                if (!AtlaBetaSetUp()) {
++                    CharaMain.LoadPackData(itemOpenItemChr, "base2.cfg", &BtCashBuffer, &BtCashBuffer);
++                    shortAtraEffect.LoadPackData2(shortAtraEffectPtr, "info.cfg", &BtCashBuffer, 0x1C, &BtCashBuffer, 0);
++                }
+                 SetMIniMapStatus(0);
+                 iventInfo = DNG_EVENT_NONE;
+@@ -753,4 +763,5 @@
+                 NowCamera__3->FollowOff();
+                 shortAtraEffect.SetMotionCamera(NowCamera__3);
++                AtlaBetaStep();
+                 BtGetAtraBoll_Sled++;
+             }
+@@ -759,7 +770,9 @@
+             break;
+         case 1: {
+-            float pose_time = CharaMain.GetNowTime();
+-
+-            if (!(pose_time < 129.0f) && pose_time <= 130.0f) {
++            AtlaBetaStep();
++            const float later = AtlaBetaLater(); // the frames the beta's scene goes on for past this one's end
++            float       pose_time = CharaMain.GetNowTime();
++
++            if (!(pose_time < 129.0f + later) && pose_time <= 130.0f + later) {
+                 BtActStatus.motion_no = 0x2F;
+             }
+@@ -775,5 +788,5 @@
+             }
+ 
+-            if (!(shortAtraEffect.motion_type.state.time < 129.5f)) {
++            if (!(shortAtraEffect.motion_type.state.time < 129.5f + later)) {
+                 AtraGetMes(map_no, BtAtraGetID, 0x28);
+                 atraGetStatus = 2;
+--- /dev/null
++++ b/port/src/game/atla_beta.cpp
+@@ -0,0 +1,216 @@
++// Beta Animations mod: the scene the beta played when Toan opens an Atla. The disc still has all of it and the game reads none:
++// Toan's motion (c01atr.mot in dun/mainchara/_c01d.chr), the opening ball (atr.mot) and the light with its camera path
++// (atreffe.mds and .mot in dun/pack/main00.pac, atreffe.img in dun/etc). btitem.cpp's pickup plays it; Options > Game > Atla Opening.
++#include "common.h"
++
++#include <algorithm>
++#include <cstring>
++#include <string_view>
++
++#include "boxvu0.hpp"
++#include "btitem.hpp"
++#include "btmisc.hpp"
++#include "camerafollow.hpp"
++#include "character.hpp"
++#include "collision.hpp"
++#include "dataalloc.hpp"
++#include "dataread.hpp"
++#include "dataset.hpp"
++#include "dun/gameloop.hpp"
++#include "dungeonmap.hpp"
++#include "dungeonparts.hpp"
++#include "frame.hpp"
++#include "framevu1.hpp"
++#include "gamepad.hpp"
++#include "gameutil.hpp"
++#include "mglib.hpp"
++#include "motionmodel.hpp"
++#include "platform/config.hpp"
++#include "texture.hpp"
++
++namespace dc::game {
++
++namespace {
++
++constexpr int kEffectBlock = 0x1C; // the texture block the game's own Atla effect uses
++constexpr int kBallBlock = 0x16;   // the floating Atla's
++constexpr float kLastFrame = 208.9f; // two steps before the pickup sees the end, so the last pose and view are drawn
++
++// The numbers the pickup plays: Toan's 0x2E, then 0x2F holds his last pose. 0.45 is the beta's own speed for him.
++constexpr std::string_view kToanConfig = "MOTION 5, \"c01atr.mot\", \"c01atr.bbp\", \"c01atr.wgt\"\nKEY_START 46\n"
++                                         "KEY 2, 210, 0.45,\nKEY 210, 210, 0.45,\nMOTION_END\n";
++constexpr std::string_view kEffectConfig = "MODEL \"atreffe.mds\"\nMOTION 0, \"atreffe.mot\", \"\", \"\"\nKEY_START 0\n"
++                                           "KEY 2, 210, 0.45,\nMOTION_END\n";
++// Members of those two packs that nothing here reads: the configs above go in their place.
++constexpr char kToanConfigName[] = "base.cfg";
++constexpr char kEffectConfigName[] = "kara06.mds";
++
++bool         playing;
++u_int       *toan_pack;
++u_int       *effect_pack;
++u_int       *effect_image;
++CMotionModel ball;
++float        camera_share; // how much of the way out to its own place the camera is
++MOTION_INFO  ball_info[2] = {{.start = 2, .end = 221, .speed = 0.0f, .unk_0C = 0}, {.start = -1, .end = -1, .speed = -1.0f, .unk_0C = 0}};
++
++u_int *At(int quads) {
++    return reinterpret_cast<u_int *>(&BtCashBuffer.base[static_cast<std::ptrdiff_t>(quads) * 16]);
++}
++
++u_int *Read(const char *path) {
++    int    size = 0;
++    u_int *file = At(BtCashBuffer.used);
++    if (LoadFileBG(const_cast<char *>(path), reinterpret_cast<u_long128 *>(file), &size) == 0) {
++        return nullptr;
++    }
++    BtCashBuffer.Alloc((((size >> 6) + 1) << 6) >> 4);
++    return file;
++}
++
++bool PutConfig(u_int *pack, const char *member, std::string_view text) {
++    int   size = 0;
++    auto *data = reinterpret_cast<char *>(GetPackFile(pack, const_cast<char *>(member), &size));
++    if (data == nullptr || static_cast<std::size_t>(size) < text.size()) {
++        return false;
++    }
++    std::memset(data, '\n', static_cast<std::size_t>(size));
++    std::memcpy(data, text.data(), text.size());
++    return true;
++}
++
++} // namespace
++
++/** Brings the camera in front of a wall that stands between it and what it looks at; the beta's room was open all round. */
++void BetaKeepOutOfWalls(CCamera *camera, float &camera_share) {
++    constexpr float kGap = 3.0f;
++    sceVu0FVECTOR   ref, pos, way, middle, wall;
++    camera->GetRef(ref);
++    camera->GetPos(pos);
++    sceVu0SubVector(way, pos, ref);
++    const float distance = DistVector(pos, ref);
++    if (distance < kGap) {
++        return;
++    }
++    for (int i = 0; i < 3; i++) {
++        way[i] /= distance;
++        middle[i] = (pos[i] + ref[i]) / 2.0f;
++        pos[i] += way[i] * kGap; // a wall just behind the eye counts too
++    }
++    middle[3] = ref[3] = pos[3] = 1.0f;
++    WorkBuffer->used = 0;
++    auto     *polys = reinterpret_cast<CCPoly *>(WorkBuffer->Alloc(5000));
++    const int count = setCollisionData(NowDngMap, polys, middle, distance / 2.0f + kGap, 1.0f);
++    float     share = 1.0f;
++    if (CheckHit(polys, count, ref, pos, wall, 1, 4) >= 0) {
++        share = std::clamp((DistVector(wall, ref) - kGap) / distance, 0.0f, 1.0f);
++    }
++    camera_share = std::min(share, camera_share + 0.004f); // in at once, back out slowly
++    for (int i = 0; i < 3; i++) {
++        pos[i] = ref[i] + way[i] * distance * camera_share;
++    }
++    camera->SetPos(pos);
++}
++
++namespace {
++
++bool Has(u_int *pack, const char *member) {
++    return GetPackFile(pack, const_cast<char *>(member), nullptr) != nullptr;
++}
++
++/** Ends the pack read last before this member and gives the room back: Toan's motion is the first 7% of a 1.9 MB pack. */
++void KeepUpTo(u_int *pack, const char *member) {
++    constexpr int kHeader = 80;
++    auto         *data = reinterpret_cast<u_char *>(GetPackFile(pack, const_cast<char *>(member), nullptr));
++    if (data == nullptr || data - kHeader < reinterpret_cast<u_char *>(pack) || data >= reinterpret_cast<u_char *>(At(BtCashBuffer.used))) {
++        return; // not there, or a mod's own copy of it
++    }
++    std::memset(data - kHeader, 0, kHeader);
++    BtCashBuffer.used = static_cast<int>((data - BtCashBuffer.base + 63) / 64 * 4);
++}
++
++} // namespace
++
++/** Reads the beta's files; false leaves the pickup to the game's own scene (turned off, or a disc without them). */
++bool AtlaBetaRead() {
++    playing = false;
++    if (!dc::platform::ConfigGet().atla_beta) {
++        return false;
++    }
++    const int used = BtCashBuffer.used;
++    effect_pack = Read("dun/pack/main00.pac");
++    effect_image = Read("dun/etc/atreffe.img");
++    toan_pack = Read("dun/mainchara/_c01d.chr");
++    if (toan_pack != nullptr) {
++        KeepUpTo(toan_pack, "c01d.bbp");
++    }
++    playing = effect_pack != nullptr && effect_image != nullptr && toan_pack != nullptr && Has(effect_pack, "atr.mds") && Has(effect_pack, "atr.mot") &&
++              Has(effect_pack, "atreffe.mds") && Has(effect_pack, "atreffe.mot") && Has(toan_pack, "c01atr.mot") && Has(toan_pack, "c01atr.bbp") &&
++              Has(toan_pack, "c01atr.wgt") && PutConfig(toan_pack, kToanConfigName, kToanConfig) &&
++              PutConfig(effect_pack, kEffectConfigName, kEffectConfig);
++    if (!playing) {
++        BtCashBuffer.used = used;
++        StartReadBG();
++    }
++    return playing;
++}
++
++/** Makes Toan's motion, the light and the ball ready; false when the game's own scene plays. */
++bool AtlaBetaSetUp() {
++    if (!playing) {
++        return false;
++    }
++    camera_share = 1.0f;
++    CharaMain.LoadPackData(toan_pack, const_cast<char *>(kToanConfigName), &BtCashBuffer, &BtCashBuffer);
++    LOADTEXTURE_INFO2 images[2] = {};
++    images[0].name = reinterpret_cast<char *>(effect_image);
++    images[0].block_no = kEffectBlock;
++    TexManager.DeleteTextureBlock(kEffectBlock);
++    TexManager.LoadTextureBlockEX(kEffectBlock, images);
++    shortAtraEffect.LoadPackData2(effect_pack, const_cast<char *>(kEffectConfigName), &BtCashBuffer, kEffectBlock, &BtCashBuffer, 0);
++    ball.LoadPack(effect_pack, "atr", &BtCashBuffer, &BtCashBuffer, ball_info, 0);
++    return true;
++}
++
++/** How many frames later than the game's own scene (which ends at 130) the beta's ends. */
++float AtlaBetaLater() {
++    return playing ? 80.0f : 0.0f;
++}
++
++/** Moves the camera along the light's own path; Cross or Circle goes to the end, once the press that opened the Atla is over. */
++void AtlaBetaStep() {
++    if (!playing) {
++        return;
++    }
++    if (shortAtraEffect.motion_type.state.time >= 12.0f && GamePad.Down(PAD_CIRCLE | PAD_CROSS) != 0) {
++        int             index = 0;
++        tagMOTION_TYPE *toan = CharaMain.GetMotionParam(CharaMain.motion_no, &index, nullptr, nullptr, nullptr);
++        if (toan != nullptr) {
++            toan->state.time = kLastFrame;
++        }
++        shortAtraEffect.motion_type.state.time = kLastFrame;
++    }
++    setCameraPassData(static_cast<CFrameVu1 *>(shortAtraEffect.frame), NowCamera__3, const_cast<char *>("cam"), const_cast<char *>("int"));
++    BetaKeepOutOfWalls(NowCamera__3, camera_share);
++}
++
++/** Draws the ball, on the light's frame. */
++void AtlaBetaDraw() {
++    if (!playing || ball.frame == nullptr) {
++        return;
++    }
++    ball.motion.state.time = shortAtraEffect.motion_type.state.time;
++    ball.Step();
++    sceVu0FVECTOR place;
++    shortAtraEffect.GetPosition(place);
++    ball.frame->SetPosition(place);
++    TexManager.ReloadTexture(Vif1Packet, kBallBlock);
++    // The beta's ball shone: as bright on a dark floor as on a light one.
++    sceVu0FVECTOR ambient;
++    sceVu0FVECTOR glow = {200.0f, 165.0f, 100.0f, 128.0f};
++    MGGetAmbient(ambient);
++    MGSetAmbient(glow);
++    ball.Draw();
++    MGSetAmbient(ambient);
++}
++
++} // namespace dc::game
+--- /dev/null
++++ b/port/src/game/ally_beta.cpp
+@@ -0,0 +1,432 @@
++// Beta Animations mod: the scene the beta played when another ally steps in. The disc has nothing of it left, so its light is
++// drawn here, after a recording of the beta. movechara.cpp's "ally changed" step runs it; Options > Game > Ally Switch.
++#include "common.h"
++
++#include <libvu0.h>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++#include <vector>
++
++#include "btitem.hpp"
++#include "btactstatus.hpp"
++#include "btmisc.hpp"
++#include "camerafollow.hpp"
++#include "character.hpp"
++#include "dispctrl.hpp"
++#include "dngmessageman.hpp"
++#include "dun/gameloop.hpp"
++#include "framevu1.hpp"
++#include "gamepad.hpp"
++#include "mglib.hpp"
++#include "platform/config.hpp"
++#include "render/draw2d.hpp"
++#include "render/gs_state.hpp"
++#include "savedata.hpp"
++#include "snd.hpp"
++#include "sound_effect.h"
++
++namespace dc::game {
++
++void BetaKeepOutOfWalls(CCamera *camera, float &share); // atla_beta.cpp
++void AllyBetaStop();
++
++namespace {
++
++namespace draw2d = dc::render::draw2d;
++using render::MGPortDepth, render::MGPortLogicalX, render::MGPortLogicalY;
++
++constexpr float kTau = 6.2831853f;
++constexpr int   kTicks = 60; // a second
++constexpr int   kSwap = 129; // the new ally is loaded here, behind the light
++constexpr int   kSeen = 152; // and seen from here on: clothes swing about when they have just been loaded
++constexpr int   kEnd = 204;
++constexpr int   kFade = 16;
++constexpr float kRing = 10.0f;  // how far from the ally the ring and the ribbon are
++constexpr float kChest = 8.5f;
++
++struct Vec {
++    float x, y, z;
++};
++struct Tint {
++    float r, g, b;
++};
++
++Vec   operator+(Vec a, Vec b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
++Vec   operator-(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
++Vec   operator*(Vec a, float k) { return {a.x * k, a.y * k, a.z * k}; }
++Tint  operator*(Tint a, float k) { return {a.r * k, a.g * k, a.b * k}; }
++Vec   Cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
++Vec   Unit(Vec a) { return a * (1.0f / std::max(std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z), 0.0001f)); }
++Vec   Around(float angle, float radius, float y) { return {std::sin(angle) * radius, y, std::cos(angle) * radius}; }
++Tint  Mix(Tint a, Tint b, float k) { return {a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k}; }
++
++/** 0 before a, 1 after b, smooth in between. */
++float Rise(float a, float b, float t) {
++    const float k = std::clamp((t - a) / (b - a), 0.0f, 1.0f);
++    return k * k * (3.0f - 2.0f * k);
++}
++
++/** The same number from 0 to 1 every time for the same piece. */
++float Chance(int piece, int salt) {
++    auto n = static_cast<std::uint32_t>(piece * 7919 + salt * 104729 + 13);
++    n = (n ^ (n >> 15)) * 2246822519u;
++    n = (n ^ (n >> 13)) * 3266489917u;
++    return static_cast<float>((n ^ (n >> 16)) & 0xFFFF) / 65535.0f;
++}
++
++int           tick = -1; // -1: no scene
++int           ally;      // who steps in
++int           end;       // the last tick: sooner when it is skipped
++int           bars; // DebugStatus[10] as it was: 1 hides the health bars
++float         wall_share;
++CCameraFollow scene_camera(0.0f, 0.0f, 0.0f, 1.0f);
++
++Vec                        stage, right, up, toward; // where the ally stands; the camera's axes
++std::vector<gfx::Vertex2D> sheet;                    // this frame's triangles
++int                        nearest = -1;             // not -1: the depth they get, to be in front of the world
++
++struct Corner {
++    gfx::Vertex2D vertex;
++    bool          seen;
++};
++
++Corner Put(Vec at, Tint tint) {
++    sceVu0FVECTOR world = {stage.x + at.x, stage.y + at.y, stage.z + at.z, 1.0f};
++    int           screen[4];
++    const bool    seen = MGRotTransPers(screen, world, 0) != 0;
++    const auto    part = [](float v) { return static_cast<u_char>(std::clamp(v, 0.0f, 255.0f)); };
++    return {draw2d::Vertex(MGPortLogicalX(screen[0] & 0xFFFF), MGPortLogicalY(screen[1] & 0xFFFF),
++                           MGPortDepth(static_cast<unsigned>(nearest >= 0 ? nearest : screen[2]) & 0xFFFFFF), 0.0f, 0.0f, part(tint.r), part(tint.g), part(tint.b), 0x80),
++            seen};
++}
++
++void Triangle(const Corner &a, const Corner &b, const Corner &c) {
++    if (a.seen && b.seen && c.seen) {
++        sheet.insert(sheet.end(), {a.vertex, b.vertex, c.vertex});
++    }
++}
++
++void Quad(const Corner &a, const Corner &b, const Corner &c, const Corner &d) {
++    Triangle(a, b, c);
++    Triangle(b, d, c);
++}
++
++/** A soft round light facing the camera. */
++void Glow(Vec at, float radius, Tint tint) {
++    constexpr int                  kSides = 18;
++    constexpr std::array<float, 5> kOut = {0.0f, 0.3f, 0.55f, 0.78f, 1.0f};
++    constexpr std::array<float, 5> kLight = {1.0f, 0.82f, 0.42f, 0.12f, 0.0f};
++    if (tint.r + tint.g + tint.b < 1.5f || radius < 0.01f) {
++        return;
++    }
++    const Corner middle = Put(at, tint);
++    std::array<Corner, kSides + 1> inner, outer;
++    inner.fill(middle);
++    for (std::size_t ring = 1; ring < kOut.size(); ring++) {
++        for (int i = 0; i <= kSides; i++) {
++            const float angle = kTau * static_cast<float>(i) / kSides;
++            outer[i] = Put(at + right * (std::cos(angle) * radius * kOut[ring]) + up * (std::sin(angle) * radius * kOut[ring]), tint * kLight[ring]);
++        }
++        for (int i = 0; i < kSides; i++) {
++            Quad(inner[i], inner[i + 1], outer[i], outer[i + 1]);
++        }
++        inner = outer;
++    }
++}
++
++/** A light lying on the floor, given as brightness by distance. */
++template <std::size_t N> void Floor(const std::array<float, N> &out, const std::array<float, N> &light, float radius, Tint tint) {
++    constexpr int kSides = 56;
++    for (std::size_t ring = 0; ring + 1 < N; ring++) {
++        for (int i = 0; i < kSides; i++) {
++            const float a = kTau * static_cast<float>(i) / kSides, b = kTau * static_cast<float>(i + 1) / kSides;
++            Quad(Put(Around(a, radius * out[ring], 0.25f), tint * light[ring]), Put(Around(b, radius * out[ring], 0.25f), tint * light[ring]),
++                 Put(Around(a, radius * out[ring + 1], 0.25f), tint * light[ring + 1]), Put(Around(b, radius * out[ring + 1], 0.25f), tint * light[ring + 1]));
++        }
++    }
++}
++
++/** The green ring on the floor with its blades of light. */
++void DrawRing(float t) {
++    const float k = Rise(0.28f, 0.95f, t) * (1.0f - Rise(1.95f, 2.45f, t));
++    if (k <= 0.0f) {
++        return;
++    }
++    Floor<6>({0.0f, 0.5f, 0.78f, 0.95f, 1.03f, 1.2f}, {0.10f, 0.16f, 0.45f, 1.0f, 0.75f, 0.0f}, kRing, Tint{150.0f, 205.0f, 18.0f} * k);
++    constexpr int kBlades = 150;
++    for (int i = 0; i < kBlades; i++) {
++        const float a = kTau * (static_cast<float>(i) + Chance(i, 1)) / kBlades, w = kTau / kBlades * (0.7f + Chance(i, 2));
++        const float sway = 0.72f + 0.28f * std::sin(t * (7.0f + 6.0f * Chance(i, 3)) + 6.0f * Chance(i, 4));
++        const float tall = (1.6f + 2.6f * Chance(i, 5)) * sway * k, lean = 1.10f + 0.22f * Chance(i, 6);
++        const Tint  base = Tint{95.0f, 150.0f, 12.0f} * (k * sway * 0.75f);
++        Triangle(Put(Around(a - w, kRing * 1.0f, 0.2f), base), Put(Around(a + w, kRing * 1.0f, 0.2f), base), Put(Around(a + w * 0.4f, kRing * lean, tall), {0, 0, 0}));
++    }
++}
++
++/** The ribbon winding up round the ally, and the spark that draws it. */
++void DrawRibbon(float t) {
++    constexpr float kStart = 0.55f, kTop = 2.1f, kSpin = 20.5f, kStep = 0.13f;
++    const float     k = Rise(kStart, kStart + 0.1f, t) * (1.0f - Rise(1.95f, 2.25f, t));
++    if (k <= 0.0f) {
++        return;
++    }
++    const float head = (std::min(t, kTop) - kStart) * kSpin;
++    const auto  place = [](float turn) { return Around(turn - 1.9f, kRing * (1.0f - 0.0016f * turn), 0.6f + turn / kSpin * 12.4f); };
++    const Tint  late = Mix({225.0f, 232.0f, 150.0f}, {190.0f, 130.0f, 30.0f}, Rise(1.75f, 2.2f, t));
++    const Vec   lift = {0.0f, 1.0f, 0.0f};
++    for (float turn = 0.0f; turn < head; turn += kStep) {
++        const float next = std::min(turn + kStep, head);
++        const Vec   a = place(turn), b = place(next);
++        for (const auto &[half, tint] : {std::pair{0.42f, late}, std::pair{1.25f, Tint{52.0f, 60.0f, 12.0f}}}) {
++            const Tint   lit = tint * k, none = {0, 0, 0};
++            const Corner a1 = Put(a, lit), b1 = Put(b, lit);
++            Quad(Put(a + lift * half, none), Put(b + lift * half, none), a1, b1);
++            Quad(a1, b1, Put(a - lift * half, none), Put(b - lift * half, none));
++        }
++    }
++    const float spark = k * (1.0f - Rise(1.9f, kTop, t));
++    const Vec   at = place(head), behind = place(std::max(head - 0.17f, 0.0f));
++    Glow(at, 1.5f, Tint{235.0f, 235.0f, 235.0f} * spark);
++    Glow(behind, 1.3f, Tint{170.0f, 170.0f, 170.0f} * spark);
++    constexpr int kSides = 40;
++    for (int i = 0; i < kSides; i++) { // the faint halo with its rays
++        const float a = kTau * static_cast<float>(i) / kSides, b = kTau * static_cast<float>(i + 1) / kSides;
++        const auto  rim = [&](float angle, float radius) { return at + right * (std::cos(angle) * radius) + up * (std::sin(angle) * radius); };
++        const float shine = i % 5 == 0 ? 52.0f : 20.0f;
++        const Tint  in = Tint{shine, shine, shine * 0.95f} * spark, out = Tint{26.0f, 25.0f, 20.0f} * spark;
++        Quad(Put(at, in), Put(at, in), Put(rim(a, 3.1f), out), Put(rim(b, 3.1f), out));
++    }
++}
++
++/** Cyan light rising round the ally. */
++void DrawMist(float t) {
++    const float k = Rise(1.15f, 1.75f, t) * (1.0f - Rise(2.42f, 2.85f, t));
++    if (k <= 0.0f) {
++        return;
++    }
++    Floor<4>({0.0f, 0.35f, 0.7f, 1.0f}, {1.0f, 0.75f, 0.25f, 0.0f}, 30.0f, Tint{0.0f, 78.0f, 58.0f} * (Rise(1.4f, 1.9f, t) * (1.0f - Rise(2.6f, 3.0f, t))));
++    constexpr int kPuffs = 70;
++    const float   grown = Rise(1.25f, 2.05f, t);
++    for (int i = 0; i < kPuffs; i++) {
++        const float born = 1.1f + 1.45f * static_cast<float>(i) / kPuffs, age = (t - born) / 0.75f;
++        if (age <= 0.0f || age >= 1.0f) {
++            continue;
++        }
++        const float angle = kTau * Chance(i, 7), reach = kRing * (0.34f + 0.26f * Chance(i, 8));
++        const Vec   at = Around(angle, reach, 1.0f + 5.0f * Chance(i, 9) + age * (11.0f + 9.0f * Chance(i, 10)));
++        const float size = 1.5f + 2.6f * grown + 1.2f * Chance(i, 11), light = std::sin(age * kTau / 2.0f) * k;
++        Glow(at, size, Tint{20.0f, 118.0f, 112.0f} * (light * (0.45f + 0.6f * grown)));
++        Glow(at, size * 0.7f, Tint{130.0f, 130.0f, 130.0f} * (light * grown));
++    }
++}
++
++/** The white column that hides the ally, and the burst it ends in. Drawn over everything: no sleeve or coat sticks out of it. */
++void DrawWhite(float t) {
++    const float full = Rise(1.66f, 1.95f, t) * (1.0f - Rise(2.4f, 2.78f, t)), burst = Rise(2.2f, 2.5f, t);
++    for (int i = 0; i < 9; i++) {
++        const float sway = 0.9f + 0.1f * std::sin(t * 11.0f + static_cast<float>(i) * 2.3f);
++        const Vec   at = Vec{0.0f, 2.5f + 2.4f * static_cast<float>(i), 0.0f} + right * (std::sin(static_cast<float>(i) * 2.4f + t * 3.0f) * 1.1f);
++        Glow(at, (4.0f + 5.0f * full) * sway * (1.0f + 0.35f * burst), Tint{45.0f, 165.0f, 160.0f} * (full * 0.8f));
++        Glow(at, (2.8f + 4.0f * full) * sway * (1.0f + 0.45f * burst), Tint{215.0f, 215.0f, 215.0f} * (full * 0.8f));
++    }
++    const Vec   middle = {0.0f, kChest, 0.0f};
++    const float heart = Rise(2.2f, 2.42f, t) * (1.0f - Rise(2.5f, 2.95f, t));
++    Glow(middle, 21.0f, Tint{20.0f, 120.0f, 120.0f} * heart);
++    Glow(middle, 14.0f, Tint{235.0f, 235.0f, 235.0f} * heart);
++}
++
++/** The rays that burst out as the new ally appears. */
++void DrawRays(float t) {
++    const float k = (0.30f * Rise(1.95f, 2.3f, t) + 0.70f * Rise(2.32f, 2.5f, t)) * (1.0f - Rise(2.6f, 2.92f, t));
++    if (k <= 0.0f) {
++        return;
++    }
++    constexpr int kRays = 46, kParts = 6;
++    const Vec     middle = {0.0f, kChest, 0.0f};
++    for (int i = 0; i < kRays; i++) {
++        const float angle = kTau * Chance(i, 12) + (t - 2.0f) * 0.35f, rise = -0.75f + 1.7f * Chance(i, 13);
++        const Vec   way = Unit(Around(angle, 1.0f, rise));
++        const Vec   side = Unit(Cross(way, toward));
++        const float wide = 0.025f + 0.11f * Chance(i, 14) * Chance(i, 15), light = k * (0.35f + 0.65f * Chance(i, 16));
++        const Tint  tint = Mix({70.0f, 205.0f, 70.0f}, {205.0f, 190.0f, 40.0f}, std::clamp(rise * 0.8f + 0.55f, 0.0f, 1.0f)) * light;
++        const float edge = 0.25f + 0.35f * Chance(i, 17), long_ = 46.0f;
++        for (int part = 0; part < kParts; part++) {
++            const float d0 = 2.0f + long_ * static_cast<float>(part) / kParts, d1 = 2.0f + long_ * static_cast<float>(part + 1) / kParts;
++            const float l0 = 1.0f - 0.85f * static_cast<float>(part) / kParts, l1 = 1.0f - 0.85f * static_cast<float>(part + 1) / kParts;
++            const Vec   a = middle + way * d0, b = middle + way * d1;
++            const Corner a1 = Put(a, tint * l0), b1 = Put(b, tint * l1);
++            Quad(Put(a + side * (d0 * wide), tint * (l0 * edge)), Put(b + side * (d1 * wide), tint * (l1 * edge)), a1, b1);
++            Quad(a1, b1, Put(a - side * (d0 * wide), {0, 0, 0}), Put(b - side * (d1 * wide), {0, 0, 0}));
++        }
++    }
++}
++
++/** Once round the ally, from the front to the front again. */
++void MoveCamera(float t) {
++    sceVu0FVECTOR place, turn;
++    sceVu0CopyVector(place, CharaFrame->position);
++    CharaFrame->GetRotation(turn);
++    stage = {place[0], place[1], place[2]};
++    const float   back = Rise(2.0f, 2.6f, t), far = 34.0f + 10.0f * back, tall = 10.0f + 2.0f * back;
++    const Vec     look = stage + Vec{0.0f, tall, 0.0f}, eye = look + Around(turn[1] - 0.75f + 2.03f * t, far, 9.0f + 2.0f * back);
++    sceVu0FVECTOR ref = {look.x, look.y, look.z, 1.0f}, pos = {eye.x, eye.y, eye.z, 1.0f};
++    NowCamera__3->SetRef(ref);
++    NowCamera__3->SetPos(pos);
++    BetaKeepOutOfWalls(NowCamera__3, wall_share);
++}
++
++void Hold(int on) {
++    CMonUnitHold = on;
++    CMonUnitHyde = on;
++    CEffectHold = on;
++    CEffectHyde = on;
++    UserStatus->step_disable = on;
++    BtActStatus.in_presentation = on;
++    SetMIniMapStatus(on != 0 ? 0 : 1);
++    DngMessMan.enabled = on == 0;
++}
++
++void Load(int who) {
++    selectChrUnit(who, 0);
++    BtActStatus.motion_no = 0;
++    BtActStatus.action_on = 0;
++    BtActStatus.player_visible = 1;
++    driveNoInterpolate = 1;
++}
++
++void Start(int from) {
++    ally = UserStatus->cur_chara;
++    tick = 0;
++    end = kEnd;
++    wall_share = 1.0f;
++    SndSeSeqAllStop();
++    ResetMovePower();
++    Hold(1);
++    bars = DebugStatus[10];
++    DebugStatus[10] = 1;
++    Load(from);
++    scene_camera = MainCamera__4;
++    NowCamera__3 = &scene_camera;
++    NowCamera__3->FollowOff();
++    DispFade__3.FadeInStart(8.0f);
++    MoveCamera(0.0f);
++}
++
++void Finish() {
++    AllyBetaStop();
++    Load(ally); // does nothing when they are here already
++    Hold(0);
++    RsetUnitAmbientAnime();
++    NowCamera__3 = &MainCamera__4;
++    NowCamera__3->SetSpeed(6.0f);
++    NowCamera__3->FollowOn();
++    DispFade__3.FadeInStart(8.0f);
++    autoCamTrial();
++}
++
++} // namespace
++
++/**
++ * Plays the scene from the ally `from` to the one who was picked. True on each frame that it runs; false when the game's own
++ * change is to play: turned off, or somebody fell and the next one steps in.
++ */
++bool AllyBetaRuns(int from) {
++    if (tick < 0) {
++        if (!dc::platform::ConfigGet().ally_beta || BtActStatus.swapped_on_death != 0 || from < 0 || from == UserStatus->cur_chara || UserStatus->hp[from] <= 0) {
++            return false;
++        }
++        Start(from);
++    }
++    if (tick >= 12 && tick < end - kFade && GamePad.Down(PAD_CIRCLE | PAD_CROSS) != 0) {
++        end = tick + kFade;
++    }
++    if (tick == 30) {
++        SndSePlay(SE_POWER_UP, -1, 0);
++    }
++    if (tick == kSwap) {
++        Load(ally);
++        BtActStatus.player_visible = 0;
++        SndSePlay(SE_SPARKLE, -1, 0);
++    }
++    if (tick == kSeen) {
++        BtActStatus.player_visible = 1;
++        BtActStatus.in_presentation = 0; // the ally is not tinted while it is on
++        setUnitAmbientAnime(27.0f, 1.0f, 250.0f, 250.0f, 250.0f);
++    }
++    if (tick == end - kFade) {
++        DispFade__3.FadeOutStart(8.0f);
++    }
++    if (tick == end) {
++        Finish();
++        return true;
++    }
++    MoveCamera(static_cast<float>(tick) / kTicks);
++    tick++;
++    return true;
++}
++
++/** Ends the scene; a floor that is set up calls it too, for a player who left the last one in the middle of it. */
++void AllyBetaStop() {
++    if (tick >= 0) {
++        tick = -1;
++        DebugStatus[10] = bars;
++    }
++}
++
++/** False once the scene has ended: play goes on. */
++bool AllyBetaPlaying() {
++    return tick >= 0;
++}
++
++/** Draws the scene's light over the world. */
++void AllyBetaDraw() {
++    if (tick < 0) {
++        return;
++    }
++    sceVu0FVECTOR eye, look;
++    NowCamera__3->GetPos(eye);
++    NowCamera__3->GetRef(look);
++    toward = Unit({eye[0] - look[0], eye[1] - look[1], eye[2] - look[2]});
++    right = Unit(Cross({0.0f, 1.0f, 0.0f}, toward));
++    up = Cross(toward, right);
++
++    const float t = static_cast<float>(tick) / kTicks;
++    sheet.clear();
++    DrawRing(t);
++    DrawRibbon(t);
++    DrawMist(t);
++    DrawRays(t);
++    sceVu0FVECTOR close;
++    int           screen[4];
++    sceVu0InterVector(close, eye, look, 0.75f); // a quarter of the way from the camera to the ally
++    close[3] = 1.0f;
++    if (MGRotTransPers(screen, close, 0) != 0) {
++        nearest = screen[2];
++    }
++    DrawWhite(t);
++    nearest = -1;
++    if (sheet.empty()) {
++        return;
++    }
++    sceGsAlpha add = mgAlpha;
++    add.bits.a = 0;
++    add.bits.b = 2;
++    add.bits.c = 0;
++    add.bits.d = 1;
++    MGSetGsALPHA(&add);
++    sceGsZbuf depth = mgZBuffer;
++    depth.bits.zmsk = 1;
++    MGSetGsZBUF(&depth);
++    gfx::DrawState state = draw2d::Get().draw_state();
++    state.blend = true;
++    state.fog = false;
++    state.cull = gfx::CullMode::None;
++    draw2d::DrawUntextured(gfx::Primitive::Triangles, sheet, state);
++    MGSetGsALPHA(nullptr);
++    MGSetGsZBUF(nullptr);
++}
++
++} // namespace dc::game

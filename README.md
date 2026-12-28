@@ -106,8 +106,8 @@ A clip of what each mod does. Click one for the mod's own page with more clips a
 <b>Fly on Dran.</b> Once you have freed him, Dran rests in Norune. Climb up on his back and take off. <a href="Ride%20Dran">More</a>
 </td>
 <td width="50%" valign="top">
-<a href="Beta%20Atla%20Scene/README.md"><img src="_media/beta-atla-scene/scene.webp" width="100%"></a><br>
-<b>The beta's Atla scene.</b> Opening an Atla plays the longer scene from the game's beta. Options &gt; Game &gt; Atla Opening switches it. <a href="Beta%20Atla%20Scene/README.md">More</a>
+<a href="Beta%20Animations/README.md"><img src="_media/beta-animations/ally.webp" width="100%"></a><br>
+<b>The beta's animations.</b> Switching allies and opening an Atla play the light scenes from the game's beta. Each has its own switch in Options &gt; Game. <a href="Beta%20Animations/README.md">More</a>
 </td>
 </tr>
 <tr>
@@ -179,7 +179,7 @@ Or grab one mod at a time and install it from the Mod Manager (install a .zip):
 | Mod | Version | What it does |
 |---|---|---|
 | [Avatars](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Avatars.zip) | 0.1.1 | The people you make in the Avatar Creator live in the towns, and Toan can wear their clothes, hair and colours. Single player only. |
-| [Beta Atla Scene](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beta-Atla-Scene.zip) | 0.1 | Opening an Atla plays the longer scene from the game's beta. On/off in Options > Game > Atla Opening. Single player only. |
+| [Beta Animations](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beta-Animations.zip) | 0.2 | Switching allies and opening an Atla play the light scenes from the game's beta. Each on/off in Options > Game. Single player only. Was called Beta Atla Scene. |
 | [Beyond the Walls](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Beyond-the-Walls.zip) | 0.21.3 | Secret Backrooms dungeon: after reaching the Sun and Moon Temple, pushing into a wall can noclip you out of the world. Needs More Dungeons. |
 | [Celestial Terra](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Celestial-Terra.zip) | 0.4.4 | A living sky over every town, worked out in real time: the hour's own colours, layered clouds, no two days quite the same. |
 | [Character Overhaul](https://github.com/rebell0w/dark-cloud-mods/releases/latest/download/Character-Overhaul.zip) | 0.2 | Toan, Xiao, Goro, Ruby, Ungaga and Osmond remade round and smooth, with repainted faces, blinking and breathing. How they play is unchanged. |
