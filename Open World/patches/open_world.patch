@@ -217,7 +217,7 @@
 +        s.pitch = s.bank = s.speed = s.rise = 0.0f, s.motion = -1;
 +    }
 +    was = here;
-     s.posture = kSitting, s.act = kSitDown, s.again = 0, s.wait = 500;
+     s.posture = kStanding, s.act = kStand, s.wait = 500;
      s.loaded = true;
 @@ -621,3 +656,8 @@
          return;
